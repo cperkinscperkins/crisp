@@ -4774,3 +4774,86 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         alongside the new bool / true / false / not work; `T` stays refused (it is the template type
         name) with a message pointing to `true`.  Until then, at minimum a real diagnostic.
         Repro: put_temp_files_here/bool-probe/04-nil-runtime.crisp.
+
+[ ] 166 TEMPLATED (gen-) AND MACRO-MADE KERNELS GET NO METADATA -- NOTHING TO HOIST, LIKELY NO API PARAM INFO.
+        Found 2026-11-19 (template audit of ideal_001 gen-XXXX):  a templated def-kernel instantiated with
+        (gen-cell_add int "cell_add_i") compiles (.entry cell_add_i / cell_add_f in the PTX) but its
+        .metacrisp is EMPTY, so --hoist=cuda says "No kernels found ... Nothing to hoist."  A plain
+        def-kernel in the same file gets its sidecar.  tests/spec/068-tensor-kernel-boundary/07 shows
+        the same.  A defmacro expanding to (progn (def-kernel ..)) has the same failure.
+        CAUSE (confirmed): extract-defined-kernels (src/metadata.lisp:337) lists kernels by scanning the
+        TOP-LEVEL source forms for a literal (def-kernel ..); a kernel inside with-template-type / (<T>)
+        or produced by a macro is invisible to it.  --single-pass takes the other branch,
+        *compiled-kernels* (pushed by the def-kernel macro as each kernel really compiles), and there
+        the same file yields A-hoist_cell_add_i/_f.metacrisp and two correct _CUDA.cu launchers.
+        SCOPE: src/api.lisp:507 makes the same forms-or-*compiled-kernels* choice, so the C API /
+        crisp_gpu very likely lose param info for these kernels too (by reading, not yet run).
+        FIX OPTIONS (not chosen): (1) always *compiled-kernels* through %only-forward-kernels -- check
+        the 058 multi-file specs for other files' kernels leaking in (the reason the forms scan exists,
+        BUG 042); (2) forms scan + kernels compiled while THIS file was processed; (3) gen- registers
+        its instantiations for the scan (misses macros).
+        CROSS-FILE gen- (Chris, 2026-11-19; an undocumented, untested Crisp meme): the template and its
+        instantiation may live in different files, chosen per device at the command line --
+            A.crisp       (<T> (def-kernel A ..))
+            A_fp16.crisp  (gen-A bfloat16 "A_kernel")      A_fp32.crisp  (gen-A float "A_kernel")
+            crisp-compile someDev.crisp A.crisp A_fp16.crisp     (someDev = its def-hardware-profile)
+        The fix must give A_kernel its sidecar in that layout (the kernel's "home" is the gen- file, not
+        the def-kernel file), and the meme wants a 058-style spec plus a mention in ideal_001.
+        NOTE (Chris, 2026-11-19): a multi-file compile is ONE translation unit -> one .ptx/.spv, so
+        every kernel compiled in it IS in the output and deserves a sidecar.  That removes option (1)'s
+        "other files' kernels leak in" worry and makes (1) the natural fix.  *compiled-kernels* is
+        cleared by initialize-compiler (compiler.lisp:1860), which the API calls (api.lisp:575) -- not
+        yet checked that it runs before EVERY API compile (BUG 162 is the warning).  No flag splits one
+        compile into several outputs: main.lisp has none (--kernel-flag / --kernel-source only forward
+        args to the hoister for --hoist-kernel=source), and --output-base (ideal_001 "Output Targeting
+        Options", 📝) only NAMES the output.
+        Repro: put_temp_files_here/tmpl-kernel-probe/A-hoist.crisp (default vs --single-pass),
+        H-macro-kernel.crisp.
+
+[ ] 167 A KERNEL TEMPLATED ON TWO TYPES FAILS WITH AN INTERNAL ERROR.
+        Found 2026-11-19 (template audit):
+            (with-template-type (T U) .. (def-kernel conv (A &out C) (declare #'((in-c T) &out (out-c U))) ..))
+            (gen-conv int float "conv_i_f")
+        fails: "The lists of keys and data are of unequal length." (a CL pairlis/mapcar error leaking out).
+        The same (T U) on a def-function with (gen-conv int float) compiles.  Hypothesis: the kernel
+        form of gen- (one extra trailing name string) miscounts type args vs template params when there
+        is more than one.  Repro: put_temp_files_here/tmpl-kernel-probe/C-two-params.crisp (control:
+        C2-two-params-fn.crisp).
+
+[ ] 168 gen- ON A def-grid-function IS NOT IMPLEMENTED, AND TEMPLATED GRID FUNCTIONS DO NOT WORK AT ALL.
+        Found 2026-11-19 (template audit).  ideal_001 "kernels from `def-grid-function`" (marked ⚠️)
+        promises: gen- on ANY grid function, templated or not, specializes it, and with a trailing name
+        string also emits it as a standalone kernel.  None of it exists:
+          - plain grid fn + (gen-zero-out "zero_out_k")            -> undefined function GEN-ZERO-OUT
+          - templated grid fn + (gen-zero-out ulong "zero_out_ul")  -> undefined function GEN-ZERO-OUT
+          - templated grid fn + (gen-zero-out ulong), no name        -> undefined function GEN-ZERO-OUT
+          - templated grid fn called from a kernel, no gen-          -> "Unsupported form 'ZERO-OUT'"
+        So with-template-type / (<T>) defines no gen- for a def-grid-function and does not register it for
+        lazy instantiation either.  tests/spec/007-templates/01-templates.crisp:13 has a comment claiming
+        "templated kernels and def-grid-function can be instantiated via gen-" -- no spec exercises the
+        grid-function half.  DOC: that section should be 📝, not ⚠️, until implemented.
+        CAUSE of the templated half (read 2026-11-19): with-template-type (src/templates.lisp:50) has
+        cases ONLY for def-function, def-kernel / def-kernel-exact, def-struct / def-record and def-type;
+        the cond has no fallback, so ANY other form in its body -- a def-grid-function included -- is
+        SILENTLY DROPPED (hence "Unsupported form 'ZERO-OUT'": the function never existed).  The silent
+        drop is a bug on its own: an unhandled form should be an error naming it.
+        When implemented, the emitted kernel must get its sidecar (BUG 166 -- push it on
+        *compiled-kernels*) and the cross-file layout of BUG 166 should hold for it too.
+        Repro: put_temp_files_here/tmpl-kernel-probe/D-grid-templated.crisp, E-grid-plain.crisp,
+        F-grid-templated-noname.crisp, F2-grid-templated-lazy.crisp.
+
+[ ] 169 A RECORD HOLDING A STORAGE HANDLE IS ACCEPTED AS A STORAGE HANDLE ELEMENT -- NESTING SNEAKS PAST THE CHECK.
+        Found 2026-11-27 (audit of ideal_001 "Storage Handle Type Definitions"):
+            (def-record rec (a float) (data gv))          ; gv = (vector float :global :compact)
+            (def-type rv (vector rec :align :compact :address-space :global))
+            (def-kernel k (in &out out) (declare #'(rv &out gv)) (set! (~ out 0) (a~ (~ in 0))))
+        compiles without a word.  The DIRECT form, (vector gv ..), is refused at the kernel boundary
+        ("a storage handle whose element gv is itself a storage handle; storage handles cannot be
+        nested") -- the record is a way around that check; the host would have to write device
+        pointers into a buffer.  Struct-wrapped handles not yet probed (likely the same).
+        NOT the bug: a vector of a SCALAR-only record works -- correct loads/stores, and REC's layout is
+        in the .metacrisp -- so ideal_001's "an element cannot be a def-record" is stale.  Proposed rule
+        (doc + check): an element type cannot be a Storage Handle, nor a struct / record that holds
+        one (at any depth).
+        Repro: put_temp_files_here/sh-typedef-probe/X4-record-with-handle-elem.crisp (refused control:
+        X3-storage-elem.crisp; working scalar-record control: X2-record-elem.crisp).

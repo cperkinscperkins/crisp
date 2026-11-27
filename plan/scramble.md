@@ -50,6 +50,11 @@ NEXT  (housekeeping-oct)
 - - - [ ] move all the "after 1.0" sections out of ideal_001.md into future-directions.md
 - - - [ ] go through idea_001.csv/.md and audit the markings. Remove when not relevant. Update.
 - - - [ ] rerun extract script.
+- - [ ] bool support
+- - - [ ] bool needs to be a real type.  Works in let now, but not as arg or return type.
+- - - [ ] Add true / false literals, as well as "not" form .
+- - - [ ] Proably accept `nil` at runtime as `false`, because macros produce it.
+- - [ ] in-XXXX and out-XXXX 
 - - [ ] Plan out SOA Vector and SOA Matrix
 - - [ ] Plan out Segmented Reduction API
 - - [ ] Plan out DLPack interop ( API? )
@@ -58,6 +63,7 @@ NEXT  (housekeeping-oct)
 - - [ ] FFT 
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
+- - [ ] def-parameter
 - - [ ] type constraints
 
 

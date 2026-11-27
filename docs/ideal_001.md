@@ -363,8 +363,6 @@ by the compiler and are combined into a single scratch memory pool, which is sim
 
 The die record and the log (`--logging-output`) are NOT side-channel arguments: both are module-scope globals that the host reads by name after the kernel, so neither changes a kernel's signature.  See [Logging and Debugging](#logging-and-debugging).
 
-Lastly, if the data is constant and known at compile time then `def-constant-vector` and `use` would be better choices. 
-These are also discussed below.
 
 Side channels introduce side effects into functions that would otherwise be referentially transparent. For this reason, it's often better to avoid them. Many users choose to explicitly declare all their required memory in the kernel parameter list and pass it to sub-functions rather than introducing this impurity. Crisp supports both formulations. 
 
@@ -1212,32 +1210,10 @@ Though there is no equivalent of `soa-vector` for records.
 - In contrast, kernels with records directly on the parameter boundary CAN be auto differentiated,
   though that would be unusual.
 
-<!-- IMPLEMENTATION NOTE
-  So make-XXXX for records is capturing register identities, not values.
-  This should work fine for 
-    - kernel arguments
-    - function arguments that originated as kernel arguments.
-    - memory (:global, :local etc)
-
-  But we have to be careful with temporaries, especially things that might 
-  be modelled with alloca:
-
-  (let ((someStruct (make-some-struct :x 10 :y 20))
-        (someValue  10)
-        (someRecord (make-some-record :vx someValue :vss someStruct)))
-      (return someRecord))   
-
-  If a record-of-a-struct "explodes-and-flattens" it to registers, that should be fine.
-  But otherwise the code above could have an implicit "use-after-free" or incorrect
-  reuse of    :vss someStruct   
-
-  Therefore record-of-struct "explodes-and-flattens" the struct to registers.  
--->
-
-> Implementation Note: consider changing `make-` to `marshall-` for `def-record`.
 
 
-### Array Type ⚠️
+
+### Array Type ✅
 
 `(array T N)`
 
@@ -1250,9 +1226,11 @@ better served by the `vector` Storage Handle.
 Like for `vector` the simple `~` accessor is available for dereferencing.
 
 ```
-(def-kernel something (arr)
-  (declare #'((array long 4) => nil))
-  (+ (~ arr 0) (~ arr 3))) 
+(def-type out-c (cell long :address-space :global))
+
+(def-kernel something (arr &out c)
+  (declare #'((array long 4) &out out-c))
+    (set! (~ c) (+ (~ arr 0) (~ arr (- (length~ arr) 1)))))
 ```
 
 Arrays can be direct kernel parameters. But if they are appear directly on the kernel boundary,
@@ -1264,11 +1242,11 @@ Arrays can be elements of a struct, and can ALSO be in a record, but if used in 
 `def-record` they are automatically virtualized like the other `def-record` members 
 
 
-#### `~` ✅
+#### `~`
 Like vectors, arrays support `~` for refer-by-index semantics. This can be used for both
 get and set.
 
-#### `length~` ✅
+#### `length~`
 The `length~` compile time property is supported.
 
 #### No `make-array`
@@ -1606,80 +1584,13 @@ The with-template-type form can be used to create generics that are parameterize
 (gen-SOMETHING float)      ; <-- error.  'float' is a type, not a value from the 'phylum' enum
 ```
 
-
-### def-constraint 📝
-
-Constraint functions are not regular functions. They are limited to where they can
-be invoked and must be fully evaluable at compile time. All constraint functions 
-have the same signature and do not need to declare it. Every constraint function
-takes a single type as an argument and returns a boolean. 
-
-They cannot perform other actions, like generating specializations or defining new types etc.
-If it is C++ SFINAE-like support you seek, check out `defmacro` and the
-section on "Conditional Compilation". 
-
-Example:
-
-```
-(def-constraint has-energy? (T)
-  (type-has-prop? T 'energy))
-
-
-(def-constraint is-comparable? (T)
-  (and (has-overload? #'< #(T T => bool))
-       (has-overload? #'> #(T T => bool))))
-```
-
-Constraint functions are primarily used in conjuction with `with-template-type`.  
-See the sub-section on "type constraints" above.
-
-Crisp has some functions that can help you define your own type constraints:
-
-#### type-has-prop?
-
-`(type-has-prop? someType propName)`
-
-evaluates to T/nil if something of someType has a member with that name, accessible
-with `(<propName>~ obj)`
-e.g.  `(type-has-prop? T 'length)` 
-
-
-#### has-overload?
-
-`(has-overload? someF someSignature)`
-
-evaluates to T/nil if a particular function has an overload of the provided signature.
-
-e.g. `(has-overload? #'+ #(float float => float))`
-
-#### is-substitutable-for?
-
-`(is-substitutable-for? substT baseT)`
-
-The `is-XXXX?` types constraint functions are exact. If using derived types, 
-flexibility might be desired. `is-substitutable-for?` returns True if the type `substT` 
-can be substituted for the type `baseT`. The substitution follows the `:subst` key 
-when derived types are used.
-
-```
-(def-struct point ...)
-(def-derived-type coordinate point :subst :pass-derived)
-
-(is-substitutable-for? coordinate point) ;  => True ( because :pass-derived)
-(is-substitutable-for? point coordinate) ;  => False.
-```
-
-| `:subst`        | `(is-substitutable-for? derived-T original-T)` | `(is-substitutable-for? original-T derived-T)` |
-|-----------------|------------------------------------------------|------------------------------------------------|
-| `:no`           |  `nil`                                         | `nil`                                          |
-| `:equal`        |  `T`                                           | `T`                                            |
-| `:pass-derived` |  `T`                                           | `nil`                                          |
-| `:pass-orig`    |  `nil`                                         | `T`                                            |
-
+<!-- FUTURE DIRECTIONS
+  user defined type constraints (via def-constraint) moved to future-directions.md
+-->
 
 ### def-type-function 📝
 
-Similar to `def-constraint`, `def-type-function` is not a regular function.
+ `def-type-function` is not a regular function.
 A type function takes one type and returns another. That's it. Having such is just useful enough
 to make certain macro and meta-programming tasks possible and palatable. It does not require 
 a `(declare ..)` block.
@@ -1707,7 +1618,7 @@ any data back FROM a kernel, even if it's just a single digit (see the `cell` su
 For the kernel authors perspective there are three types of memory with
 which we need to concern ourselves: Global, Local, and Constant.
 
-#### Global Memory
+#### Global Memory 
 
 Global memory is the largest memory space available to the GPU, typically measured in gigabytes (GB). It's accessible by all threads across all workgroups and is the only memory space directly accessible by the host CPU for transferring data to and from the GPU.
 
@@ -1737,12 +1648,17 @@ It is read only memory from the kernels perspective, but it CAN be initialized b
 It is usually limited to 64KB per compute unit, and is ideal for small, read-only lookup tables, configuration
 parameters, or coefficients that are shared by all threads.
 
-With Crisp you have two ways of preparing constant memory: 
-- Define and initialize it entirely at compile time using `def-constant-vector`. Kernels access it by its defined name.
-- Declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
+To prepare s storage handle with constant memory declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
 
 #### Private Memory
-`:private`  - need to be written
+Private memory is per-thread memory. Every thread has its own, no other thread can see it, and it lives only as long as the thread does. You never allocate private memory explicitly, and you never pass it in from the host. Crisp uses it for you.
+
+Private memory has no Storage Handle. `:private` is a member of the `address-space`
+enumeration, and it is valid for a `c-pointer` (handing the address of a local value to a
+foreign function), but a `cell`, `vector`, `matrix` or `tensor` cannot be `:private`, and
+`make-scratch-XXXX` refuses it. A runtime-indexable per-thread array is a possible future
+direction.
+
 
 
 ## Storage Handle Types ✅
@@ -1836,23 +1752,7 @@ referencing.
 The `byte-size~` property for a `storage` is sometimes known at compile time, but is most often a runtime property.  The `base-ptr~` is most definitely a runtime property. 
 However the other properties are all known and evaluable at compile time. 
 
-<!-- IMPLEMENTATION NOTE:
 
-We should be able to model storage as a def-record.  But note that the memory address the storage is tracking is both a runtime property AND not directly 
-accessible to the user. 
-
-BUT - at the moment, let's NOT hide "address" from the user.  We'll simply
-not document it, and play it by ear later. 
-
-;; the address-space enumerations provide the "type" for the
-;; storage properties of the same name. 
-
-(def-record storage
-    (address ulong)    
-    (byte-size ulong)
-    (address-space address-space :c-t))
-
--->
 
 ### Cell Properties ✅
 
@@ -2011,11 +1911,11 @@ But it excludes:
 
 
 
-### Storage Handle Type Definitions ⚠️
+### Storage Handle Type Definitions ✅
 
 Storage Handles are completely typed by 
 - type of their element
-- `address-space` (which is one of `:global` `:local` `:private` `:constant`)
+- `address-space` (which is one of `:global` `:local`  `:constant`)
 - `align` (one of `:strided` or `:compact` or `:compact-offset`)  NOTE: `align` is not needed by the `cell` type.
 - `contiguous-term` (one of `:first` or `:last`.  Defaults to `:last` if not provided)
 
@@ -2071,8 +1971,7 @@ For the most flexibility, keys can be used.
 
 
 
-Example: `(vector long)`  This specifies that some vector of longs is writeable. 
-It could be of any address space or alignment.
+Example: `(vector long)`  This specifies a type that is some vector of longs, but nothing else is known about it.
 
 Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, but nothing else is known about it. 
 
@@ -2080,7 +1979,7 @@ Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, 
 
 #### Element Type
 The element type of a Storage Hnadle must be an element of a fixed size known at compile time.
-It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be a `storage` entity.
+It cannot be the type of a function. Nor can it be a `storage` entity or a record or struct that contains one.
 
 
 #### Usage
@@ -2090,9 +1989,6 @@ It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be
 (def-function count (v)
     (declare (return-type ulong) (type v (vector long :align :compact :address-space :global)))
  ...)
-
- ;; vectors can be compile-time fixed size
-(vector float :align :compact :address-space :local :extent (100))
 ```
 
 #### Cache hints: `:cache` ✅
@@ -2176,20 +2072,18 @@ The number of dimensions is (obviously) implicit for the `cell`, `vector` and `m
 
 ### Creating Storage Handle Views ✅ 
 
-Kernels cannot dynamically allocate memory. Crisp has four different ways
+Kernels cannot dynamically allocate memory. Crisp has three different ways
 of working with and around this limitation:
 
 - vector literals.  Small stack-based vectors that use registers ( `:private` addres space)
 - reinterpret view. Re-use existing storage.
-- `def-const-vec`. Read-only vector in the `:constant` address space. 
-- Side Channels: "scratch" and "implicit" storage handle views.
+- Side Channels: "scratch" storage handle views.
 
 These four approaches are quite different from one another, and each has advantages
 and disadvantages. And some work well together (like declaring a vector literal or constant vec, and then reinterpreting it as a `cell` or `matrix`).
 
 We'll discuss [vector literals](#vector-literals-val0-val1-val2--valn) and 
-[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and
-introduce [def-const-vec](#def-const-vec) and [Side Channels](#side-channel-storage-handles) later.
+[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and [Side Channels](#side-channel-storage-handles) later.
 
 
 
@@ -2464,40 +2358,21 @@ access that Crisp enjoys, making it easy to initialize or inspect data and inter
 
 
 
-### def-const 📝
 
-`def-const` is used to define an immutable expression in global file scope that the compiler will inject in place whereever it encounters it. The Lisp practice is that `def-const` expressions have a `+` sign on either side.
-
-In CRISP `def-const` can only be used for scalar values. It cannot be used for constant vectors (see `def-const-vec` in the next section). 
-Due to inference, `def-const` expressions do not typically need type information declared, it is optional.
-
-```
-(def-const +PI+ 3.141592654)       ; type will be inferred
-;OR
-(def-const +PI+ 3.141592654 float) ; type is explicit
-;OR
-(def-const +PI+ 3.141592654)
-(declare (type +PI+ float))        ; type is explicit
-
-;; -- circle-area --
-(def-function circle-area (r)
-   (declare #'(float => float))
-  (* r r +PI+))
-```
 
 ### def-parameter 📝
 
 `def-parameter` is used to define the type and possible default value for parameters that might 
-come in from the compiler when it is invoked.   `def-parameter` is very similar to `def-const` in
-that it also defines an immutable expression in global file scope.
+come in from the compiler when it is invoked.   
 `(def-parameter <parameter-name> &optional <default-value> <type>)`
 
 Like in C++, the `-D` flag is used to specify a parameter and is followed by the parameter name, equal sign and a value without spaces.
 e.g. `-DMAX_INDEX=40` 
 
-Paramter names should follow the C standard identifying rules. (ie use underscores, not dashes)
+Paramter names should follow the C standard identifying rules. (ie use underscores, not dashes). 
+But remember that Crisp names are not case-sensitive. 
 
-**NOTE:** Parameter names, like kernel names, are _case sensitive_, unlike other names in Crisp.
+Use of the `-D` flag for a name that does NOT have matching `def-parameter` defined results in a compilation error.
 
 
 ```
@@ -2513,109 +2388,18 @@ Paramter names should follow the C standard identifying rules. (ie use underscor
 crisp.exe -DMAX_INDEX=35  my_kernels.crisp
 ```
 
-<!-- NOTE: def-const supports type inference, should def-parameter.  Why not?
+<!-- NOTE: should def-parameter support type inference?   Why not?
     
     NOTE: what about + on both sides?  Plus sign can be interpreted differently by shells, so best to avoid it 
           appearing on any command line.  We could auto add it?  (def-parameter +X+ ..)  / crisp -DX=4
           Meh, seems brittle and weird. 
+
+    NOTE: be sure these can be used in macros.
+
+    NOTE: probably should record the values in the .metacrisp file
 -->
 
 
-
-### def-const-vec 📝
-
-Memory in the constant address space is read only and it must be 
-initialized BEFORE the kernel that wishes to use it is called. 
-The host can obviously set that up and pass it as an argument to 
-the kernel. Or a .crisp file can declare and initialize them on its 
-own and the compiler will take care of it. 
-
-The `def-const-vec` takes two arguments: 
-- a name for the vector 
-- a progn which returns the initialized vector.  Think of it as just a function that does not accept arguments.
-
-`def-const-vec` may return only one value. It cannot return multiple const-vecs.
-
-`def-const-vec` will usually not require a `declare` with a type signature.  The compiler should be able to
-infer it in nearly all cases. 
-
-If you want the vector to be responsive to some other calculations, have the host initialize it and pass it to the kernel as a regular argument instead.
-
-#### Declare Use In Kernels
-If anything wants to read from that vec during the execution of some kernel,
-that kernel needs to add a `(use <const-vec-name>)` to its `declare` directive. 
-Then it, or functions it calls, can simply refer to the const-vec, like one would a global variable.  
-
-#### Works with SoA
-Returning a `soa-vector` from `def-const-vec` is fully supported. 
-
-#### make-vector / make-soa-vector
-```
-(make-vector vectorType size)
-(make-soa-vector soaVectorType size)
-```
-In the context of `def-const-vec` there are two additional overrides available. `make-vector`
-and `make-soa-vector`.  Both take the appropriate vector type, which allows you to define
-element type, layout, etc and a size. 
-
-
-#### Constant Vec Using Other Constant Vec
-
-When preparing masks, sometimes the construction of one mask depends on another. So long
-as all this is predeterminable at compile time, CRISP can support it.
-
-The `(declare (use +xxx+))` declaration can be put inside a `def-const-vec` to allow it to 
-refer to an earlier `def-const-vec` .  The requirement is that the named const vec in the `use`
-clause MUST have been defined earlier in the translation unit. 
-
-#### Type Function
-CRISP also has two type functions for `:constant` vectors returned by `const-vec`
-`(const-vec <element-type> <align> &optional length)` 
-and
-`(const-soa-vec <element-type> <align> &optional length)`
-
-
-```
-(def-type image-mask-t (const-vec uchar :compact))
-(def-const-vec +image-mask-32+ 
-  (let ((image-mask-vec (make-vector image-mask-t 32)))
-    (dotimes (x 32)
-      (set! (~ image-mask-vec x) x))
-    (return image-mask-vec)))
-
-(def-const-vec +image-mask-8+
-  (declare (use +image-mask-32+))
-  (let ((small-image-mask-vec (make-vector image-mask-t 8))
-        (small-view  (make-vector small-image-mask-vec 2))
-        (big-view    (make-vector +image-mask-32+ 2)))
-    (dotimes (x 4)
-      (copy-vec :from big-view :to small-view)
-      (inc! (offset~ small-view) 2)
-      (inc! (offset~ big-view) 8))
-    (return small-image-mask-vec)))
-
-;; -- my_image_kernel --
-(def-kernel my_image_kernel ()
-  (declare (use +image-mask-8+))
-  ;; this kernel and the functions it calls can 
-  ;; refer directly to +image-mask-8+
-  ;; Better, the kernel can pass it as an argument
-  ;; to those other functions.  
-  (do-something-magical +image-mask-8+))
-
-  ;; note that my_image_kernel did NOT declare that it used +image-mask-32+. 
-  ;; Normally, that would mean that vec would not be prepared when the kernel is loaded
-  ;; but due to the 'use' from +image-mask-8+ it will be.  So the code from BOTH def-const-vec 
-  ;; will execute before my_image_kernel is loaded.
-  ;; But, loaded or not, my_image_kernel cannot access +image-mask-32+ because it did
-  ;; not declare use for it. 
-
-```
-
-#### reinterpet for other Storage Handle types
-
-`def-constant-vec` sets up vectors or soa vectors only. If you need some other Storage Handle type
-(like `matrix`) then the appropriate `make-XXXX` function to reinterpreset it.
 
 
 ### Side Channel Storage Handles ✅
@@ -3968,19 +3752,7 @@ Also for [type constraints](#type-constraints)
 
 ### Other `declare` directives
 
-#### `use` 📝
-`(declare (use +image-mask+))`
-<!-- 
-NOTE: should we constrain `use` to ONLY be in def-kernel or def-const-vec ?
-  It'd make the compiler's job easier.
-  Would it make the users code clearer?
-  Having it be usable by any sub-function is actually pretty convenient. Being
-  able to call an image convolution and not worry that it needs some luminosity mask
-  at the kernel level is nice.  
--->
-`use` can appear in funciton or `let` contexts, but it is mostly used with `def-kernel` or 
-`def-const-vec`.  It simply declares that some context depends on a constant memory storage item.
-See [def-const-vec](#def-const-vec)
+
 
 #### even-columns ✅
 `(declare (even-columns C))`
@@ -14719,8 +14491,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - def-record             [D] [T]
 - def-rec-vec            [D] [T]
 - def-setter             [D] [T]
-- def-const              [D]  (next to, not "within")
-- def-const-vec          [D]
 - def-parameter          [D]
 - def-enumeration
 - def-type                   [T]
@@ -15088,7 +14858,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - [x]ROW MAJOR / COL MAJOR - should we borrow?
 - [x] 1D tensor needs to pun for a vector.  Can our sub-type system handle or does it need special support?
 
-- [ ] rename def-const-vec to def-compile-const-vec OR def-device-const-vec  to further separate it from other "def-" things.
 - [ ] TILES? No.  SAMPLER? Yes, but not advised.
 - [ ] declare "side-effect-free" or maybe "function" or "procedure" ?
 - [ ] Matrix Operations: (matmul A B) (transpose A)    

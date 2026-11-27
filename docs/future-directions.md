@@ -7,6 +7,137 @@ and others can be held up as examples of my idiocy or serve as warnings to fools
 of designing their own programming language. As if the world needs another. 
 
 
+constants and constant vectors / Storage Handles
+------------------------------------------------
+
+Crisp has `defmacro` support and direct literals, which serve it well for compile-time operations and definitions.
+
+With those, Crisp already has compile-time Common Lisp execution.  There is a speculative design for compile-time Crisp execution, but it has been deferred, and may be dropped.
+
+Note also, that when these forms are brought into Crisp, they might be redesigned such that Common Lisp forms are expected in the body expressions, as opposed to Crisp. 
+
+### def-const 📝
+
+`def-const` is used to define an immutable expression in global file scope that the compiler will inject in place whereever it encounters it. The Lisp practice is that `def-const` expressions have a `+` sign on either side.
+
+In CRISP `def-const` can only be used for scalar values. It cannot be used for constant vectors (see `def-const-vec` in the next section). 
+Due to inference, `def-const` expressions do not typically need type information declared, it is optional.
+
+```
+(def-const +PI+ 3.141592654)       ; type will be inferred
+;OR
+(def-const +PI+ 3.141592654 float) ; type is explicit
+;OR
+(def-const +PI+ 3.141592654)
+(declare (type +PI+ float))        ; type is explicit
+
+;; -- circle-area --
+(def-function circle-area (r)
+   (declare #'(float => float))
+  (* r r +PI+))
+```
+
+
+
+
+### def-const-vec 📝
+
+Memory in the constant address space is read only and it must be 
+initialized BEFORE the kernel that wishes to use it is called. 
+The host can obviously set that up and pass it as an argument to 
+the kernel. Or a .crisp file can declare and initialize them on its 
+own and the compiler will take care of it. 
+
+The `def-const-vec` takes two arguments: 
+- a name for the vector 
+- a progn which returns the initialized vector.  Think of it as just a function that does not accept arguments.
+
+`def-const-vec` may return only one value. It cannot return multiple const-vecs.
+
+`def-const-vec` will usually not require a `declare` with a type signature.  The compiler should be able to
+infer it in nearly all cases. 
+
+If you want the vector to be responsive to some other calculations, have the host initialize it and pass it to the kernel as a regular argument instead.
+
+#### Declare Use In Kernels
+If anything wants to read from that vec during the execution of some kernel,
+that kernel needs to add a `(use <const-vec-name>)` to its `declare` directive. 
+Then it, or functions it calls, can simply refer to the const-vec, like one would a global variable.  
+
+#### Works with SoA
+Returning a `soa-vector` from `def-const-vec` is fully supported. 
+
+#### make-vector / make-soa-vector
+```
+(make-vector vectorType size)
+(make-soa-vector soaVectorType size)
+```
+In the context of `def-const-vec` there are two additional overrides available. `make-vector`
+and `make-soa-vector`.  Both take the appropriate vector type, which allows you to define
+element type, layout, etc and a size. 
+
+
+#### Constant Vec Using Other Constant Vec
+
+When preparing masks, sometimes the construction of one mask depends on another. So long
+as all this is predeterminable at compile time, CRISP can support it.
+
+The `(declare (use +xxx+))` declaration can be put inside a `def-const-vec` to allow it to 
+refer to an earlier `def-const-vec` .  The requirement is that the named const vec in the `use`
+clause MUST have been defined earlier in the translation unit. 
+
+#### Type Function
+CRISP also has two type functions for `:constant` vectors returned by `const-vec`
+`(const-vec <element-type> <align> &optional length)` 
+and
+`(const-soa-vec <element-type> <align> &optional length)`
+
+
+```
+(def-type image-mask-t (const-vec uchar :compact))
+(def-const-vec +image-mask-32+ 
+  (let ((image-mask-vec (make-vector image-mask-t 32)))
+    (dotimes (x 32)
+      (set! (~ image-mask-vec x) x))
+    (return image-mask-vec)))
+
+(def-const-vec +image-mask-8+
+  (declare (use +image-mask-32+))
+  (let ((small-image-mask-vec (make-vector image-mask-t 8))
+        (small-view  (make-vector small-image-mask-vec 2))
+        (big-view    (make-vector +image-mask-32+ 2)))
+    (dotimes (x 4)
+      (copy-vec :from big-view :to small-view)
+      (inc! (offset~ small-view) 2)
+      (inc! (offset~ big-view) 8))
+    (return small-image-mask-vec)))
+
+;; -- my_image_kernel --
+(def-kernel my_image_kernel ()
+  (declare (use +image-mask-8+))
+  ;; this kernel and the functions it calls can 
+  ;; refer directly to +image-mask-8+
+  ;; Better, the kernel can pass it as an argument
+  ;; to those other functions.  
+  (do-something-magical +image-mask-8+))
+
+  ;; note that my_image_kernel did NOT declare that it used +image-mask-32+. 
+  ;; Normally, that would mean that vec would not be prepared when the kernel is loaded
+  ;; but due to the 'use' from +image-mask-8+ it will be.  So the code from BOTH def-const-vec 
+  ;; will execute before my_image_kernel is loaded.
+  ;; But, loaded or not, my_image_kernel cannot access +image-mask-32+ because it did
+  ;; not declare use for it. 
+
+```
+
+#### reinterpet for other Storage Handle types
+
+`def-constant-vec` sets up vectors or soa vectors only. If you need some other Storage Handle type
+(like `matrix`) then the appropriate `make-XXXX` function to reinterpreset it.
+
+
+make-implicit-XXXX
+------------------
 
 
 #### make-implicit-XXXX 📝
@@ -64,6 +195,86 @@ Furthermore, Crisp supports "swizzles" (like `xyyy~`)
   (set! tail-part (zw~ my-svec))
    ...  )
 ```
+
+
+## Type Functions and Constraints.
+
+Crisp has support for built-in type functions ( `is-numeric?` `is-integer?` etc) and
+constraining templates with them.  But the ability for user define type constraint functions is
+not yet realized.
+
+
+### def-constraint 📝
+
+Constraint functions are not regular functions. They are limited to where they can
+be invoked and must be fully evaluable at compile time. All constraint functions 
+have the same signature and do not need to declare it. Every constraint function
+takes a single type as an argument and returns a boolean. 
+
+They cannot perform other actions, like generating specializations or defining new types etc.
+If it is C++ SFINAE-like support you seek, check out `defmacro` and the
+section on "Conditional Compilation". 
+
+Example:
+
+```
+(def-constraint has-energy? (T)
+  (type-has-prop? T 'energy))
+
+
+(def-constraint is-comparable? (T)
+  (and (has-overload? #'< #(T T => bool))
+       (has-overload? #'> #(T T => bool))))
+```
+
+Constraint functions are primarily used in conjuction with `with-template-type`.  
+See the sub-section on "type constraints" above.
+
+Crisp has some functions that can help you define your own type constraints:
+
+#### type-has-prop?
+
+`(type-has-prop? someType propName)`
+
+evaluates to T/nil if something of someType has a member with that name, accessible
+with `(<propName>~ obj)`
+e.g.  `(type-has-prop? T 'length)` 
+
+
+#### has-overload?
+
+`(has-overload? someF someSignature)`
+
+evaluates to T/nil if a particular function has an overload of the provided signature.
+
+e.g. `(has-overload? #'+ #(float float => float))`
+
+#### is-substitutable-for?
+
+`(is-substitutable-for? substT baseT)`
+
+The `is-XXXX?` types constraint functions are exact. If using derived types, 
+flexibility might be desired. `is-substitutable-for?` returns True if the type `substT` 
+can be substituted for the type `baseT`. The substitution follows the `:subst` key 
+when derived types are used.
+
+```
+(def-struct point ...)
+(def-derived-type coordinate point :subst :pass-derived)
+
+(is-substitutable-for? coordinate point) ;  => True ( because :pass-derived)
+(is-substitutable-for? point coordinate) ;  => False.
+```
+
+| `:subst`        | `(is-substitutable-for? derived-T original-T)` | `(is-substitutable-for? original-T derived-T)` |
+|-----------------|------------------------------------------------|------------------------------------------------|
+| `:no`           |  `nil`                                         | `nil`                                          |
+| `:equal`        |  `T`                                           | `T`                                            |
+| `:pass-derived` |  `T`                                           | `nil`                                          |
+| `:pass-orig`    |  `nil`                                         | `T`                                            |
+
+
+
 
 
 Crisp: Deferred Cluster-Scale Topology
