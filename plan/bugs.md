@@ -4878,3 +4878,25 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         :match-total-warps (TBD, per Chris) is one edit, not three.
         Repro: put_temp_files_here/size-expr-probe/typo.crisp, global-grid-size.crisp, and the
         local-* / global-* matrix in the same directory.
+
+[ ] 171 PTX: A FUNCTION OR KERNEL NAME WITH LISP PUNCTUATION (? ! * % < + ...) CRASHES llc -- OPAQUE ERROR.
+        Found 2026-11-28 (audit of ideal_001 "First Order Functions"):
+            (def-function is-even? (x) (declare #'(int => int)) ...)
+        --ir-target=ptx: llc dies with "LLVM ERROR: Symbol name with unsupported characters"
+        (exit 0xC000001D) while printing @"is_even?_int".  Crisp reports only "Tool invocation
+        failed ... exited with error code 3221225501" -- nothing names the function or the character.
+        Same for f!x, f*x, f%x, f<x, f+x (def-function) and for a KERNEL named k?.  --ir-target=spv
+        accepts all of them (rc=0), so this is NVIDIA-only.
+        CAUSE: LLVM names keep the Lisp spelling except - and ~ -> _ ; PTX identifiers allow only
+        [A-Za-z0-9_$].  The rule is hand-copied in at least three places that must agree:
+        %kernel-llvm-name (codegen.lisp:585), %lazy-variant-llvm-name (environment.lisp:186, its
+        docstring says "kept in step by hand" with generate-function-prototype), and
+        generate-function-prototype itself.
+        FIX (to discuss): ONE name-mangling function used everywhere, mapping punctuation to an
+        injective spelling (e.g. ? -> _p, ! -> _b ...) so is-even? and is-even cannot collide.
+        KERNEL names are host-visible -- .metacrisp, both hoisters, the C API and crisp_gpu look the
+        entry point up by name -- so the metacrisp must record the mangled entry name (or the
+        lookups must apply the same function).  Not just cosmetic: Lisp authors WILL write even? /
+        reset!.  Until fixed, at minimum a compile-time error naming the symbol.
+        Repro: put_temp_files_here/fof-probe/B-sig-style-int.crisp (is-even?), p.crisp (f!x),
+        kq.crisp (kernel k?); renamed control B-sig-style-int-noq.crisp compiles.
