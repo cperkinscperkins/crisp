@@ -64,6 +64,7 @@ NEXT  (housekeeping-oct)
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter
+- - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
 - - [ ] type constraints
 
 

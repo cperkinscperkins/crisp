@@ -4857,3 +4857,24 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         one (at any depth).
         Repro: put_temp_files_here/sh-typedef-probe/X4-record-with-handle-elem.crisp (refused control:
         X3-storage-elem.crisp; working scalar-record control: X2-record-elem.crisp).
+
+[ ] 170 THE COMPILER ACCEPTS ANY make-scratch-XXXX SIZE KEYWORD -- UNKNOWN / MISSPELLED ONES FAIL ONLY AT HOIST.
+        Found 2026-11-27 (audit of ideal_001 make-scratch-XXXX sizeExpression):
+            (make-scratch-vector float :match-totl-thraeds :address-space :global)
+        compiles rc=0 (PTX and SPIR-V) and the keyword is written verbatim into the .metacrisp
+        (:size-expr match-totl-thraeds).  Only a hoister objects ("unknown symbolic :size-expr
+        MATCH-TOTL-THRAEDS", rc=1 -- a good message, it lists the valid sizes).  Same for the
+        doc-named but unimplemented :match-total-threads, :match-grid-size, :match-warp-size,
+        :match-total-warps, and the record-only :match-warp-tile.
+        The address-space rule lives only in the hoisters too: :match-num-workgroups and
+        :match-global-size are global-only (sized at the launch anchor, 181/201) and refused on
+        :local scratch only at hoist time.
+        CONSEQUENCE: a C API / crisp_gpu user (no hoister runs) gets a symbol the runtime cannot
+        resolve.  NOT verified what the API / Python layer then does with it.
+        FIX: validate in the compiler at make-scratch-XXXX analysis -- known keyword set, and the
+        local/global restriction -- with the hoisters' message text; the hoisters keep their checks
+        as a backstop.  The known set should live in ONE place shared by compiler and both hoisters
+        (hoist-cuda/main.lisp ~520-560, hoist-l0/main.lisp ~1615-1645), so adding :match-warp-size /
+        :match-total-warps (TBD, per Chris) is one edit, not three.
+        Repro: put_temp_files_here/size-expr-probe/typo.crisp, global-grid-size.crisp, and the
+        local-* / global-* matrix in the same directory.
