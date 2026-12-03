@@ -66,6 +66,11 @@ NEXT  (housekeeping-oct)
 - - [ ] def-parameter
 - - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
 - - [ ] type constraints
+- - [ ] when-thread-is variants .. need to standardize putting x y z ID in a list or not.  Decide, update implmenetation (maybe) and doc.  Plus implement outstanding ones (not many).
+- - [ ] ceil-pow2 is a simple routine that needs implementing.  BUT Claude notes
+    "The efficient form needs count-leading-zeros: 1 << (width - clz(x - 1)), which is one instruction on both NVIDIA and Intel. Crisp exposes popcount (endeavour 185, llvm.ctpop), but there's no clz.
+     ... We should expose `clz` too." 
+     Might need some refinement: integers only. overflow? edge cases? compile-time use. 
 
 
 

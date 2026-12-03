@@ -618,6 +618,14 @@ Tells the compiler this progn CANNOT be called in a divergent branch. See [the d
 
 
 
+#### (constexpr <varName>) 📝
+`(declare (constexpr someVar))`
+
+The compiler will check that `someVar` is compile-time calculable, and emit an error if it is not.
+
+NOTE: this one is likely to be dropped.
+
+
 
 ### Single Task 📝
 
@@ -658,6 +666,58 @@ The following are under consideration and have yet to be fully defined:
 - (critical varName 100)  // how critical is this to NOT spill. 100== never 0== ok sure.
   the problem here is that unless we have FULL control these are promises that can't
   be kept.  just use 'register' in the interim. 
+
+
+
+kernel strategy declarations
+----------------------------
+
+In addition to `global-size`, `occupancy-target` and several others, the following declarations
+may be coming to Crisp in the future. 
+
+#### check-thread-bounds 📝
+By itself, the `global-size` expressions above doesn't result in any change to the 
+the way the kernel compiles or runs. It is mostly for communicating intent to the host which 
+will be hoisting the kernel. But it DOES interoperate with the `check-thread-bounds` predicate.
+
+```
+(check-thread-bounds i)
+(check-thread-bounds x y)
+(check-thread-bounds x y z)
+```
+`check-thread-bounds` returns T if the provided index value(s) is less than the value specified by the `global_work_size` when the kernel was enqueued. This makes it very useful for bounds checking, especially if the `global_work_size` 
+has been "rounded up" to a multiple of the workgroup size by the host.
+
+```
+;; -- lighten_image --
+(def-kernel lighten_image (image-data width height)
+   (declare (type image-data (vector uchar :address-space :global))
+            (type width height ulong)
+            (global-size :derive-from ( width height) :strategy :one-thread-per)) ; <-- this sets the upper bound for check-thread-bounds 
+  (let ((image-matrix (make-tensor image-data width height)))
+    (in-each-thread (x y)
+      (when (check-thread-bounds x y) 
+        (inc! (~ matrix x y) 30)))))
+
+```
+
+#### check-wg-bounds 📝
+Like `check-thread-bounds` but influenced by the `local_work_size` enqueue value and meant to be used on workgroup indeces.
+
+#### declaring local-size / global-size in sub functions.
+The declarations of the local or global size preference is optional, though highly recommended. It can be done
+in the scope of a `def-kernel` or in the scope of a `def-function`.  The compiler will look at the call chain for any kernel to see what values it should request in the hoisting code for global and local sizes.  
+If there are competing declarations in the kernel and different sub functions then the compiler will emit a warning informing you. When there are conflicts the hoisting code will recommend that the GREATEST of the competing sizes
+be used. 
+
+
+#### check-async-hazards 📝
+
+If present, the scope is checked to see if there is illegal access of memory between an async `(request-)` and the matching `(await-request )`
+A compile error is emitted if forbidden access is detected.
+
+
+
 
 
 

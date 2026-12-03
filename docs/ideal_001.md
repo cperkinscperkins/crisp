@@ -4085,48 +4085,6 @@ threads or fewer, a kernel with no target gets no bounds: `.maxntid` changes how
 registers, often upward, so it is not added where it cannot help.  The hoisting code needs no change: it
 sizes the grid from the compiled kernel's occupancy.  On SPIR-V it is accepted and has no effect.
 
-#### check-thread-bounds 📝
-By itself, the `global-size` expressions above doesn't result in any change to the 
-the way the kernel compiles or runs. It is mostly for communicating intent to the host which 
-will be hoisting the kernel. But it DOES interoperate with the `check-thread-bounds` predicate.
-
-```
-(check-thread-bounds i)
-(check-thread-bounds x y)
-(check-thread-bounds x y z)
-```
-`check-thread-bounds` returns T if the provided index value(s) is less than the value specified by the `global_work_size` when the kernel was enqueued. This makes it very useful for bounds checking, especially if the `global_work_size` 
-has been "rounded up" to a multiple of the workgroup size by the host.
-
-```
-;; -- lighten_image --
-(def-kernel lighten_image (image-data width height)
-   (declare (type image-data (vector uchar :address-space :global))
-            (type width height ulong)
-            (global-size :derive-from ( width height) :strategy :one-thread-per)) ; <-- this sets the upper bound for check-thread-bounds 
-  (let ((image-matrix (make-tensor image-data width height)))
-    (in-each-thread (x y)
-      (when (check-thread-bounds x y) 
-        (inc! (~ matrix x y) 30)))))
-
-```
-
-#### check-wg-bounds 📝
-Like `check-thread-bounds` but influenced by the `local_work_size` enqueue value and meant to be used on workgroup indeces.
-
-#### declaring local-size / global-size in sub functions.
-The declarations of the local or global size preference is optional, though highly recommended. It can be done
-in the scope of a `def-kernel` or in the scope of a `def-function`.  The compiler will look at the call chain for any kernel to see what values it should request in the hoisting code for global and local sizes.  
-If there are competing declarations in the kernel and different sub functions then the compiler will emit a warning informing you. When there are conflicts the hoisting code will recommend that the GREATEST of the competing sizes
-be used. 
-
-
-#### check-async-hazards 📝
-
-If present, the scope is checked to see if there is illegal access of memory between an async `(request-)` and the matching `(await-request )`
-A compile error is emitted if forbidden access is detected.
-
-
 
 ### Latency Hiding - warp sizes and workgroup sizes ✅
 
@@ -4155,74 +4113,11 @@ a Grid Stride will also work (see below) and that will be more performant for la
 sized vectors. And most performant of all would be to leverage Data Interleaving (see below), 
 though that requires considerably more effort to orchestrate host side.  
 
-#### in-each-thread 📝
-
-`in-each-thread` is a simple macro for binding thread index values over a body of statements. 
-It is useful in lots of different kernels following different strategies. 
-It is quite handy when using the  "one thread per element" work strategy. 
-
-There are three variants for 1D, 2D and 3D .
-```
-(in-each-thread (x) ...)       ; 1D   x is bound to the x thread index / global-id 0
-(in-each-thread (x y) ...)     ; 2D   x and y bound to the global-id 0 and 1 
-(in-each-thread (x y z) ...)   ; 3D  
-```
-
-
-
-```
-;; 1D Vector Add
-(def-type source-vec (vector float :address-space :global))     
-(def-type result-vec (vector float :address-space :global))    
-
-;; -- vector_add --
-(def-kernel vector_add (A B &out C)
-  (declare (type A B source-vec) (type C result-vec) 
-           (global-size :derive-from A :strategy :exact :msg "no bounds checking. global_work_size MUST match vector lengths exactly" ))
-  (in-each-thread (i)                        ; 'i' will be bound to the thread index / global-id
-    (set! (~ C i) ( + (~ A i) (~ B i)))))
-
-
-;; 2D Lighten Image
-
-;; -- lighten_image --
-(def-kernel lighten_image (image-data width height)
-   (declare (type image-data (vector uchar :address-space :global))
-            (type width height ulong)
-            (global-size :derive-from '(width height) :strategy :one-thread-per)) 
-  (let ((image-matrix (make-tensor image-data width height)))
-    (in-each-thread (x y)
-      (when (check-thread-bounds x y) 
-        (inc! (~ matrix x y) 30)))))
-```
-
-
-#### in-each-thread-in-group 📝
-
-`in-each-thread-in-group` is a simple macro for binding thread index values over a body of statements. 
-It is useful when you want every thread in a workgroup to follow a sequence of steps. 
-
-There are three variants for 1D, 2D and 3D .
-```
-(in-each-thread-in-group (x) ...)       ; 1D   x is bound to the x thread index / local-id 0
-(in-each-thread-in-group (x y) ...)     ; 2D   x and y bound to the local-id 0 and 1 
-(in-each-thread-in-group (x y z) ...)   ; 3D  
-```
-
-#### in-each-group 📝
-
-`in-each-group` is another binding, but it binds to the WORKGROUP index. 
-
-```
-(in-each-group (x) ...)       ; 1D   x is bound to the index of the GROUP (get-workgroup-id)
-(in-each-group (x y) ...)     ; 2D   x and y bound to the wg-id 0 and 1 
-(in-each-group (x y z) ...)   ; 3D  
-```
 
 
 #### Size Matters
 
-In the first example above, we used 1024 as the vector size and the matching thread count. That's convenient
+In one of the examples above, we used 1024 as the vector size and the matching thread count. That's convenient
 for an example because that number is a multiple of 32 and 64, the most common warp sizes. 
 
 When hoisting a kernel the most performant choices that maximize GPU throughput use a "local_work_size" that is both
@@ -4767,10 +4662,6 @@ The compiler will check that `someVar` isn't provably divergent. If it detects t
 
 
 
-#### (constexpr <varName>) 📝
-`(declare (constexpr someVar))`
-
-The compiler will check that `someVar` is compile-time calculable, and emit an error if it is not.
 
 
 
@@ -4873,7 +4764,7 @@ grows or shrinks `i`.  So:
 
 
 
-#### dotimes / dotimes+  ⚠️
+#### dotimes / dotimes+  ✅
 ```
  (dotimes (i N:ulong &optional (stride:ulong 1)) 
     ...)

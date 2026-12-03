@@ -4921,4 +4921,51 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         def-function, uniform on a non-let-bound name, ...).  Internal-only names the compiler injects
         itself (e.g. grid-function, entry-point) go in the registry too, flagged internal.
         Same family as BUG 170 (unknown scratch size keywords) -- accepting is not the language.
+        KNOWN NAME, WRONG PLACE (added 2026-12-03): (local-size :set-to 128) (global-size :set-to 1024)
+        on a def-function the kernel calls is silently ignored -- the kernel's .metacrisp has no sizes
+        and the hoisted launch is 1x1x1.  ideal_001 once promised call-chain merging of these; Chris
+        moved that to future-directions (likely drop), so they are KERNEL-ONLY and the registry should
+        refuse them elsewhere.  Repro: put_temp_files_here/hoist-probe/sub.crisp.
         Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.
+
+[ ] 173 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+        Found 2026-12-03 writing tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp:
+            (global-size :set-to (4 4 4)) (local-size :set-to (2 2 2))
+        L0   : zeKernelSetGroupSize(kernel, 2, 2, 1);  groupCount = { (4+1)/2, (4+1)/2, 4 }
+               -> 2x2x1 workgroups in a 2x2x4 group grid.  The global extent survives (4x4x4) but the
+               declared workgroup shape does not -- wrong for anything that sizes local scratch or
+               relies on get-local-id 2 / the workgroup's z extent.
+        CUDA : gridX,Y,Z = (4+1)/2, (4+1)/2, 1 ; block = 2, 2, 1  -> 4x4x1 threads: the whole z
+               dimension is gone.  Spec 52 elects global (3,2,1), which does not exist there, so it
+               MUST FAIL on NVIDIA metal (it SKIPs locally only for lack of nvcc).  Spec 52 now pins it.
+        CAUSE (L0): %l0-emit-dispatch (hoist-l0/main.lisp:1116) computes local-x / local-y only and
+        hard-codes 1 for z in zeKernelSetGroupSize; the group count passes the global z through
+        unchanged.  CUDA: same shape in its dispatch emitter (hoist-cuda/main.lisp ~1895) -- not read
+        line by line yet.
+        Repro: tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp (--hoist=l0 / =cuda, read
+        the launch lines in the generated .cpp / .cu).
+
+[ ] 174 A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+        Found 2026-12-03:  (global-size :set-to '(16 8)) (local-size :set-to '(8 4))
+        compiles (rc=0) -- tests/spec/109-tile-stride-hardware-stride/11-hw-workgroup-idx-2d.crisp uses
+        this spelling and is green because it never hoists -- but --hoist=l0 and --hoist=cuda die with
+        a raw SBCL type error and no source location.  The unquoted (16 8) hoists correctly.
+        FIX (to discuss): pick ONE spelling.  Either the compiler normalises (quote (16 8)) to (16 8)
+        before writing the .metacrisp, or it refuses the quote with a message naming the declaration.
+        Either way the hoisters should never see a QUOTE.
+        Repro: put_temp_files_here/wti/51-when-thread-is-2d-metal.crisp with the quote restored
+        (sed "s/:set-to (/:set-to '(/").
+
+[ ] 175 num-groups IS A SILENT ALIAS FOR global-size; ITS :max IS IGNORED.
+        Found 2026-12-03 (audit of ideal_001 "Hoisting and Enqueing a Kernel"):
+            (num-groups :set-to 8) (local-size :set-to 64)
+        hoists to groupCount = { (8 + 63) / 64, 1, 1 } -- 8 THREADS in one group, not 8 groups.  Both
+        hoisters take (or global-decl num-groups-decl) (hoist-l0/main.lisp:1140,
+        hoist-cuda/main.lisp:1905, hoist/source-mode.lisp:211), so every num-groups key is read as if
+        it were global-size.  (num-groups :max :local-size), the form ideal_001 documents, is accepted
+        and does nothing: no :max is read anywhere in src.
+        Tests do not see it: 089/06 checks metadata only; 089/14 is :strategy :strided, which sizes the
+        grid from the hardware whichever declaration carries it.
+        DECISION PENDING (Chris): make num-groups mean GROUPS (:set-to N -> N groups x local size;
+        :max -> a min() clamp on the group count, :max :local-size the documented case) or drop it.
+        Repro: put_temp_files_here/hoist-probe/ngonly.crisp, ngmax.crisp.
