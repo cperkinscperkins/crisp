@@ -3502,8 +3502,7 @@ being made, rather than hiding them behind abstractions.
 
 > **Implementation status**: `when-thread-is` is built (endeavour 193; one id compares the global linear id, two or three compare each dimension's global id less its offset).  `abs-when-thread-is` is not built yet.
 
-The `single-task` declaration above is a convenience, but it signals its limitation to the compiler
-for the entire kernel. Oftentimes you will have kernels that are employing some parallel strategy 
+ Oftentimes you will have kernels that are employing some parallel strategy 
 (like Grid Stride, see below) but perhaps before embarking on that you might need a small bit of
 initialization done by just one thread before or after the big show. Like preparing ballots for a shuffle,
 or gathering up the last results of a big reduction. For this purpose `when-thread-is` can be used.
@@ -3558,18 +3557,13 @@ Using `(sync-workgroup)` inside the scope of `when-thread-in-group-is` results i
 
 Crisp users are strongly encouraged to use `when-thread-in-group-is` as opposed to a generic construction like  `(when (= (get-local-id) 0) ...)`  for this reason. The compiler will _attempt_ to detect the deadlock possibility in a generic construction, but due to variables, assignments, etc that guarantee is not strong. Whereas in `when-thread-in-group-is` it is a surety.
 
-### when-global-linear-id-is / when-local-linear-id-is 📝
 
-Unlike the previous `when-XXXX-is` , these two calculate the relevant linear id, and so there are no
-variants for higher dimensions.   
-Note that the global linear id is always relative, an absolute version isn't supported.  (See discussion of `when-thread-is` / `abs-when-thread-is` above.)
-
+### when-thread-in-warp-is ✅
 ```
-(when-global-linear-id-is id <expr>)
-
-(when-local-linear-id-is id <expr>)
-
+(when-thread-in-warp-is id <expr>)
 ```
+
+
 
 ### when-is-last-workgroup 📝
 `when-is-last-workgroup` captures the "last block standing" pattern. It provides a mechanism to elect a single workgroup to perform a final action after all other workgroups have completed their primary tasks up to that point. It does not cause other workgroups to wait. You can think of the other workgroups as party guests that continue on home, leaving the last one to whatever work is in the block.
@@ -3611,21 +3605,7 @@ Implementation Notes
     )
 ```
 
-### when-is-last-warp / when-is-last-thread 📝
-```
-(when-is-last-warp (lane-id) ...)
-(when-is-last-thread (local-id) ...) ; <-- available in 0,1,2,3 arity
-```
-That "last man standing" pattern is also availabe for the last warp in a workgroup,
-or the last thread in a workgroup. These use a local `atomic-dec!` so they have less
-stall. See `when-is-last-workgroup` for an explanation. 
 
-For the last thread or warp in the last workgroup, simply compose the two constructs:
-```
-(when-is-last-workgroup ()
-  (when-is-last-thread ()
-   ...))
-```
 
 ### Hoisting and Enqueing a Kernel ⚠️
 

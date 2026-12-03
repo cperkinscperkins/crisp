@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "1 to 3 literal integer ids"
+;;
+;; Endeavour 193 -- when-thread-is takes its ids as LITERAL integers: the macro tells ids from body
+;; by integerp, so a variable id cannot be told from a body form.  ideal_001 writes the id as
+;; "someId", which reads as if any expression would do; this pins today's rule and its message.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_pick_by_variable (n &out out)
+  (declare #'(ulong &out vec-t => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (when-thread-is n
+    (set! (~ out 0) 1.0)))

@@ -661,6 +661,28 @@ The following are under consideration and have yet to be fully defined:
 
 
 
+when-is ...  macros
+-------------------
+
+Crisp 1.0 has `when-thread-is` and other similar macros. But there are some variants that are speculative and have been deferred.
+
+### when-is-last-warp / when-is-last-thread 📝
+```
+(when-is-last-warp (lane-id) ...)
+(when-is-last-thread (local-id) ...) ; <-- available in 0,1,2,3 arity
+```
+That "last man standing" pattern is also availabe for the last warp in a workgroup,
+or the last thread in a workgroup. These use a local `atomic-dec!` so they have less
+stall. See `when-is-last-workgroup` for an explanation. 
+
+For the last thread or warp in the last workgroup, simply compose the two constructs:
+```
+(when-is-last-workgroup ()
+  (when-is-last-thread ()
+   ...))
+```
+
+
 Crisp: Deferred Cluster-Scale Topology
 --------------------------------------
 

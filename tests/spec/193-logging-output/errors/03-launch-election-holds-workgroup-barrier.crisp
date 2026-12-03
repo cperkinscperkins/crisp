@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "cannot appear inside a thread-divergent conditional"
+;;
+;; Endeavour 193 -- when-thread-is elects ONE thread of the whole launch, so a sync-workgroup in
+;; its body would wait forever for the rest of that thread's workgroup.  The docstring promises it
+;; is refused; this pins that.  (Kernel and file names avoid the message's words: CHECK-FAIL also
+;; matches them.)
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_one_then_sync (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (when-thread-is 0
+    (sync-workgroup)
+    (set! (~ out 0) 1.0)))
