@@ -4900,3 +4900,25 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         reset!.  Until fixed, at minimum a compile-time error naming the symbol.
         Repro: put_temp_files_here/fof-probe/B-sig-style-int.crisp (is-even?), p.crisp (f!x),
         kq.crisp (kernel k?); renamed control B-sig-style-int-noq.crisp compiles.
+
+[ ] 172 UNKNOWN / MISSPELLED declare DIRECTIVES ARE SILENTLY IGNORED (def-function, def-kernel, let).
+        Found 2026-11-28 (audit of ideal_001 "declare"):
+            (def-kernel k (x &out out) (declare #'(int &out out-t) (max-register 8) (forward-onlyy)) ...)
+        compiles rc=0 with no warning: the PTX has no .maxnreg (the budget the author asked for is
+        gone), and the forward-only typo means --differentiate would try to differentiate the kernel.
+        (bogus-directive 3) is equally accepted on a def-function, a def-kernel and in a let.  The
+        doc-listed but unimplemented directives (inline, use, constexpr, register, single-task,
+        entrypoint, kernel-name, warp-convergent, type-signature-of) are accepted the same way, so an
+        author cannot tell "not implemented" from "worked".
+        Only a LOOP body validates its declarations (unroll: anything else is an error) -- that is
+        the model to follow.
+        CAUSE: each consumer scans the declaration list for the names it knows (find/string-equal on
+        the head, e.g. environment.lisp:62 UNIFORM, analysis/core.lisp:2218 OCCUPANCY-TARGET,
+        control.lisp:2240 let UNIFORM); nothing owns the complete list, so nothing can reject the rest.
+        FIX (to discuss): one registry of declaration names, each with where it is legal (function /
+        kernel-only / let / loop / template); the analyzer errors on an unknown name (a "did you
+        mean" for near misses is cheap) and on a known name in the wrong place (max-registers on a
+        def-function, uniform on a non-let-bound name, ...).  Internal-only names the compiler injects
+        itself (e.g. grid-function, entry-point) go in the registry too, flagged internal.
+        Same family as BUG 170 (unknown scratch size keywords) -- accepting is not the language.
+        Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.

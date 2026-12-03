@@ -3351,36 +3351,21 @@ For template usage, see the subequent section.
 
 | Name          | Example                     | Fun | Let | Description |
 |---------------|-----------------------------|-----| ----|-------------|
-| `type`        | `(type someVar int)`        | Yes | Yes | type of parameter or variable. See below for variadic example. |
-| `return-type` | `(return-type long)`        | Yes | No  | return type of a function. see below for multiple return values |
-| arrow form    | `#'(int int => float)`      | Yes | No  | declare the entire function signature in one expression |
-| `type-signature-of` | `(type-signature-of #'addInts)` | Yes | No | reuse type signature of another function as own | 
-| `use`         | `(use +image-mask+)`        | Yes | Yes | the context requires some constant storage vector / tensor |
-| `inline`      | `(inline)`                  | Yes | No  | asks that the compiler inline this function. |
-| `register`    | `(register <var0> <var1> ...)` | Yes | Yes | mark this var or parameter to be kept in register. Note that this cannot be guaranteed.|
-| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `global_size` requirements back to hoisting code |
-| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `workgroup_size` requirements back to hoisting code |
-| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel enqueue requirements back to hoisting code |
-| `uniform`     | `(uniform someVar)`         | Yes | Yes | declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is not. |
-| `constexpr`   | `(constexpr someVar)`       | Yes | Yes | delares that some param or variable must be compile time calculable. Compiler will error if it is not |
-| `to-uniform`  | `(to-uniform someVar)`      | No  | Yes | tells the compiler to MAKE the newly defined variable uniform across the entire workgroup. This is non-trivial. See [to-uniform](#to-uniform-) |
-| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | tells the compiler that this function is forward-only and should not be differentiated. Will not be compiled when the `-differentiate` flag is used. |
-| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
-| `max-registers` | `(max-registers 64)`        | Yes | No | On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
-|`warn-max-registers` | `(warn-max-registers 64)` | Yes | No | On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
-| `no-sroa` | `(no-sroa someVar)` |             | Yes | No | The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
+| `type`        | `(type someVar int)`        | Yes | Yes | ✅ type of parameter or variable. See below for variadic example. |
+| `return-type` | `(return-type long)`        | Yes | No  | ✅ return type of a function. see below for multiple return values |
+| arrow form    | `#'(int int => float)`      | Yes | No  | ✅ declare the entire function signature in one expression |
+| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `global_size` requirements back to hoisting code |
+| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `workgroup_size` requirements back to hoisting code |
+| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel enqueue requirements back to hoisting code |
+| `uniform`     | `(uniform someVar)`         | Yes | Yes | ✅ declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is PROVABLY divergent, otherwise just accepted as a promise from the end user. |
+| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | ✅ tells the compiler that this function is forward-only and should not be differentiated. Will not have a backward version produced when the `-differentiate` flag is used. |
+| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | ✅ on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
+| `max-registers` | `(max-registers 64)`        | Kernel Only | No | ✅ On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
+|`warn-max-registers` | `(warn-max-registers 64)` | Kernel Only | No | ✅ On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
+| `no-sroa` | `(no-sroa someVar)` |         Kernel Only | No | ✅ The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
 
 
-<!--
-The following are under consideration and have yet to be fully defined:
 
-- inline
-- not-inline
-- (critical varName 100)  // how critical is this to NOT spill. 100== never 0== ok sure.
-  the problem here is that unless we have FULL control these are promises that can't
-  be kept.  just use 'register' in the interim. 
-
--->
 
 <!--
 This is a type function. It can be used in any position  a type could.  
@@ -3446,19 +3431,7 @@ accumulator's `store-tile` into `C` drop its unaligned fallback and use only pac
 must be declared `:align :compact :contiguous-term :row-major`.  A false promise faults; it cannot store
 wrong values.  See *Packed pairs, and `(even-columns C)`* under `wgmma-accumulate-via-tile`.
 
-#### kernel-name 📝
-`(declare (kernel-name "some_name_${T}"))`
-Used in `let-kernel` to name a continuation kernel.  See [Continuation Kernels](#continuation-kernels)
 
-#### single-task 📝
-`(declare (single-task))`
-
-Communicates back to the hoisting code that this kernel should be run on only one thread. Used in `def-kernel`
-
-#### entrypoint 📝
-`(declare (entrypoint))`
-
-For library writers. See the [entrypoint](#entrypoint-1) section
 
 #### unroll ✅
 ```
@@ -3501,8 +3474,7 @@ registers), which is why it is a knob. `loop-vector-stride` has a default; see
 For use by `defmacro` when defining grid level operations.  See [Grid Level](#grid-level-operations)
 Also, less common, [workgroup level operations](#workgroup-level-operations)
 
-#### warp-convergent / workgroup-convergent. 📝
-Tells the compiler this progn CANNOT be called in a divergent branch. See [the dedicated section](#declare-warp-convergent-and-declare-workgroup-convergent) on this topic.
+
 
 ### For Static Analysis 📝
 
@@ -3525,36 +3497,6 @@ in sync, and avoiding bifurcations. Additionally Crisp keeps the developer invol
 being made, rather than hiding them behind abstractions. 
 
 
-### Single Task 📝
-
-A single task kernel is a kernel that runs on exactly one thread. While it is simple to understand be warned that it is not
-necessarily performant. If you have only one single task kernel running, the majority of your GPU power idles untapped. 
-When scheduling a single task kernel, look for opportunities to run it while other work is being done.
-
-`single-task` 
-Put the symbol `single-task` into the `(declare ...)` of the kernel. When it sees this, the compiler will surround
-the main body of the kernel with a check to ensure it is run by only one thread.  And the hoisting code that
-is generated will set the global work size (thread count) to be 1.  
-
-```
-;; -- do_little --
-(def-kernel do_little (#| some args |#)
-  (declare single-task)
-  #| some work |#
-)
-```
-
-```
-// example OpenCL hoisting code
- clEnqueeuNDRangeKernel( someCommandQueue, doLittleKernel, 
-                          1 /* work_dim */,
-                          0 /* global_work_offset */,
-                          1 /* global_work_size -- just ONE thread */,
-                          1 /* local_work_size */,
-                          eventCount, waitList, &someEvent); 
-
-```
-<!-- NOTE: what might be a better "real" example for single-task? -->
 
 ### when-thread-is / abs-when-thread-is ⚠️
 
