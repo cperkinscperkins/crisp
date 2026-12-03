@@ -5448,6 +5448,8 @@ finishes the cross-workgroup step for you.
 ### `op-popcount` 📝
 `(op-popcount uint) => uint`
 
+<!-- NOTE:  THIS IS IMPLMEMENTED AS 'popcount' now, not 'op-popcount'.  DECIDE -->
+
 `op-popcount` counts the number of set bits in a binary integer.
 ```
 (op-popcount 3) -> (op-popcount  #b00000011) -> 2
@@ -5519,114 +5521,7 @@ could be used.
 
 
 
-
-## Hardware Bit Packing / Unpacking 📝
-
-Modern GPU hardware has built-in intrinsic functions which can quickly pack and unpack values out
-of bitfields, sometimes with a loss of accuracy. If you expect to read or store these values
-from a vector or tensor exactly once then the best practice would be use Crisp derived types and 
-custom getter/setter functions. See the example for `op-pack-11` below.
-
-### `op-pack-11` / `op-unpack-11` 📝
-Take three floats and store them in 32 bits by converting two of them to 11 bit floats and the third
-to a 10 bit float.  Unpacking them to normal 4-byte floats for operations
-
-```
-(op-pack-11 float-1 float-2 float-3) => uint
-(op-unpack-11 uint) => float-1 float-2 float-3
-```
-
-#### Best Practice
-
-Rather than passing a vector of `uint` around, use `def-derived-type` to
-define your own type and do the packing in the setters and getters.
-
-```
-(def-derived-type my-HSL-vec (vector uint :align :compact) :subst :no)
-
-(def-function ~ (vec index)
-   (declare #'(my-HSL-vec uint => float float float))
-   (op-unpack-11 (~ vec index)))
-
-
-(def-setter ~ (vec index f1 f2 f3)
-   (declare #'(my-HSL-vec uint float float float => nil))
-   (set! (~ vec index) (op-pack-11 f1 f2 f3))))
-
-
-(def-kernel distort (hsl-scene)
-  (declare (type hsl-scene my-HSL-vec))
-  (loop-vector-stride hsl-scene (i)
-    (let ((hue sat light (~ hsl-scene i)))
-      ;; note - can someone tell me what this does? I bet it's not good.
-      ;; but, hey, it's coalesced access. So who cares? 
-      (inc! hue .3)
-      (dec! sat .2)
-      (inc! light .1)
-      (set! (~ hsl-scene i) hue sat light))))
-```
-
-### `op-pack-half-2x16` / `op-unpack-half-2x16` 📝
-
-```
-(op-pack-half-2x16 float float) => uint
-(op-unpack-half-2x16 uint) => float float
-```
-- What it does: Packs two 32-bit floats into two 16-bit floats (half precision) inside a single `uint`.
-- Use case: Storing UV coordinates, normals, or colors where 32-bit precision is overkill but 8-bit is too low. This is probably the most widely used packing op after 8-bit color.
-
-Obviously, if you are using `half` you don't need this, you can just bit-shift and cast.
-
-### `op-pack-unorm-4x8` / `op-unpack-unorm-4x8` 📝
-```
-(op-pack-unorm-4x8 float float float float) => uint
-(op-unpack-unorm-4x8 uint) => float float float float
-```
-- What it does: Packs four 32-bit floats (clamped to 0.0-1.0 range) into four 8-bit unsigned integers inside a single `uint`.
-- Use case: Standard RGBA8 color data. This handles the float-to-int conversion and packing in one fast hardware instruction.
-
-### `op-pack-snorm-4x8` / `op-unpack-snorm-4x8` 📝
-```
-(op-pack-snorm-4x8 float float float float) => uint
-(op-unpack-snorm-4x8 uint) => float float float float
-```
-- What it does: Same as above, but for SIGNED normalized values (-1.0 to 1.0).
-- Use case: Storing normals (nx, ny, nz) or vectors in 8-bit precision.
-
-### `op-pack-unorm-2x16` / `op-unpack-unorm-2x16` 📝
-```
-(op-pack-unorm-2x16 float float) => uint
-(op-unpack-unorm-2x16 uint) => float float
-```
-- What it does: Takes two 32-bit floats (0.0-1.0), converts them to 16-bit unsigned integers, and packs them into one 32 bit `uint`
-- Use case: High-precision texture coordinates or depth values.
-
-### `op-pack-double-2x32` / `op-unpack-double-2x32` 📝
-```
-(op-pack-double-2x32 uint uint) => double
-(op-unpack-double-2x32 double) => uint uint
-```
-- What it does: Packs two 32-bit unsigned integers into a single 64-bit double.
-- Use case: Mostly for passing 64-bit data through pipelines that might be restricted to 32-bit registers, or bit-casting.
-
-<!--
-
-These are used fairly common in shaders, but there is usually no hardware level unpacker for them.
-
-Plus, the "shared exponent" thing makes them more akin to the microfloat-blocks.  
-
-If we wanted to provide unpacking, we'd have to do it ourselves, likely with no hardware acceleration.
-
-For that reason, I'm keeping this out of the spec until later.
-
-### `op-pack-rgb-9e5` (Shared Exponent)  Pack only.
-- What it does: Packs three floats into a 32-bit integer using a shared 5-bit exponent for all three channels.
-- Use case: HDR lighting/color. It has no sign bit (positive only) but handles large dynamic ranges better than standard fixed-point. It is often an alternative to the `11-11-10` format of `op-pack-11`
-
-
--->
-
-## Branching ⚠️
+## Branching ✅
 
 Crisp has the same four basic branching expressions as Common Lisp: `if` , `when`, `unless`, and `cond`
 
@@ -5644,31 +5539,6 @@ detects that it is not, it will emit an error. This variant is EXTREMELY USEFUL 
 high performance non-diverging code. 
 
 
-<!-- 
-
-ANAPHORIC VARIANTS MOST LIKELY TO BE DROPPED 
-
-#### `it` - anaphoric
-All the branching expressions (except `unless`) are "anaphoric", which is a linguistic concept to describe a word that acts as a substitute for an earlier expression.
-For example "The cat chased the mouse, but it got away", the word "it" is an anaphoric reference to the mouse.
-Whatever.
-
-In Crisp, `it` is the name of a variable that is automatically created in the scope of the consequent of any `if`, `when` or `cond` clause, or their variants.
-`it` holds the value of the predicate expression so you don't have to stash it earlier or call it again.
-A simple example should explain everything:
-
-```
-(when (length someVector)  ; <-- 'it' is now bound to that length
-   (set! somethingElse it))
-```
-Of course this works if the vector length was non-zero. If it was zero, the consequent would be skipped entirely.
-Note that THIS may not work as expected:
-```
-(when (> (length someVector) 0)   ; `it` is now bound to `T` the result of the `>` comparison
-  (set! somethingElse it))
-```
-
--->
 
 ### Cost of Divergent Branching
 
@@ -5682,29 +5552,16 @@ Let's pretend `do-it` is expensive and takes 10 seconds of wall clock time to co
 
 So how long does the entire expression take?  The answer is surprising.  
 On a CPU, we have to perform one or the other, but not both, so the answer is 10 seconds.
-On a GPU the answer depends on whether the threads diverge or not.  If `should-we-do-it?` is true for all the threads in a workgroup
-then the answer is the same as the CPU: 10 seconds.  But if `should-we-do-it?` is different for even just one of the threads in the workgroup, 
+On a GPU the answer depends on whether the threads diverge or not.  If `should-we-do-it?` is true for all the threads in a warp, 
+then the answer is the same as the CPU: 10 seconds.  But if `should-we-do-it?` is different for even just one of the threads in the warp, 
 then the answer is 20 seconds. The first set of threads excute `do-it` while one thread waits stalled. Then all the other threads are STALLED while
-one thread preforms `do-something-else`.  So our workgroup takes 20 seconds. The branches do not run independently.
+one thread preforms `do-something-else`.  So our expression takes 20 seconds. The branches do not run independently.
 
-If the result of `(should-we-do-it? a)` were captured in a variable and forced to be uniform with `to-uniform`, then we'd guarantee that it would take only 10 seconds, and there would be no stalling. This is because it would not diverge in a workgroup. Of course, that
+If the result of `(should-we-do-it? a)` were captured in a variable and forced to be uniform with `to-warp-uniform`, then we'd guarantee that it would take only 10 seconds, and there would be no stalling. This is because it would not diverge in a warp. Of course, that
 might not be appropriate for some problem sets. But you can see where it is obviously superior to structure your problem so that it CAN 
 take advantage of such an optimization. 
 
 
-### Predicated Selection 📝
-
-Because the cost of branch divergence is so high, it is often just preferable to evaluate BOTH the consequent and alternative and
-select the correct one in response to a predicate. That what `select-if` is for. Use it with simple values for `<expr-A>` and `<expr-B>` 
-and you'll be fine. 
-
-`(let ((v (select-if <predicate-expr> <expr-A> <expr-B>))))  ; BOTH expr-A and expr-B will be evaluated/executed. `
-
-This does NOT have shortcut evaluation like in C++.  Recommend that `<expr-A>` and `<expr-B>` be simple.
-
-There is no uniform `+` or `*` variant for `select-if`.
-
-<!-- NOTE: how is this actually realized on a GPU -->
 
 
 ## Higher Order Function Operations ✅

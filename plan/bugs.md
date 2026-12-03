@@ -4969,3 +4969,23 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         DECISION PENDING (Chris): make num-groups mean GROUPS (:set-to N -> N groups x local size;
         :max -> a min() clamp on the group count, :max :local-size the documented case) or drop it.
         Repro: put_temp_files_here/hoist-probe/ngonly.crisp, ngmax.crisp.
+
+[ ] 176 (as-bits type val) -- THE ONLY BIT REINTERPRETATION -- IS UNREACHABLE FROM CRISP SOURCE.
+        Found 2026-12-03 (audit of ideal_001 "Bit Twiddling" / "Hardware Bit Packing"):
+            (def-kernel k (x &out out) (declare #'(float &out out-t)) (set! (~ out 0) (as-bits uint x)))
+        fails: "Unsupported form 'AS-BITS' found in function body."
+        CAUSE (read 2026-12-03): analysis/ops.lisp:1529 (def-expression-analyzer as-bits
+        analyze-bitcast-expression) expands (types/registry.lisp:190) to a setf on the LITERAL symbol
+        in an EQ table -- crisp.compiler::AS-BITS.  package.lisp neither exports it nor imports it into
+        :crisp-language, so a user's as-bits reads as crisp-language::AS-BITS and misses.  The trap the
+        comment at ops.lisp:1556 describes (register by name in BOTH packages, as the 175/185 ops do).
+        The machinery behind it exists and is used internally: semantic-bitcast + its codegen
+        (codegen.lisp ~2997), and endeavour 201's %lbs-to-bits / %lbs-from-bits build bitcasts.
+        analyze-bitcast-expression itself is a stub: (error "Invalid type") for a non-symbol type, and
+        it does no size check -- an i32 <-> i64 bitcast would reach LLVM and die there.
+        WHY IT MATTERS FOR 1.0: with a working as-bits, users can write any of ideal_001's deferred
+        hardware packers (half-2x16, double-2x32, ...) in a few lines; without it they cannot.
+        FIX (to discuss): register by name in both packages; refuse a size mismatch (and non-scalar
+        types) with a message; add a metal spec (float <-> uint round trip, half <-> ushort) and a
+        writing-crisp.md / ideal_001 entry.  No spec or doc mentions as-bits today.
+        Repro: put_temp_files_here/bits-probe/ab.crisp.

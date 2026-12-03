@@ -743,6 +743,137 @@ For the last thread or warp in the last workgroup, simply compose the two constr
 ```
 
 
+
+
+Low Level Routines (Bit packing)
+---------------------------------
+
+## Hardware Bit Packing / Unpacking 📝
+
+Modern GPU hardware has built-in intrinsic functions which can quickly pack and unpack values out
+of bitfields, sometimes with a loss of accuracy. If you expect to read or store these values
+from a vector or tensor exactly once then the best practice would be use Crisp derived types and 
+custom getter/setter functions. See the example for `op-pack-11` below.
+
+### `op-pack-11` / `op-unpack-11` 📝
+Take three floats and store them in 32 bits by converting two of them to 11 bit floats and the third
+to a 10 bit float.  Unpacking them to normal 4-byte floats for operations
+
+```
+(op-pack-11 float-1 float-2 float-3) => uint
+(op-unpack-11 uint) => float-1 float-2 float-3
+```
+
+#### Best Practice
+
+Rather than passing a vector of `uint` around, use `def-derived-type` to
+define your own type and do the packing in the setters and getters.
+
+```
+(def-derived-type my-HSL-vec (vector uint :align :compact) :subst :no)
+
+(def-function ~ (vec index)
+   (declare #'(my-HSL-vec uint => float float float))
+   (op-unpack-11 (~ vec index)))
+
+
+(def-setter ~ (vec index f1 f2 f3)
+   (declare #'(my-HSL-vec uint float float float => nil))
+   (set! (~ vec index) (op-pack-11 f1 f2 f3))))
+
+
+(def-kernel distort (hsl-scene)
+  (declare (type hsl-scene my-HSL-vec))
+  (loop-vector-stride hsl-scene (i)
+    (let ((hue sat light (~ hsl-scene i)))
+      ;; note - can someone tell me what this does? I bet it's not good.
+      ;; but, hey, it's coalesced access. So who cares? 
+      (inc! hue .3)
+      (dec! sat .2)
+      (inc! light .1)
+      (set! (~ hsl-scene i) hue sat light))))
+```
+
+### `op-pack-half-2x16` / `op-unpack-half-2x16` 📝
+
+```
+(op-pack-half-2x16 float float) => uint
+(op-unpack-half-2x16 uint) => float float
+```
+- What it does: Packs two 32-bit floats into two 16-bit floats (half precision) inside a single `uint`.
+- Use case: Storing UV coordinates, normals, or colors where 32-bit precision is overkill but 8-bit is too low. This is probably the most widely used packing op after 8-bit color.
+
+Obviously, if you are using `half` you don't need this, you can just bit-shift and cast.
+
+### `op-pack-unorm-4x8` / `op-unpack-unorm-4x8` 📝
+```
+(op-pack-unorm-4x8 float float float float) => uint
+(op-unpack-unorm-4x8 uint) => float float float float
+```
+- What it does: Packs four 32-bit floats (clamped to 0.0-1.0 range) into four 8-bit unsigned integers inside a single `uint`.
+- Use case: Standard RGBA8 color data. This handles the float-to-int conversion and packing in one fast hardware instruction.
+
+### `op-pack-snorm-4x8` / `op-unpack-snorm-4x8` 📝
+```
+(op-pack-snorm-4x8 float float float float) => uint
+(op-unpack-snorm-4x8 uint) => float float float float
+```
+- What it does: Same as above, but for SIGNED normalized values (-1.0 to 1.0).
+- Use case: Storing normals (nx, ny, nz) or vectors in 8-bit precision.
+
+### `op-pack-unorm-2x16` / `op-unpack-unorm-2x16` 📝
+```
+(op-pack-unorm-2x16 float float) => uint
+(op-unpack-unorm-2x16 uint) => float float
+```
+- What it does: Takes two 32-bit floats (0.0-1.0), converts them to 16-bit unsigned integers, and packs them into one 32 bit `uint`
+- Use case: High-precision texture coordinates or depth values.
+
+### `op-pack-double-2x32` / `op-unpack-double-2x32` 📝
+```
+(op-pack-double-2x32 uint uint) => double
+(op-unpack-double-2x32 double) => uint uint
+```
+- What it does: Packs two 32-bit unsigned integers into a single 64-bit double.
+- Use case: Mostly for passing 64-bit data through pipelines that might be restricted to 32-bit registers, or bit-casting.
+
+<!--
+
+These are used fairly common in shaders, but there is usually no hardware level unpacker for them.
+
+Plus, the "shared exponent" thing makes them more akin to the microfloat-blocks.  
+
+If we wanted to provide unpacking, we'd have to do it ourselves, likely with no hardware acceleration.
+
+For that reason, I'm keeping this out of the spec until later.
+
+### `op-pack-rgb-9e5` (Shared Exponent)  Pack only.
+- What it does: Packs three floats into a 32-bit integer using a shared 5-bit exponent for all three channels.
+- Use case: HDR lighting/color. It has no sign bit (positive only) but handles large dynamic ranges better than standard fixed-point. It is often an alternative to the `11-11-10` format of `op-pack-11`
+
+
+-->
+
+
+Branching: select-if
+-----------------------
+
+Deferred from 1.0.  Speculative
+
+### Predicated Selection 📝
+
+Because the cost of branch divergence is so high, it is often just preferable to evaluate BOTH the consequent and alternative and
+select the correct one in response to a predicate. That what `select-if` is for. Use it with simple values for `<expr-A>` and `<expr-B>` 
+and you'll be fine. 
+
+`(let ((v (select-if <predicate-expr> <expr-A> <expr-B>))))  ; BOTH expr-A and expr-B will be evaluated/executed. `
+
+This does NOT have shortcut evaluation like in C++.  Recommend that `<expr-A>` and `<expr-B>` be simple.
+
+There is no uniform `+` or `*` variant for `select-if`.
+
+
+
 Crisp: Deferred Cluster-Scale Topology
 --------------------------------------
 
