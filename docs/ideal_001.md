@@ -7399,7 +7399,7 @@ cheap -- accumulation, where only atomicity matters.  (On NVIDIA a sequentially 
 system-wide fence on every attempt.)
 
 
-### Atomic Operations ⚠️
+### Atomic Operations ✅
 Crisp provides a number of built-in atomic operations that perform their work on shared memory locations. Each function is guaranteed to be a single, indivisible transaction.  Each one updates some variable in place and returns the value at the location BEFORE the modification occured.  (`atomic-load` and `atomic-store!`, at the end of this section, are the exceptions: a plain atomic read and a plain atomic write.)
 
 #### atomic-add! ✅
@@ -7755,137 +7755,6 @@ a `2x3` matrix by a `3x4` is allowed, because the "inner" number is `3`.
 But conversely, multiplying a `3x4` by a `2x3` matrix is NOT allowed because
 the inner dimension (`4` and `2`) are not equal.
 
-
-#### OPTIMIZING DEMONSTRATION
-
-Below are possible implementations of dot product and `matmul`
-
-Note that the `matmul-naive` implementation is easy to write and understand
-but is not maximally performant. It may not always use coalesced access
-and it makes too many "small" writes to global memory.
-
-But the `matmul` implementation below it solves both of those problems
-simply by using tiles.  The `load-tile` macro is, once again, demonstrating
-its value.
-
-The version of `matmul` below is not our final one. We'll visit it again when we cover
-the hardware accellerated types that have a widened accumulator, quantized integers and microfloats.
-
-``` 
-(with-template-type (T A)
-  (declare (type-is T #'is-scalar?)
-           (value-is A #'is-alignment?))
-
-  ;; -- dot-prod-grid --                     
-  (def-grid-function dot-prod-grid (A B &out RESULT)
-    (declare #((in-vec T) (in-vec T) (single-result T))
-              (global-size :derive-from A :strategy :strided)) 
-    (when-thread-is 0
-      (r-t-assert (= (length~ A) (length~ B)) "lengths must match")) 
-    (let ((C-scratch (make-scratch-vector (length~ A) :name "dot product")))  
-      (map-stride #'* (A B) C-scratch)
-      (reduce-vec #'+ C-scratch 0 RESULT :strategy :atomic)))
-
-  ;; -- dot-prod-seq --
-  (def-function dot-prod-seq (A B)
-    (declare #((in-vec T) (in-vec T) => T))
-
-    (let ((sum 0))
-      (dotimes (i (length~ A))
-        (set! sum (+ sum (* (~ A i) (~ B i)))))
-      (return sum))))
-
-#|
-  matmul-naive
-  This is a very simple, easy to read version of matmul that uses
-  thread-stride and dot-prod-seq to easily multiply two matrices.
-  But it won't coalece unless A is row-major and B is col-major.
-  And, even then, it will still be slow, because A and B
-  are most likely using :global memory, so this routine has many
-  individual accesses, which will be slow. 
-
-  Using tiles (below) both guarantees coalesced access
-  and also means access to global memory is done in larger passes
-  which is more performant.
-|#
-(with-template-type (T)
-  (declare (type-is T #'is-scalar? T))
-
-  ;; -- matmul-naive --       
-  (def-grid-function matmul-naive (A B)
-    (declare #(matrix matrix => matrix) (global-size :dims 2))
-    (let ((inner-A (num-cols A))
-          (inner-B (num-rows B))
-          (outer-A (num-rows A))
-          (outer-B (num-cols B)))
-      (when-thread-is 0
-        (r-t-assert (= inner-A inner-B) "inner dimensions must match!"))
-      
-      (let ((vec (make-result-vector A (* outer-A outer-B)))
-            (res (make-tensor vec outer-A outer-B )))
-                (thread-stride '(outer-A outerB) :global-size (x y)   
-                  (set! (~ res x y) (dot-prod-seq (row x A) (col y B)))) 
-                (return res)))))       
-
-#|
-  matmul - performant.
-|#
-
-;; same TILE_DIM as used by convert-layout 
-(def-const TILE_DIM 32 ulong)
-
-;; helpers (not fully defined yet)
-;;   make-tile variants will call make-tile-scratch-vector themselves.
-;; (make-tile-scratch-vector T)
-;; (make-tile dim T) ;; <-- will do performance padding? Unsure.
-;; (make-tile dim-y dim-x T) 
-
-(with-template-type (T)
-  (declare (type-is T #'is-scalar?))
-
-  ;; -- matmul --
-  (def-grid-function matmul (A B C)
-    (declare #(matrix matrix matrix => nil)
-             (local-size :set-to `(,TILE_DIM ,TILE_DIM)) 
-             (global-size :derive-from C             
-                          :strategy :tiled           
-                          :tile-shape TILE_DIM       ; Tile size is TILE_DIM x TILE_DIM
-                          :dims 2
-                          :msg "Launch one workgroup per output tile of C"))
-
-    (let ((tile-A (make-tile TILE_DIM T))
-          (tile-B (make-tile TILE_DIM T))
-          (local-id-x (get-local-id 0)) (local-id-y (get-local-id 1))
-          (group-id-x (get-workgroup-id 0)) (group-id-y (get-workgroup-id 1))
-          (acc 0.0)) ; Per-thread accumulator register
-
-      ;; main loop over the tiles in the inner dimension
-      (dotimes (tile-num (ceil (num-cols A) TILE_DIM))
-
-        ;; adaptive, coalesced loading
-        ;; Use the 'load-tile' macro to handle the complexity.
-        (load-tile A tile-A group-id-y tile-num
-                   :transpose (= (get-layout A) :col-major))
-
-        (load-tile B tile-B tile-num group-id-x
-                   :transpose (= (get-layout B) :row-major))
-        
-        (sync-workgroup)
-
-        ;; This part is now simple and fast, both local tiles are row-major.
-        (dotimes (k TILE_DIM)
-          (set! acc (+ acc (* (~ tile-A local-id-y k)
-                              (~ tile-B local-id-x k)))))
-
-        (sync-workgroup))
-
-      ;; store final result. coalesced access
-      (let ((c-row (+ (* group-id-y TILE_DIM) local-id-y))
-            (c-col (+ (* group-id-x TILE_DIM) local-id-x)))
-        (when (and (< c-row (num-rows C)) (< c-col (num-cols C)))
-          (set! (~ C c-row c-col) acc))))))
-                           
-```
 
 ### Matrix Vector Multiply `(m*v M v)` 📝
 ```
@@ -9626,13 +9495,9 @@ If you need to use a runtime `n`, get the vector `ulong3` and index it `(~ (get-
 | `get-total-groups` | `ulong` | Total number of workgroups as a scalar (product of the grid dimensions). Synthesized from `get-num-groups`. |
 | `get-global-id` | `ulong3` | 3D thread index within the entire grid (always starts at 0). |
 | `get-global-id n` | `ulong` | Scalar global thread index for compile-time dimension `n`. |
-| `get-global-id-abs` | `ulong3` | Absolute thread index: `get-global-id` + `get-global-offset`. |
-| `get-global-id-abs n` | `ulong` | Scalar absolute thread index for compile-time dimension `n`. |
 | `get-global-work-size` | `ulong3` | Total number of threads in the grid across 3 dimensions. |
 | `get-global-work-size n` | `ulong` | Scalar global work size for copmile-time dimension `n`. |
 | `get-total-threads` | `ulong` | Total number of threads as a scalar (product of the grid). Synthesized from `get-global-work-size`. |
-| `get-global-offset` | `ulong3` | The starting offset of the grid in 3 dimensions. |
-| `get-global-offset n` | `ulong` | Scalar global offset for compile-time dimension `n`. |
 | `get-local-linear-id` | `ulong` | Flattened 1D index of the thread within its workgroup. Synthesized: `z*lws.y*lws.x + y*lws.x + x`. |
 | `get-local-linear-size` | `ulong` | Total number of threads in a single workgroup. Alias: `get-local-work-size 0 * 1 * 2`. |
 | `get-global-linear-id` | `ulong` | Flattened 1D index of the thread within the entire grid. |
@@ -9640,60 +9505,25 @@ If you need to use a runtime `n`, get the vector `ulong3` and index it `(~ (get-
 | `sync-workgroup` | `void` | Synchronizes all threads within a workgroup. |
 | `mem-fence` | `void` | Ensures memory ordering across threads (global + local). |
 
-- get-timestamp   returns the high resolution clock counter. ( %clock64 register).
+
+UPDATE !!! Missing from the table, and all implemented:
+
+(warp-lane), (warp-id), (warp-count) and (warp-size) are only documented under "Hardware Context Helpers" in the workgroup-stride section (around line 4478). They are just as basic as get-local-id, so they belong in this table.
+warp-size is the odd one out: it becomes a literal at compile time, so it can be used as a loop limit or as a shuffle width. It's worth a row that says so.
+
+
+
+
+- `get-timestamp`   returns the high resolution clock counter. ( %clock64 register). 📝
 
 The two synchronization entries above are the fused, workgroup-wide forms.  Crisp also has
 `sync-warp` and `sync-cluster`, a split `:arrive` / `:wait` form of `sync-workgroup`, and the
 arrival-counting `make-arrival-sync` family.  All of them, with their per-backend lowerings, are
 documented under **Sync Operations** in the topology material below.
 
-## Forgotten 📝
+## NEEDS DOCUMENTATION - MOVE ✅
 - when-thread-in-warp-is 
 
-
-## Strings - Compile Time and Run Time 📝
-
-### Compile Time Strings 📝
-
-Most strings in Crisp are compile time. They follow the Common Lisp parsing rules
-(which is mostly just begin and end with double quote. "Like Me!!" )
-
-The are mostly output into the hoisting example code.
-
-#### `string-concat` 📝
-
-`(string-concat <Expr1> <Expr2> ... <ExprN>) => string`
-
-`string-concat` can be used to string some things up. Each expression can
-be a different "printable" type, which is either a numeric type or a string.
-The final string result is just all those things together, separated by spaces.
-
-### Runtime Strings ✅
-
-Runtime strings are a completely different animal. 
-
-The only runtime strings Crisp supports are the ones output into the log
-(see [The Log](#the-log)). The log is written into by `r-t-output`, `r-t-assert`, `die` and their variants. 
-
-The log is not a buffer of characters.  It is a sequence of packets of 32-bit words (see
-[The Log](#the-log)): a site id, the writer's group and local ids, and the message's runtime
-values.  Everything known at compile time -- the file, the line, the strings, and the type of each
-value -- is in the metadata's site table, and the host rebuilds the text from it:
-```
-(:log-sites :record "__crisp_log" :capacity-words 1048572
-  :sites ((1 "stencil.crisp" 42 ("reached midpoint" :int))))
-```
-The generated launchers do this and print the result.
-
-This formulation for string handling is analagous to the OSL "Journal Buffer" system. The
-hope is that their performance penalty is minimal which will encourage use.
-
-NOTE: Under consideration is just outputting full strings into a uchar buffer. That is simple
-and no doubt attractive to Crisp users. This issue is that doing so can easily have 
-a HUGE impact on performance. On the plus side, uchar 
-output would be easily to stream out, which means it would be composable with other 
-tools (like grep and tail). This might show up with a `--logging-output=string` type of 
-formulation. 
 
 
 
@@ -9991,134 +9821,13 @@ Crisp supports defmacro, which makes it very easy to
 employ conditional compilation off ANY variable known at 
 compile time.
 
-### target-has / device-has 📝
-
-#### `(target-has <prop> &optional might:bool)`
-`(target-has :fp64 T)`
-
-`target-has` is a compile time ONLY macro that accepts a single keyword symbol for some
-property. If the current compilation target definitively supports that property, it is T. 
-If the compilation target definitively does NOT support it, it is nil.  But if the compilation
-target is flexible (like SPIR-V) where it might or might not be supported,  then if the third
-`might` argument is provided it evalutes to that.  In that case, were `might` not provided, it would be a compilation error.
-
-#### `(device-has :fp64)`
-
-`device-has` acts like `target-has` at compile time. If the target definitively supports
-the capability (or not) then the expression evalutes similarly.  But in the event the
-answer is not definitive at compile time, then the expression is replace by a runtime check.
-At runtime it will detect the property and evaluate accordingly. 
-
-In the event that some future exotic feature is neither compile time nor runtime determinable, the compiler
-will error. 
-
-```
-Implementation Notes: for SPIR-V, device-has will require specialization constants, which means
-coordination with the hoisting code.
-```
 
 ## Assist defmacro Development 📝
 
 Crisp has some constructs that are useful to developers leveraging `defmacro` and needing
 to navigate the Crisp-specific terrain.
 
-#### `is-thread-level?` 📝
 
-`(is-thread-level? function-identifier) => T/nil`
-
-`is-thread-level?` is a compile time introspection function that can help write certain types of macros.  It returns
-`T` if the function in question was defined with `def-function` and `nil` for anything else.
-
-Usage Example
-```
-(defmacro process-vector (vec func)
-  ;; Check if 'func' is a simple, thread-level function
-  (if (is-thread-level? func)
-      ;; If YES: Wrap it in a grid-level primitive
-      `(map-stride ,func ,vec ,vec)
-      
-      ;; If NO: It must be a def-grid-function, so just call it
-      `(,func ,vec)))
-```
-
-#### `get-return-type` 📝
-
-`(get-return-type function-identifier) => <Type>`
-
-`get-return-type` is a compile time introspection function for macro writing. It returns the return type of the 
-function in question. This is NOT the same as `return-type-of` which is a type expression meant to be used in 
-a type declaration.  
-
-Remember that Crisp types are NOT available at runtime. 
-
-Example
-```
-(defmacro some-HOF-op (func A B &out C)
-  ;; do some compile time checking
-  (let ((ResultType (get-return-type func)))
-    ;; 4. Check if the output vector 'C' matches.
-    (c-t-assert (type-equal (element-type C) ResultType) "Output vector C has wrong type")
-    ...
-```
-
-#### `get-signature` 📝
-
-`(get-signature function-identifier)` => <Signature>`
-
-```
-(get-signature #'int_vector_sum) =>  `((vector int :align :compact  :address-space :global) &out (vector int :align :compact  :address-space :global))
-```
-
-
-#### `can-call?` 📝
-
-`(can-call? function-identifier &rest argument-types) => T/nil`
-
-`can-call?` is another compile time introspection construct for macro writers. With it you 
-can determine if some function is "callable" with some set of argument types. 
-
-Example:
-```
-(can-call? #'+ 'int 'float) =>  T 
-
-(can-call? #'* 'int 'point) => nil
-```
-
-#### `get-struct-members` ⚠️
-
-`(get-struct-members 'point) => '(x y)`
-
-This is a low-level introspection macro useful for writing other macros (such as `with-struct-accessors`)
-For some named struct type it returns a list of property name symbols. 
-
-Example (Reminder: this is all compile-time evaluated code from a macro, not runtime code in any Crisp top level execution context)
-```
-(let ((member-count (length (get-struct-members 'my-struct))))
-  ...)
-;; OR
-(when (member 'energy (get-struct-members 'particle-struct))
-  ...)
-```
-
-#### `get-struct-types` ⚠️
-
-`(get-struct-types 'point) => '(float float)`
-
-Another low-level introspection macro. For the named struct it returns a list of type expressions.
-
-#### `get-c-t-length` 📝
-
-`(get-c-t-length <vector-or-tensor-type>) => length or nil`
-
-`get-c-t-length` is passed a vector type and will return its length if it is known at compile time.
-Otherwise it returns nil.  Can be used for various purposes, including making unrolling decisions.
-
-#### `get-current-context` 📝
-
-`(get-curret-context) => :dispatch / :grid / :thread`
-
-Returns the context at the place where the macro is called. Useful if you need to write macros
-that alter behavior based on context in order to provide a predictable experience for the caller.
 
 
 #### `is-logging?` ✅
@@ -10132,7 +9841,7 @@ Returns true if the file is being compiled with the `--logging-output` flag
 
 Returns true if the file is being compiled with the `--runtime-checks` flag
 
-#### `is-set?` 📝
+#### `is-set?` ✅
 `(is-set? someVar) => T or nil`
 
 Used to check `&optional` and `&key` values before use.
@@ -10172,17 +9881,6 @@ This tag enables Crisp's `(check-divergence)` static analysis. The compiler will
 Many constructs in Crisp, like `sync-workgroup` or shuffle operations, automatically inject the appropriate "taint", 
 so you don't need this declaration when those are present. But it is easy to write a macro that _assumes_ warp or workgroup wide operation. In that case, use the declaration so the compiler will help users of your macro. 
 
-## `entrypoint` 📝
-```
-(def-grid-function foo (...)
-  (declare (entrypoint))
-   ...)
-```
-
-`entrypoint` is a declaration that can appear in any non-kernel function. It is similar to `DllExport`, in that it
-tells the compiler that function is a top-level API function that should not be optimized away.
-Further `entrypoint` functions are compiled "library-wise", meaning the function and all its dependencies get
-bundled together (typically in a .bc file). This results in fast compilation for any kernel that uses it.
 
 ## `defmacro` and `T`
 
@@ -10194,124 +9892,8 @@ something.
 
 
 
-## Static Analysys 📝
+## Static Analysys ✅
 
-> The minute you finally understand how a GPU works is the minute you are wrong.
->
-> — John Owens, UC Davis
-
-If you were ever wondering why Crisp is intentionally not Turing-complete, this section is the answer. 
-Because every kernel is guaranteed to terminate, its control flow is finite and can be completely analyzed by the compiler. 
-This allows Crisp to sidestep the Halting Problem, unlocking a suite of deep static analysis tools 
-that would be impossible to implement reliably in a general-purpose language.
-
-To help programmers reach full GPU performance and avoid errors, Crisp includes some static analysis ability. 
-It makes little sense to apply these globally, as that would result in a lot of false positive warnings. 
-Therefore the Crisp static analysis is "opt-in".
-
-These opt-in analysis will slow down the compilation. Use the `--no-static-analysis` compiler flag to skip them.
-
-Note, also, that the static analysis usually requires two pass compilation. If you elect `--single-pass` they are likely
-skipped. The compiler will warn you if it is skipping any.  Don't rely on `--single-pass` to skip them. 
-If you have static analysis opt-ins within your file, 
-and you don't want that analysis performed, use `--no-static-analysis`. 
-
-### declaim ⚠️
-
-We've already seen `declare` introduced earlier. Whereas `declare` must appear in the context of some `progn`, 
-`declaim` is done at the top-level of your .crisp file, usually at its beginning.
-Like `declare`, `declaim` is enforced at compile-time and is erased from the runtime execution.
-
-Example:
-```
-(declaim (check-coalesce #'my_kernel #'my_2D_memcpy))
-```
-In the example above, the "coalescence check" (see below) would be run on `#'my_kernel` and `#'my_2D_memcpy`, but not on any 
-other functions or kernels.
-
-If you want a check conducted on EVERY function and kernel in the .crisp file, simply `declaim` it directly.
-Note that except for possibly `check-barriers`, running checks like this on EVERY function is probably a bad idea.
-It's slow, and you'll likely trip a bunch of warnings that shouldn't really be applied to a particular function.
-(Full Disclosure: `check-barriers` is slow too).
-
-```
-(declaim (check-barriers))
-```
-In the example above the "barrier check"  (see below) would be run on every function and kernel.
-
-### check-coalesce 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-coalesce))  
-
-;; top level of a file.
-(declaim (check-coalesce #'some-function))
-```
-
-Coalesced memory access is faster than just random memory access. But it requires
-- warp-level operation: access to be performed by threads in a single warp
-- uniform: all threads execute the same load or the same store instruction at the same time
-- contiguous and linear access - the threads' memory addresses should be adjacent and follow
-  the same order as the thread id.
-
-The compiler can check for this.  If you put a `check-coalesce` in a kernel or functions `declare` block,
-or specify the kernel/function in a top level `declaim`, then this check will be performed
-and a warning emitted if the function in question is not using coalesced access and a note if it is ok.
-
-
-### check-bank-conflicts 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-bank-conflicts))
-
-;; top level of file
-(declaim (check-bank-conflicts #'some-function))
-```
-
-Local/shared memory is divided into a number of parallel memory banks (typically 32). 
-Performance is highest when threads in a warp access different banks. If multiple threads
-in a warp access the same bank simultaneously, it's a bank conflict, and the
-accesses are serialized, killing performance.
-
-When this check is enabled, the compiler analyzes all access to `:local` vectors. 
-It looks at the index calculation for each thread within a warp. If it can prove that multiple
-threads are accessing memory with a stride that is a multiple of the bank count 
-(e.g., thread i accesses local_array[i * 32]), it issues a warning.  It will emit a note if it 
-the analysis completes and no conflicts are found.
-
-
-### check-divergence 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-divergence))
-
-;; top level of file
-(declaim (check-divergence #'some-function #'other-function))
-```
-
-While some divergence is unavoidable, sometimes you may write a function that you believe
-should be completely uniform for all threads in a warp.
-
-BUT, it is easy to overlook that some Crisp macros (for example, 'when-thread-id-is`) or
-other behaviors may introduce divergence.
-
-This check looks specifically for warp level divergence.
-When this check is enabled,  the compiler analyzes all conditional branches (if, cond) inside the function. 
-If it finds any branch whose condition is not a uniform value 
-(i.e., the condition depends on something like get_lane_id or a non-uniform memory load), 
-it will emit a warning.  It will emit a congratulatory note if it is ok.
-
-<!-- NOTE
-(declare (convergent)) can be used to declare a block as non-diverging, which will trip this error.
-We use that declaration on potentially deadlocking calls.
-
-reduce-to-warp  has it now.  Very important that reduce-to-warp is called by ALL the threads
-in the warp, not just some.  
-
--->
 
 
 ### max-registers / warn-max-registers ✅
@@ -10361,27 +9943,12 @@ fixed at compile time, or for setting a tighter budget on purpose. When a kernel
 the hoisted harness prints the error, says what to do about it, and stops.
 
 
-### check-barriers 📝
+### barrier deadlock checks ✅
 
-```
-;; in a kernel or function progn:
-(declare (check-barriers))
+Crisp automatically tries to analyze other thread divergences and barriers looking for deadlock potential.
 
-;; top level of file
-(declaim (check-barriers #'some-function #'other-function))
-```
-
-If a `(sync-workgroup)` is placed inside a conditional branch that not all threads in a workgroup will execute, the kernel will deadlock.
-Crisp performs this check automatically for any use of `when-thread-in-group-is`, whether this check has been elected or not.
-But with this check declared, Crisp will try to analyze other thread divergences and barriers looking for deadlock potential.
-
-`check-barriers` will examine the Crisp branching control flow constructs (like `if` and `cond` etc) to 
+It will examine the Crisp branching control flow constructs (like `if` and `cond` etc) to 
 see if perhaps a barrier is performed in one branch but not another, and warn about it.  
-
-
-### miscellaneous ⚠️
-
-- if -stride or -loop has an atomic op inside, turn off the users machine.
 
 
 

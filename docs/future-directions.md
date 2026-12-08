@@ -956,6 +956,243 @@ not as a dynamic function pointer, but as a direct reference to the variable `x`
 inside the target scope. It is fully inlined and zero-overhead.
 
 
+GPU BULITINS
+-------------
+
+Deferred from 1.0 release. Likely going to be dropped. 
+
+| `get-global-id-abs` | `ulong3` | Absolute thread index: `get-global-id` + `get-global-offset`. |
+| `get-global-id-abs n` | `ulong` | Scalar absolute thread index for compile-time dimension `n`. |
+| `get-global-offset` | `ulong3` | The starting offset of the grid in 3 dimensions. |
+| `get-global-offset n` | `ulong` | Scalar global offset for compile-time dimension `n`. |
+
+
+
+`defmacro` helpers
+-------------------
+
+
+### target-has / device-has 📝
+
+#### `(target-has <prop> &optional might:bool)`
+`(target-has :fp64 T)`
+
+`target-has` is a compile time ONLY macro that accepts a single keyword symbol for some
+property. If the current compilation target definitively supports that property, it is T. 
+If the compilation target definitively does NOT support it, it is nil.  But if the compilation
+target is flexible (like SPIR-V) where it might or might not be supported,  then if the third
+`might` argument is provided it evalutes to that.  In that case, were `might` not provided, it would be a compilation error.
+
+#### `(device-has :fp64)`
+
+`device-has` acts like `target-has` at compile time. If the target definitively supports
+the capability (or not) then the expression evalutes similarly.  But in the event the
+answer is not definitive at compile time, then the expression is replace by a runtime check.
+At runtime it will detect the property and evaluate accordingly. 
+
+In the event that some future exotic feature is neither compile time nor runtime determinable, the compiler
+will error. 
+
+```
+Implementation Notes: for SPIR-V, device-has will require specialization constants, which means
+coordination with the hoisting code.
+```
+
+
+
+#### `get-struct-members` ⚠️
+
+`(get-struct-members 'point) => '(x y)`
+
+This is a low-level introspection macro useful for writing other macros (such as `with-struct-accessors`)
+For some named struct type it returns a list of property name symbols. 
+
+Example (Reminder: this is all compile-time evaluated code from a macro, not runtime code in any Crisp top level execution context)
+```
+(let ((member-count (length (get-struct-members 'my-struct))))
+  ...)
+;; OR
+(when (member 'energy (get-struct-members 'particle-struct))
+  ...)
+```
+
+#### `get-struct-types` ⚠️
+
+`(get-struct-types 'point) => '(float float)`
+
+Another low-level introspection macro. For the named struct it returns a list of type expressions.
+
+#### `get-c-t-length` 📝
+
+`(get-c-t-length <vector-or-tensor-type>) => length or nil`
+
+`get-c-t-length` is passed a vector type and will return its length if it is known at compile time.
+Otherwise it returns nil.  Can be used for various purposes, including making unrolling decisions.
+
+
+
+#### `get-current-context` 📝
+
+`(get-curret-context) => :dispatch / :grid / :thread`
+
+Returns the context at the place where the macro is called. Useful if you need to write macros
+that alter behavior based on context in order to provide a predictable experience for the caller.
+
+
+#### `is-thread-level?` 📝
+
+`(is-thread-level? function-identifier) => T/nil`
+
+`is-thread-level?` is a compile time introspection function that can help write certain types of macros.  It returns
+`T` if the function in question was defined with `def-function` and `nil` for anything else.
+
+Usage Example
+```
+(defmacro process-vector (vec func)
+  ;; Check if 'func' is a simple, thread-level function
+  (if (is-thread-level? func)
+      ;; If YES: Wrap it in a grid-level primitive
+      `(map-stride ,func ,vec ,vec)
+      
+      ;; If NO: It must be a def-grid-function, so just call it
+      `(,func ,vec)))
+```
+
+#### `get-return-type` 📝
+
+`(get-return-type function-identifier) => <Type>`
+
+`get-return-type` is a compile time introspection function for macro writing. It returns the return type of the 
+function in question. This is NOT the same as `return-type-of` which is a type expression meant to be used in 
+a type declaration.  
+
+Remember that Crisp types are NOT available at runtime. 
+
+Example
+```
+(defmacro some-HOF-op (func A B &out C)
+  ;; do some compile time checking
+  (let ((ResultType (get-return-type func)))
+    ;; 4. Check if the output vector 'C' matches.
+    (c-t-assert (type-equal (element-type C) ResultType) "Output vector C has wrong type")
+    ...
+```
+
+#### `get-signature` 📝
+
+`(get-signature function-identifier)` => <Signature>`
+
+```
+(get-signature #'int_vector_sum) =>  `((vector int :align :compact  :address-space :global) &out (vector int :align :compact  :address-space :global))
+```
+
+
+#### `can-call?` 📝
+
+`(can-call? function-identifier &rest argument-types) => T/nil`
+
+`can-call?` is another compile time introspection construct for macro writers. With it you 
+can determine if some function is "callable" with some set of argument types. 
+
+Example:
+```
+(can-call? #'+ 'int 'float) =>  T 
+
+(can-call? #'* 'int 'point) => nil
+```
+
+## `entrypoint` 📝
+```
+(def-grid-function foo (...)
+  (declare (entrypoint))
+   ...)
+```
+
+`entrypoint` is a declaration that can appear in any non-kernel function. It is similar to `DllExport`, in that it
+tells the compiler that function is a top-level API function that should not be optimized away.
+Further `entrypoint` functions are compiled "library-wise", meaning the function and all its dependencies get
+bundled together (typically in a .bc file). This results in fast compilation for any kernel that uses it.
+
+
+Static Analysis
+---------------
+
+
+
+### check-coalesce 📝
+
+```
+;; in a kernel or function progn:
+(declare (check-coalesce))  
+
+;; top level of a file.
+(declaim (check-coalesce #'some-function))
+```
+
+Coalesced memory access is faster than just random memory access. But it requires
+- warp-level operation: access to be performed by threads in a single warp
+- uniform: all threads execute the same load or the same store instruction at the same time
+- contiguous and linear access - the threads' memory addresses should be adjacent and follow
+  the same order as the thread id.
+
+The compiler can check for this.  If you put a `check-coalesce` in a kernel or functions `declare` block,
+or specify the kernel/function in a top level `declaim`, then this check will be performed
+and a warning emitted if the function in question is not using coalesced access and a note if it is ok.
+
+
+### check-bank-conflicts 📝
+
+```
+;; in a kernel or function progn:
+(declare (check-bank-conflicts))
+
+;; top level of file
+(declaim (check-bank-conflicts #'some-function))
+```
+
+Local/shared memory is divided into a number of parallel memory banks (typically 32). 
+Performance is highest when threads in a warp access different banks. If multiple threads
+in a warp access the same bank simultaneously, it's a bank conflict, and the
+accesses are serialized, killing performance.
+
+When this check is enabled, the compiler analyzes all access to `:local` vectors. 
+It looks at the index calculation for each thread within a warp. If it can prove that multiple
+threads are accessing memory with a stride that is a multiple of the bank count 
+(e.g., thread i accesses local_array[i * 32]), it issues a warning.  It will emit a note if it 
+the analysis completes and no conflicts are found.
+
+
+### check-divergence 📝
+
+```
+;; in a kernel or function progn:
+(declare (check-divergence))
+
+;; top level of file
+(declaim (check-divergence #'some-function #'other-function))
+```
+
+While some divergence is unavoidable, sometimes you may write a function that you believe
+should be completely uniform for all threads in a warp.
+
+BUT, it is easy to overlook that some Crisp macros (for example, 'when-thread-id-is`) or
+other behaviors may introduce divergence.
+
+This check looks specifically for warp level divergence.
+When this check is enabled,  the compiler analyzes all conditional branches (if, cond) inside the function. 
+If it finds any branch whose condition is not a uniform value 
+(i.e., the condition depends on something like get_lane_id or a non-uniform memory load), 
+it will emit a warning.  It will emit a congratulatory note if it is ok.
+
+<!-- NOTE
+(declare (convergent)) can be used to declare a block as non-diverging, which will trip this error.
+We use that declaration on potentially deadlocking calls.
+
+reduce-to-warp  has it now.  Very important that reduce-to-warp is called by ALL the threads
+in the warp, not just some.  
+
+-->
+
 
 Crisp: Deferred Cluster-Scale Topology
 --------------------------------------

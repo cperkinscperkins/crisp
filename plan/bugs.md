@@ -4926,6 +4926,12 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         and the hoisted launch is 1x1x1.  ideal_001 once promised call-chain merging of these; Chris
         moved that to future-directions (likely drop), so they are KERNEL-ONLY and the registry should
         refuse them elsewhere.  Repro: put_temp_files_here/hoist-probe/sub.crisp.
+        declaim TOO (added 2026-12-07, audit of ideal_001 "Static Analysis"): the only declaim is
+        (declaim (precision fast|ieee)); %process-declaim (analysis/core.lisp:1241) ignores every other
+        clause ON PURPOSE ("forward-compatible", says its docstring).  So the doc's (declaim
+        (check-barriers)) and a misspelled (declaim (check-coalese)) both compile rc=0, silently.  The
+        registry should cover declaim clauses as a fourth place (file level), and the docstring's
+        forward-compatibility policy goes with it.  Repro: put_temp_files_here/sa-probe/d.crisp.
         Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.
 
 [ ] 173 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
@@ -4989,3 +4995,34 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         types) with a message; add a metal spec (float <-> uint round trip, half <-> ushort) and a
         writing-crisp.md / ideal_001 entry.  No spec or doc mentions as-bits today.
         Repro: put_temp_files_here/bits-probe/ab.crisp.
+
+[ ] 177 SPIR-V: LOGGING (get-global-id) CAN CRASH llvm-spirv -- THE BUILTIN IS RE-LOADED AS <6 x i32>.
+        Found 2026-12-07 (audit of ideal_001 "Logging and Debugging"), --ir-target=spv --logging-output:
+            (r-t-output-0 "a" 1.5 (to-uchar 3) (get-global-id 0))
+            (r-t-assert-0 (> (get-global-id 0) (to-ulong 100)) "b" (get-global-id 0))
+        llvm-spirv aborts: "LLVM ERROR: Unsupported vector type with 6 elements" (in
+        SPIRVLowerBitCastToNonStandardTypePass).  The user sees only "Tool invocation failed ... exited
+        with error code 1".  PTX compiles the same kernel fine.
+        OBSERVED: the optimized IR loads the builtin as
+            %globalinvocationid1 = load <6 x i32>, ptr addrspace(1) @__spirv_BuiltInGlobalInvocationId
+        then bitcasts to <3 x i64> and extractelements lo/hi words for the log packet (y3.opt.ll:161-173).
+        The unoptimized .temp.ll has no <6 x ...>: opt folds the log's 64-bit lo/hi split back into the
+        builtin load.  (Hypothesis, not verified: instcombine sees only i32 uses of the loaded value.)
+        FRAGILE: each statement alone compiles; the same pair with three floats in place of the uchar
+        compiles; two unguarded sites compile.  Only this mix has been seen to fail.
+        RELATED: [[o3-strips-spirv-decorations]] -- a SPIR-V builtin global must survive opt intact.
+        FIX (to discuss): split ulong log values in a way opt cannot fold into the builtin load (e.g. read
+        the builtin through the existing scalar path, or freeze/volatile the value before the split), or
+        legalise after opt.  Also: name the llvm-spirv failure in the error, not just the exit code.
+        Repro: put_temp_files_here/strings-probe/y3.crisp (s3.crisp is the original).
+
+[ ] 178 A STRING LITERAL OUTSIDE die / r-t-* / c-t-* / :msg FAILS WITH "Unsupported form '<the string>'".
+        Found 2026-12-07 (audit of ideal_001 "Strings").  Crisp has no string type: a string is legal
+        only as a literal argument to die, r-t-output(-0), r-t-assert(-0), c-t-output, c-t-assert and the
+        hoisting :msg.  Anywhere else the error reads as if the compiler did not understand the text:
+            (let ((s "bound string")) (r-t-output s ...))   => Unsupported form 'bound string' found in function body.
+            (def-function msg () (declare #'(=> nil)) "from a function")  => Unsupported form 'from a function' ...
+        FIX (to discuss): in the analyzer, a string literal in any other position says so: "Crisp has no
+        string values; a string may appear only as a literal argument to die, r-t-output, r-t-assert,
+        c-t-output, c-t-assert or a :msg".  Add an errors/ spec for the let-bound case.
+        Repro: put_temp_files_here/strings-probe/s1.crisp, s2.crisp.
