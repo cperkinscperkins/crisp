@@ -45,10 +45,33 @@ NEXT  (housekeeping-oct)
 - [ ] tcgen05 for B200 
 - [x] MMA benchmarking of new quantized ints and microfloat bloacks
 - - PLAN ??
-- - [ ] complex
-- - [ ] FFI
+- - HouseKeeping
+- - - [ ] make a future-directions.md.  Or maybe rename topology.md
+- - - [ ] move all the "after 1.0" sections out of ideal_001.md into future-directions.md
+- - - [ ] go through idea_001.csv/.md and audit the markings. Remove when not relevant. Update.
+- - - [ ] rerun extract script.
+- - [ ] bool support
+- - - [ ] bool needs to be a real type.  Works in let now, but not as arg or return type.
+- - - [ ] Add true / false literals, as well as "not" form .
+- - - [ ] Proably accept `nil` at runtime as `false`, because macros produce it.
+- - [ ] in-XXXX and out-XXXX 
+- - [ ] Plan out SOA Vector and SOA Matrix
+- - [ ] Plan out Segmented Reduction API
+- - [ ] Plan out DLPack interop ( API? )
 - - [ ] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
+- - [ ] complex
+- - [ ] FFT 
 - - [ ] bitonic and radix sort
+- - [ ] DLPack support
+- - [ ] def-parameter
+- - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
+- - [ ] type constraints
+- - [ ] when-thread-is variants .. need to standardize putting x y z ID in a list or not.  Decide, update implmenetation (maybe) and doc.  Plus implement outstanding ones (not many).
+- - [ ] ceil-pow2 is a simple routine that needs implementing.  BUT Claude notes
+    "The efficient form needs count-leading-zeros: 1 << (width - clz(x - 1)), which is one instruction on both NVIDIA and Intel. Crisp exposes popcount (endeavour 185, llvm.ctpop), but there's no clz.
+     ... We should expose `clz` too." 
+     Might need some refinement: integers only. overflow? edge cases? compile-time use. 
+- - [ ] as-bits -- Making as-bits work, with a spec and a doc entry, is a 1.0 item worth more than the whole packing section
 
 
 

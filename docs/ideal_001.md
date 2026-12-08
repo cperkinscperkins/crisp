@@ -9,17 +9,13 @@
 
 GPUs with their lockstep parallelism are absolutely amazing at delivering blistering performance for certain types of algorithms. But they are also brittle and finicky. Data coherence, occupancy, branch divergence, register spilling, workgroup and warp coordination, and much more all conspire to make reaching optimal performance tricky. Heck, just basic _correctness_ is tricky. My thought was that the language and tooling should guide users away from mistakes, away from sub-optimal decisions and towards correctness and optimal performance, without nannying. I didn't want to make a new language. I really didn't. I  was just collecting some ideas that I couldn't figure out how to realize and Crisp is the shape they took.
 
-Crisp is a Lisp for writing GPU kernels.  It is quite different than existing solutions and quite difficult to easily sum up in a paragraph or two. Crisp gives particular attention to surfacing common GPU memes as directly usable language constructs. The Crisp compiler can compile kernels FAST and it supports auto differentiation. It is itself invokable from Python or from C/C++. Through its C API a kernel held in a string is compiled, loaded and launched in a fraction of a second, so a kernel can be specialized to the shapes and constants of the moment. This means Crisp is a great solution for doing runtime compilation.   Kernels written in Crisp can be compiled to both PTX and SPIR-V, to support NVidia and Intel hardware.   There is no Crisp runtime library to link against, instead the compiler can also generate "hoisting" example code. This is .cu / .cpp code that uses CUDA / LevelZero to load, enqueue, and read back results for the specified kernel. Python hoisting is planned.
+Crisp is a Lisp for writing GPU kernels.  It is quite different than existing solutions and quite difficult to easily sum up in a paragraph or two. Crisp gives particular attention to surfacing common GPU memes as directly usable language constructs. The Crisp compiler can compile kernels FAST and it supports auto differentiation. It is itself invokable from Python or from C/C++. Through its C API a kernel held in a string is compiled, loaded and launched in a fraction of a second, so a kernel can be specialized to the shapes and constants of the moment. This means Crisp is a great solution for doing runtime compilation.   Kernels written in Crisp can be compiled to both PTX and SPIR-V, to support NVidia and Intel hardware.   There is no Crisp runtime library to link against, instead the compiler can also generate "hoisting" example code. This is .cu / .cpp code that uses CUDA / LevelZero to load, enqueue, and read back results for the specified kernel. From Python, Crisp compiles and launches kernels directly on framework tensors (via PyTorch or any DLPack producer)
 
  The quickest way to try it is the [Colab notebook](https://colab.research.google.com/github/cperkinscperkins/crisp/blob/main/notebooks/crisp-gpu-intro.ipynb), which runs on a free T4. 
 
 Crisp code is often portable, but portability for its own sake is not a primary goal. The primary goals for Crisp are performance, correctness and expressiveness. Crisp aims to bring GPU programming memes and concerns closer to the programmer, and in so doing guide the user towards performance and correctness and away from suboptimal patterns.   
 
 
-### Focus
-
-The focus is on performance, compiliation speed, correctness, and expressivity.
-GPU idioms like tensors, shuffles, memory addressing, grid strides, structs-of-arrays, quantized integers, and more are directly exposed by the Crisp language.
 
 ### Major Features of the Crisp language and tools
 
@@ -27,17 +23,15 @@ GPU idioms like tensors, shuffles, memory addressing, grid strides, structs-of-a
 
 - **Guaranteed Termination**  Crisp is intentionally not Turing-complete: no unbounded recursion, no unbounded loops. That single decision guarantees kernels always finish (no GPU hangs), but more importantly it's what makes everything else possible — whole-program static analysis that can actually *prove* things about your code: termination, uniformity, activity. Auto-differentiation, divergence-checking, and topology-aware lowering aren't so much separate features as they are consequences of this one. (✅ implemented)
 
-- **Topological-Aware Compilation.**  Write a kernel once and retarget it from a single GPU to a torus mesh or a fat-tree supercomputer without touching the kernel code. `def-topology` and `def-orchestration` describe the machine; the compiler then lowers the *same* `load-tile` into a local address-space copy, a PCIe transfer, or an NVSHMEM/RDMA network pull, depending on which memory boundary it actually crosses. You reason about the algorithm; Crisp reasons about the fabric. (📝 planned)
-
 - **One Language, One Substrate.**  Because Crisp is a Lisp, there's no wall between "language" and "library." Tiles, precision regions, derivatives, and topologies are all s-expressions in one semantic model, added *as* the language through `defmacro` and templates rather than bolted beside it. This is the mechanism behind the whole being greater than the sum of its parts: the features compose because they share one model instead of colliding across five disjoint tools. (✅ implemented)
 
 - **Correctness by Construction.**  A formal execution-context system (thread / grid / dispatch), the `&out` output-only contract, and uniformity-checked control forms (`if+`, `dotimes+`) turn whole classes of parallel bug into compile-time errors — nesting a grid operation inside per-thread code, reading an uninitialized output buffer, or branching divergently where you promised uniform execution. The footguns become type errors, caught before the kernel ever runs. (✅ implemented)
 
-- **Performance With a Capital P.**  The primitives that make GEMM and Flash-Attention tractable are first-class citizens, not things you hand-roll: async tile loads (`load-tile`), pipeline `rings`, `with-warp-specialization`, and `mma-accumulate-via-tile` for tensor-core / DPAS matrix units. You get high-level abstraction without the usual performance tax — and the very same tile machinery is what goes topology-aware on a cluster. (⚠️ partially implemented)
+- **Performance With a Capital P.**  The primitives that make GEMM and Flash-Attention tractable are first-class citizens, not things you hand-roll: async tile loads (`load-tile`), pipeline `rings`, `with-warp-specialization`, and `mma-accumulate-via-tile` for tensor-core / DPAS matrix units. You get high-level abstraction without the usual performance tax — and the very same tile machinery is what goes topology-aware on a cluster. (✅ implemented)
 
-- **Precision and Numerics as a First-Class Axis.**  Numerical precision is a scoped language construct, not a global switch: `with-precision` carves `ieee` or `fast` regions lexically, `--denormal-handling` selects flush-to-zero versus preserve, and all of it composes cleanly with auto-differentiation. Quantized integers and low-precision "microfloat" blocks are first-class, nominal, overflow-safe types: integer MMA through the specialized AI hardware (wgmma / XMX), block-scaled fp4 and fp8 formats, and straight-through gradients for training. (`with-precision` ✅ / quantized & microfloat ✅ / native block-scaled MMA 📝)
+- **Precision and Numerics as a First-Class Axis.**  Numerical precision is a scoped language construct, not a global switch: `with-precision` carves `ieee` or `fast` regions lexically, `--denormal-handling` selects flush-to-zero versus preserve, and all of it composes cleanly with auto-differentiation. Quantized integers and low-precision "microfloat" blocks are first-class, nominal, overflow-safe types: integer MMA through the specialized AI hardware (wgmma / tcgen05/ XMX), block-scaled fp4 and fp8 formats, and straight-through gradients for training. (`with-precision` ✅ / quantized & microfloat ✅ / native block-scaled MMA  ✅ (Blackwell))
 
-- **Broad Reach.**  One source compiles to both Intel (SPIR-V / Level Zero) and NVIDIA (PTX / CUDA). A foreign-function interface lets you call C — and *differentiate across it* via a supplied vector-Jacobian product. The compiler doesn't stop at the kernel, either: it can emit the host-side `main()` (C++ or Python) that allocates, binds arguments, and launches. And it all compiles fast enough that the compile time itself is a measured advantage over the C++ toolchains it competes with. (✅ implemented / hoisting ⚠️)
+- **Broad Reach.**  One source compiles to both Intel (SPIR-V / Level Zero) and NVIDIA (PTX / CUDA). A foreign-function interface lets you call C — and *differentiate across it* via a supplied vector-Jacobian product. The compiler doesn't stop at the kernel, either: it can emit the host-side `main()` (C++) that allocates, binds arguments, and launches. And it all compiles fast enough that the compile time itself is a measured advantage over the C++ toolchains it competes with. On the Python side of things, the `crisp_gpu` Python wheel compiles a kernel and launches it directly on the tensors you already have. Any DLPack producer works (PyTorch, JAX, CuPy, NumPy), with zero copies and no generated host code.  (✅ implemented / DLPack ⚠️)
 
 
 
@@ -363,15 +357,12 @@ The normal practice is that the kernel function has its parameter list for incom
 needs is present in its calling interface, and it passes those arguments down to subfunctions, as appropriate. 
 
 
-There are two specialized categories of Crisp constructs that can help with this: `make-scratch-XXXX` and `make-implicit-XXXX` (where `XXXX` names a type of Storage Handle )  These operations, discussed in detail below, allow you to "pretend" to allocate memory
-in your  kernel.   Each invocation of `make-implicit-XXXX` results in an extra allocation of memory appearing in the example
-hoisting code, with a matching pointer passed implicitly as a kernel argument. Uses of `make-scratch-XXXX` are collected
+There is a specialized category of Crisp constructs that can help with this: `make-scratch-XXXX` (where `XXXX` names a type of Storage Handle )  These operations, discussed in detail below, allow you to "pretend" to allocate memory
+in your  kernel.   Uses of `make-scratch-XXXX` are collected
 by the compiler and are combined into a single scratch memory pool, which is similarly added as an implicit kernel argument.  These are conveniences.  The compiler calculates the size requirements for these and outputs them to the hoisting example code, but it's ultimately up to your final hoisting code to ensure the memory is sufficient.
 
 The die record and the log (`--logging-output`) are NOT side-channel arguments: both are module-scope globals that the host reads by name after the kernel, so neither changes a kernel's signature.  See [Logging and Debugging](#logging-and-debugging).
 
-Lastly, if the data is constant and known at compile time then `def-constant-vector` and `use` would be better choices. 
-These are also discussed below.
 
 Side channels introduce side effects into functions that would otherwise be referentially transparent. For this reason, it's often better to avoid them. Many users choose to explicitly declare all their required memory in the kernel parameter list and pass it to sub-functions rather than introducing this impurity. Crisp supports both formulations. 
 
@@ -471,7 +462,7 @@ A simple way to make the type clear is use a type literal suffix on the first el
   ...)
 ```
 
-#### Dereferencing 📝
+#### Dereferencing ✅
 The subelements can be dereferences with the `x~`, `y~`, `z~` and `w~` functions, 
 and those can be used for `set!` as well.
 
@@ -481,19 +472,7 @@ and those can be used for `set!` as well.
     (set! (w~ my-svec) six)) ;; last element is now '6' instead of '8'
 ```
 
-#### Swizzles 📝
-Furthermore, Crisp supports "swizzles" (like `xyyy~`)
 
-```
-(let ((my-svec ##(5 6 7 9))
-      (all-six          (yyyy~ my-svec))
-      (tail-part      #(0 0)))
-  (declare (type my-svec short4) (type tail-part short2))
-  (set! (xy~ tail-part) (zw~ my-svec))
-  ; OR
-  (set! tail-part (zw~ my-svec))
-   ...  )
-```
 
 ### Numeric Type Promotion, Casting, Conversion ✅
 
@@ -586,19 +565,14 @@ and [Complex Numbers](#complex-numbers) below.
 
 
 
-### Other Basic Types ⚠️
+### Other Basic Types
 
-> NOTE: this section needs work
-
-#### bool    
+#### bool  ⚠️  
 - `bool` is a type
 - its values are `true` and `false`
 - any zero number value puns as `false`
 - any non-zero number value puns as `true`
-- `nil` is a compile-time expression (not runtime). It also puns as `false`.
-- an instance of any other Crisp type (struct, vector, etc) puns as `true`.
-
-Currently under debate whether `bool` is an instantiable value.
+- `nil` puns as `false`.
 
 
 #### symbols ✅
@@ -685,7 +659,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(&key :birds int :fish int :zombies int => NIL))
 
   (if (is-set? birds)    ;; <-- use is-set? to check if a variable is set or not.
-  ...)
+  ...))
 
 (def-function addSome (x &optional y)
   (declare (return-type NIL) (type x y int))
@@ -693,7 +667,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(int &optional int => NIL))
 
   (when (is-set? y)    ;; <-- is-set? to check 
-  ...)
+  ...))
 
 ; default values do not appear in type signature
 (def-function addSome (x &optional (y 30))
@@ -709,6 +683,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(float => nil))   ; nil is return type
   ; OR
   (declare #'(float))          ; no need for return type
+  ...)
 
 ;; J - &out -- write-only-vectors
 (def-grid-function vector-add (A B &out C)
@@ -796,7 +771,6 @@ There are four different cases where this happens:
  - records directly passed at kernel boundary. 
  - debug communication channel
  - scratch memory
- - user defined "implicit" Storage Handles
 
  Crisp lets you put Storage Handles directly into the kernel parameter list, 
  but in practice the hoisting code will often need to set MULTIPLE arguments: 
@@ -809,8 +783,6 @@ for the debug data channel data pointer and size, etc.
 
 If the kernel or any of the functions it calls invoke `make-scratch-XXXX`, then then kernel
 will accept additional arguments for the scratch memory Storage Handle. 
-
-Similarly, every invocation of `make-implicit-XXXX` adds at least two implicit args to the kernel.
 
 
 
@@ -920,11 +892,10 @@ In reality even `(def-kernel k (someVector) ...)` just expands to
 #### implicit Storage Handle arguments
 
 If the kernel or any of its subfunctions use the Crisp side channel convenience functions
-like `make-scratch-XXXX` or `make-implicit-XXXX`, then these Storage Handles will have
+like `make-scratch-XXXX`, then these Storage Handles will have
 to be  explicitly passed by the host and marshalled.  
 
 - `marshall-scratch-XXXX`
-- `marshall-implicit-XXXX`
 
 Note that both the metadata and the example hoisting code that the compiler outputs will have size expressions gathered 
 by the compiler for all of these. Be sure to incorporate them into your own enqueueing/hoisting code.
@@ -1239,32 +1210,10 @@ Though there is no equivalent of `soa-vector` for records.
 - In contrast, kernels with records directly on the parameter boundary CAN be auto differentiated,
   though that would be unusual.
 
-<!-- IMPLEMENTATION NOTE
-  So make-XXXX for records is capturing register identities, not values.
-  This should work fine for 
-    - kernel arguments
-    - function arguments that originated as kernel arguments.
-    - memory (:global, :local etc)
-
-  But we have to be careful with temporaries, especially things that might 
-  be modelled with alloca:
-
-  (let ((someStruct (make-some-struct :x 10 :y 20))
-        (someValue  10)
-        (someRecord (make-some-record :vx someValue :vss someStruct)))
-      (return someRecord))   
-
-  If a record-of-a-struct "explodes-and-flattens" it to registers, that should be fine.
-  But otherwise the code above could have an implicit "use-after-free" or incorrect
-  reuse of    :vss someStruct   
-
-  Therefore record-of-struct "explodes-and-flattens" the struct to registers.  
--->
-
-> Implementation Note: consider changing `make-` to `marshall-` for `def-record`.
 
 
-### Array Type ⚠️
+
+### Array Type ✅
 
 `(array T N)`
 
@@ -1277,9 +1226,11 @@ better served by the `vector` Storage Handle.
 Like for `vector` the simple `~` accessor is available for dereferencing.
 
 ```
-(def-kernel something (arr)
-  (declare #'((array long 4) => nil))
-  (+ (~ arr 0) (~ arr 3))) 
+(def-type out-c (cell long :address-space :global))
+
+(def-kernel something (arr &out c)
+  (declare #'((array long 4) &out out-c))
+    (set! (~ c) (+ (~ arr 0) (~ arr (- (length~ arr) 1)))))
 ```
 
 Arrays can be direct kernel parameters. But if they are appear directly on the kernel boundary,
@@ -1291,11 +1242,11 @@ Arrays can be elements of a struct, and can ALSO be in a record, but if used in 
 `def-record` they are automatically virtualized like the other `def-record` members 
 
 
-#### `~` ✅
+#### `~`
 Like vectors, arrays support `~` for refer-by-index semantics. This can be used for both
 get and set.
 
-#### `length~` ✅
+#### `length~`
 The `length~` compile time property is supported.
 
 #### No `make-array`
@@ -1633,80 +1584,13 @@ The with-template-type form can be used to create generics that are parameterize
 (gen-SOMETHING float)      ; <-- error.  'float' is a type, not a value from the 'phylum' enum
 ```
 
-
-### def-constraint 📝
-
-Constraint functions are not regular functions. They are limited to where they can
-be invoked and must be fully evaluable at compile time. All constraint functions 
-have the same signature and do not need to declare it. Every constraint function
-takes a single type as an argument and returns a boolean. 
-
-They cannot perform other actions, like generating specializations or defining new types etc.
-If it is C++ SFINAE-like support you seek, check out `defmacro` and the
-section on "Conditional Compilation". 
-
-Example:
-
-```
-(def-constraint has-energy? (T)
-  (type-has-prop? T 'energy))
-
-
-(def-constraint is-comparable? (T)
-  (and (has-overload? #'< #(T T => bool))
-       (has-overload? #'> #(T T => bool))))
-```
-
-Constraint functions are primarily used in conjuction with `with-template-type`.  
-See the sub-section on "type constraints" above.
-
-Crisp has some functions that can help you define your own type constraints:
-
-#### type-has-prop?
-
-`(type-has-prop? someType propName)`
-
-evaluates to T/nil if something of someType has a member with that name, accessible
-with `(<propName>~ obj)`
-e.g.  `(type-has-prop? T 'length)` 
-
-
-#### has-overload?
-
-`(has-overload? someF someSignature)`
-
-evaluates to T/nil if a particular function has an overload of the provided signature.
-
-e.g. `(has-overload? #'+ #(float float => float))`
-
-#### is-substitutable-for?
-
-`(is-substitutable-for? substT baseT)`
-
-The `is-XXXX?` types constraint functions are exact. If using derived types, 
-flexibility might be desired. `is-substitutable-for?` returns True if the type `substT` 
-can be substituted for the type `baseT`. The substitution follows the `:subst` key 
-when derived types are used.
-
-```
-(def-struct point ...)
-(def-derived-type coordinate point :subst :pass-derived)
-
-(is-substitutable-for? coordinate point) ;  => True ( because :pass-derived)
-(is-substitutable-for? point coordinate) ;  => False.
-```
-
-| `:subst`        | `(is-substitutable-for? derived-T original-T)` | `(is-substitutable-for? original-T derived-T)` |
-|-----------------|------------------------------------------------|------------------------------------------------|
-| `:no`           |  `nil`                                         | `nil`                                          |
-| `:equal`        |  `T`                                           | `T`                                            |
-| `:pass-derived` |  `T`                                           | `nil`                                          |
-| `:pass-orig`    |  `nil`                                         | `T`                                            |
-
+<!-- FUTURE DIRECTIONS
+  user defined type constraints (via def-constraint) moved to future-directions.md
+-->
 
 ### def-type-function 📝
 
-Similar to `def-constraint`, `def-type-function` is not a regular function.
+ `def-type-function` is not a regular function.
 A type function takes one type and returns another. That's it. Having such is just useful enough
 to make certain macro and meta-programming tasks possible and palatable. It does not require 
 a `(declare ..)` block.
@@ -1734,7 +1618,7 @@ any data back FROM a kernel, even if it's just a single digit (see the `cell` su
 For the kernel authors perspective there are three types of memory with
 which we need to concern ourselves: Global, Local, and Constant.
 
-#### Global Memory
+#### Global Memory 
 
 Global memory is the largest memory space available to the GPU, typically measured in gigabytes (GB). It's accessible by all threads across all workgroups and is the only memory space directly accessible by the host CPU for transferring data to and from the GPU.
 
@@ -1764,12 +1648,17 @@ It is read only memory from the kernels perspective, but it CAN be initialized b
 It is usually limited to 64KB per compute unit, and is ideal for small, read-only lookup tables, configuration
 parameters, or coefficients that are shared by all threads.
 
-With Crisp you have two ways of preparing constant memory: 
-- Define and initialize it entirely at compile time using `def-constant-vector`. Kernels access it by its defined name.
-- Declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
+To prepare s storage handle with constant memory declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
 
 #### Private Memory
-`:private`  - need to be written
+Private memory is per-thread memory. Every thread has its own, no other thread can see it, and it lives only as long as the thread does. You never allocate private memory explicitly, and you never pass it in from the host. Crisp uses it for you.
+
+Private memory has no Storage Handle. `:private` is a member of the `address-space`
+enumeration, and it is valid for a `c-pointer` (handing the address of a local value to a
+foreign function), but a `cell`, `vector`, `matrix` or `tensor` cannot be `:private`, and
+`make-scratch-XXXX` refuses it. A runtime-indexable per-thread array is a possible future
+direction.
+
 
 
 ## Storage Handle Types ✅
@@ -1863,23 +1752,7 @@ referencing.
 The `byte-size~` property for a `storage` is sometimes known at compile time, but is most often a runtime property.  The `base-ptr~` is most definitely a runtime property. 
 However the other properties are all known and evaluable at compile time. 
 
-<!-- IMPLEMENTATION NOTE:
 
-We should be able to model storage as a def-record.  But note that the memory address the storage is tracking is both a runtime property AND not directly 
-accessible to the user. 
-
-BUT - at the moment, let's NOT hide "address" from the user.  We'll simply
-not document it, and play it by ear later. 
-
-;; the address-space enumerations provide the "type" for the
-;; storage properties of the same name. 
-
-(def-record storage
-    (address ulong)    
-    (byte-size ulong)
-    (address-space address-space :c-t))
-
--->
 
 ### Cell Properties ✅
 
@@ -2038,11 +1911,11 @@ But it excludes:
 
 
 
-### Storage Handle Type Definitions ⚠️
+### Storage Handle Type Definitions ✅
 
 Storage Handles are completely typed by 
 - type of their element
-- `address-space` (which is one of `:global` `:local` `:private` `:constant`)
+- `address-space` (which is one of `:global` `:local`  `:constant`)
 - `align` (one of `:strided` or `:compact` or `:compact-offset`)  NOTE: `align` is not needed by the `cell` type.
 - `contiguous-term` (one of `:first` or `:last`.  Defaults to `:last` if not provided)
 
@@ -2098,8 +1971,7 @@ For the most flexibility, keys can be used.
 
 
 
-Example: `(vector long)`  This specifies that some vector of longs is writeable. 
-It could be of any address space or alignment.
+Example: `(vector long)`  This specifies a type that is some vector of longs, but nothing else is known about it.
 
 Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, but nothing else is known about it. 
 
@@ -2107,7 +1979,7 @@ Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, 
 
 #### Element Type
 The element type of a Storage Hnadle must be an element of a fixed size known at compile time.
-It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be a `storage` entity.
+It cannot be the type of a function. Nor can it be a `storage` entity or a record or struct that contains one.
 
 
 #### Usage
@@ -2117,9 +1989,6 @@ It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be
 (def-function count (v)
     (declare (return-type ulong) (type v (vector long :align :compact :address-space :global)))
  ...)
-
- ;; vectors can be compile-time fixed size
-(vector float :align :compact :address-space :local :extent (100))
 ```
 
 #### Cache hints: `:cache` ✅
@@ -2203,20 +2072,18 @@ The number of dimensions is (obviously) implicit for the `cell`, `vector` and `m
 
 ### Creating Storage Handle Views ✅ 
 
-Kernels cannot dynamically allocate memory. Crisp has four different ways
+Kernels cannot dynamically allocate memory. Crisp has three different ways
 of working with and around this limitation:
 
 - vector literals.  Small stack-based vectors that use registers ( `:private` addres space)
 - reinterpret view. Re-use existing storage.
-- `def-const-vec`. Read-only vector in the `:constant` address space. 
-- Side Channels: "scratch" and "implicit" storage handle views.
+- Side Channels: "scratch" storage handle views.
 
 These four approaches are quite different from one another, and each has advantages
 and disadvantages. And some work well together (like declaring a vector literal or constant vec, and then reinterpreting it as a `cell` or `matrix`).
 
 We'll discuss [vector literals](#vector-literals-val0-val1-val2--valn) and 
-[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and
-introduce [def-const-vec](#def-const-vec) and [Side Channels](#side-channel-storage-handles) later.
+[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and [Side Channels](#side-channel-storage-handles) later.
 
 
 
@@ -2491,40 +2358,21 @@ access that Crisp enjoys, making it easy to initialize or inspect data and inter
 
 
 
-### def-const 📝
 
-`def-const` is used to define an immutable expression in global file scope that the compiler will inject in place whereever it encounters it. The Lisp practice is that `def-const` expressions have a `+` sign on either side.
-
-In CRISP `def-const` can only be used for scalar values. It cannot be used for constant vectors (see `def-const-vec` in the next section). 
-Due to inference, `def-const` expressions do not typically need type information declared, it is optional.
-
-```
-(def-const +PI+ 3.141592654)       ; type will be inferred
-;OR
-(def-const +PI+ 3.141592654 float) ; type is explicit
-;OR
-(def-const +PI+ 3.141592654)
-(declare (type +PI+ float))        ; type is explicit
-
-;; -- circle-area --
-(def-function circle-area (r)
-   (declare #'(float => float))
-  (* r r +PI+))
-```
 
 ### def-parameter 📝
 
 `def-parameter` is used to define the type and possible default value for parameters that might 
-come in from the compiler when it is invoked.   `def-parameter` is very similar to `def-const` in
-that it also defines an immutable expression in global file scope.
+come in from the compiler when it is invoked.   
 `(def-parameter <parameter-name> &optional <default-value> <type>)`
 
 Like in C++, the `-D` flag is used to specify a parameter and is followed by the parameter name, equal sign and a value without spaces.
 e.g. `-DMAX_INDEX=40` 
 
-Paramter names should follow the C standard identifying rules. (ie use underscores, not dashes)
+Paramter names should follow the C standard identifying rules. (ie use underscores, not dashes). 
+But remember that Crisp names are not case-sensitive. 
 
-**NOTE:** Parameter names, like kernel names, are _case sensitive_, unlike other names in Crisp.
+Use of the `-D` flag for a name that does NOT have matching `def-parameter` defined results in a compilation error.
 
 
 ```
@@ -2540,109 +2388,18 @@ Paramter names should follow the C standard identifying rules. (ie use underscor
 crisp.exe -DMAX_INDEX=35  my_kernels.crisp
 ```
 
-<!-- NOTE: def-const supports type inference, should def-parameter.  Why not?
+<!-- NOTE: should def-parameter support type inference?   Why not?
     
     NOTE: what about + on both sides?  Plus sign can be interpreted differently by shells, so best to avoid it 
           appearing on any command line.  We could auto add it?  (def-parameter +X+ ..)  / crisp -DX=4
           Meh, seems brittle and weird. 
+
+    NOTE: be sure these can be used in macros.
+
+    NOTE: probably should record the values in the .metacrisp file
 -->
 
 
-
-### def-const-vec 📝
-
-Memory in the constant address space is read only and it must be 
-initialized BEFORE the kernel that wishes to use it is called. 
-The host can obviously set that up and pass it as an argument to 
-the kernel. Or a .crisp file can declare and initialize them on its 
-own and the compiler will take care of it. 
-
-The `def-const-vec` takes two arguments: 
-- a name for the vector 
-- a progn which returns the initialized vector.  Think of it as just a function that does not accept arguments.
-
-`def-const-vec` may return only one value. It cannot return multiple const-vecs.
-
-`def-const-vec` will usually not require a `declare` with a type signature.  The compiler should be able to
-infer it in nearly all cases. 
-
-If you want the vector to be responsive to some other calculations, have the host initialize it and pass it to the kernel as a regular argument instead.
-
-#### Declare Use In Kernels
-If anything wants to read from that vec during the execution of some kernel,
-that kernel needs to add a `(use <const-vec-name>)` to its `declare` directive. 
-Then it, or functions it calls, can simply refer to the const-vec, like one would a global variable.  
-
-#### Works with SoA
-Returning a `soa-vector` from `def-const-vec` is fully supported. 
-
-#### make-vector / make-soa-vector
-```
-(make-vector vectorType size)
-(make-soa-vector soaVectorType size)
-```
-In the context of `def-const-vec` there are two additional overrides available. `make-vector`
-and `make-soa-vector`.  Both take the appropriate vector type, which allows you to define
-element type, layout, etc and a size. 
-
-
-#### Constant Vec Using Other Constant Vec
-
-When preparing masks, sometimes the construction of one mask depends on another. So long
-as all this is predeterminable at compile time, CRISP can support it.
-
-The `(declare (use +xxx+))` declaration can be put inside a `def-const-vec` to allow it to 
-refer to an earlier `def-const-vec` .  The requirement is that the named const vec in the `use`
-clause MUST have been defined earlier in the translation unit. 
-
-#### Type Function
-CRISP also has two type functions for `:constant` vectors returned by `const-vec`
-`(const-vec <element-type> <align> &optional length)` 
-and
-`(const-soa-vec <element-type> <align> &optional length)`
-
-
-```
-(def-type image-mask-t (const-vec uchar :compact))
-(def-const-vec +image-mask-32+ 
-  (let ((image-mask-vec (make-vector image-mask-t 32)))
-    (dotimes (x 32)
-      (set! (~ image-mask-vec x) x))
-    (return image-mask-vec)))
-
-(def-const-vec +image-mask-8+
-  (declare (use +image-mask-32+))
-  (let ((small-image-mask-vec (make-vector image-mask-t 8))
-        (small-view  (make-vector small-image-mask-vec 2))
-        (big-view    (make-vector +image-mask-32+ 2)))
-    (dotimes (x 4)
-      (copy-vec :from big-view :to small-view)
-      (inc! (offset~ small-view) 2)
-      (inc! (offset~ big-view) 8))
-    (return small-image-mask-vec)))
-
-;; -- my_image_kernel --
-(def-kernel my_image_kernel ()
-  (declare (use +image-mask-8+))
-  ;; this kernel and the functions it calls can 
-  ;; refer directly to +image-mask-8+
-  ;; Better, the kernel can pass it as an argument
-  ;; to those other functions.  
-  (do-something-magical +image-mask-8+))
-
-  ;; note that my_image_kernel did NOT declare that it used +image-mask-32+. 
-  ;; Normally, that would mean that vec would not be prepared when the kernel is loaded
-  ;; but due to the 'use' from +image-mask-8+ it will be.  So the code from BOTH def-const-vec 
-  ;; will execute before my_image_kernel is loaded.
-  ;; But, loaded or not, my_image_kernel cannot access +image-mask-32+ because it did
-  ;; not declare use for it. 
-
-```
-
-#### reinterpet for other Storage Handle types
-
-`def-constant-vec` sets up vectors or soa vectors only. If you need some other Storage Handle type
-(like `matrix`) then the appropriate `make-XXXX` function to reinterpreset it.
 
 
 ### Side Channel Storage Handles ✅
@@ -2709,11 +2466,11 @@ for `sizeExpression` are the following keyword symbols that Crisp supports:
 
 - `:match-workgroup-size`  (1 per thread in group) the scratch memory allocated will match the workgroup size (ie `wg-size * sizeof(T)` where `T` is the element type)
 - `:match-num-workgroups`  (1 per group in the grid).
-- `:match-total-threads`  (1 per thread total)
+- `:match-global-size`  (1 per thread total)
 - `:match-warp-size`  (1 per lane in warp)
 - `:match-warp-tile`  (1 per warp-size squared)
 - `:match-num-warps-per-workgroup` 
-- `:match-total-warps`  (global_size / warp-size)
+- `:match-total-warps`  (num _workgroups x warps_per_workgroup) . 
 
 
 The above `sizeExpression` choices will automatically set the `:msg` that is sent back to the hoisting code.
@@ -2730,7 +2487,7 @@ the others. ✅
 
 ##### `sizeExpression` for matrices and tensors
 
-`:match-workgroup-size` and  `:match-grid-size` (and `:match-warp-tile`) all work well when the arity of the `local_work_size`/`global_work_size` matches
+`:match-workgroup-size` and  `:match-global-size` (and `:match-warp-tile`) all work well when the arity of the `local_work_size`/`global_work_size` matches
 the arity of the Storage Handle view.  If it is expected that they won't match, use a scratch `vector` and reinterpret it for your needs.
 
 Alternately, the `sizeExpression` can be a list in `(... z y x)` order. 
@@ -2844,39 +2601,6 @@ Possible Implementation
 ```
 
 
-
-#### make-implicit-XXXX 📝
-
-```
-(make-implicit-cell <ID> cellType &key name msg)
-(make-implicit-vector <ID> vectorType &key name msg)
-(make-implicit-matrix <ID> matrixType &key name msg)
-(make-implicit-tensor <ID> tensorType &key name msg)
-```
-
-Do you think the Crisp scratch memory or logging systems are cool, but you could do better?
-Knock yourself out, deviant!  The `make-implicit-XXXX` allows you to Side Channel any Storage Handle for any 
-purpose.  The `<vectorType>` et al must be complete, but it doesn't otherwise need to capture any particular
-size requirement.
-
-The `<ID>` are tracked. If the Crisp compiler sees two `make-implicit-XXXX` invocations with the same
-`<ID>` for a given Storage Handle type, it will assume they are the same and only side channel enqueue one thing.
-
-In the example below, this function, if called by a kernel, would cause two additional float array pointer to 
-be hoisted, plus a pointer to a unsigned long array.  
-
-```
-(def-type float-vec (vector float :align :compact :address-space :global))
-(def-type ulong-vec (vector ulong :align :compact :address-space :global))
-
-;; -- calc-final-result --
-(def-grid-function calc-final-result (x y &out A)
-  (declare #( ulong unlong &out float-vec => nil))
-  (let ((gamma-1 (make-implicit-vector :gamma-1 float-vec :msg "Gamma Squad should provide these"))
-        (gamma-2 (make-implicit-vector :gamma-2 float-vec))
-        (haversine-3 (make-implicit-vector :haversine ulong-vec  :name "haversine")))
-      ...))
-```
 
 
 
@@ -2994,23 +2718,7 @@ despite the horrible problems that might occur if done incorrect, we are making 
 (set! (~ (strides~ someTensorView) 1) 8)
 ```
 
-<!-- 
 
-NOTE: removing 'identity-tensor' for now.
-
-#### identity-tensor
-
-This is a specialization of the tensor, but is not a true tensor in that does NOT require
-any vector data.  It is immutable. It is a Kronecker delta tensor. Every component is 0, except those
-where all the indeces are equal, which are 1.
-
-```
-(identity-tensor-type &optional rank)
-(make-identity-tensor rank)
-(is-identity-tensor? someTensorView) ;; can be called on any tensor
-```
-
--->
 
 ### Matrices ✅
 
@@ -3521,166 +3229,17 @@ that Crisp needs branded types, which need derived types. And in the Lisp philos
 if something is useful to the compiler, then it is likely useful to the language users. And thus
 it has been exposed to all Crisp users. The author hope it serves at least one of you well.
 
-<!--
-
-I'm removing this section as Storage Handles are done with def-record, not def-struct
-and can't be extended like this.
-
-They CAN be extended by nesting them in a def-record. Will update.
 
 
 
-#### Extending Views
-
-If you want to extend a type like `vector` with your own type that has extra data members, you can use `def-struct` in conjunction with `set-derived` for this.
-
-```
-(def-struct MY-VEC 
-    (base (vector int))
-    (new-prop int))
-
-;; MY-VEC is a descendant; it extends the vector and can pass as one.
-(set-derived vector MY-VEC :subst :descendant)
-
-```
-
-
--->
-
-
-
-### Continuation Kernels 📝
-
-A common practice in GPU kernel coding is begin with with one kernel, that perhaps uses a certain
-distribution of local and global work sizes, and then to complete that calculation with second kernel, 
-that is typically enqueued with a set of local and global work sizes tailored to it. 
-
-This occurs because there is no way to marshall which workgroups execute in which order, and there are
-no "global barriers" with which to enforce it. Atomics can be used as ersatz barriers, but overuse often leads to unused GPU cFapacity and stalled threads. The "last man standing" strategy (see `when-is-last-workgroup`)
-is an example of working around these limitations. 
-
-When an algorithm has clearly defined stages, and those stages might benefit from a separate enqueue, then 
-Crisp has two choices: `def-orchestration` and "continuation kernels". 
-
-`def-orchestration` is simple to use and lets you easily configure hoisting code for launching
-kernels sequentially and moving data between them, or launching them isolated in parallel, or even
-doing data interleaving with overlapping kernel-invocation/memory-copies. See the [Hoisting and def-orchestration](#hoisting-and-def-orchestration) section for more.
-
-While `def-orchestration` provides a general framework for sequencing kernels, continuation kernels 
-offer a unique advantage in specific scenarios: compile-time capture.  This superpower allows
- a macro using `let-kernel` to capture a function arg at compile time, which means
-that BOTH kernel stages can use some same common worker function without having to "pass" that across the
-host-device barrier. 
-
-#### `let-kernel` 📝
-
-`let-kernel` is a binding special form similar to `labels` in Common Lisp. It defines a new kernel
-function.  You can invoke that kernel in the "last place" of some other kernel.  No operations should
-be performed AFTER a continuation kernel is invoked. The compiler will warn you if you do.
-
-`let-kernel` can be used anywhere a `let` binding could, but its primary and safest use is for 
-defining a continuation kernel inside a `def-kernel`.  To ensure a clear execution model, the 
-compiler requires that the declarative invocation of the continuation kernel must be the **final expression**
-in its scope.  A warning will be issued if any code follows this invocation. 
-This is typicallly done with `launch-kernel` (see below).
-
-The launch-kernel directive used to specify the continuation is not executed by the initial kernel; it compiles to a NOP. Its purpose is purely declarative: it signals to the hoisting code generator which kernel to launch next.  
-The hoisting code that the Crisp generates will demonstrate loading and enqueueing the first kernel,
-waiting on it complete, and then enqueing the second one, typically sharing memory args between them.
-
-If using `let-kernel` it is a good practice to `declare` the desired local and global work sizes so the
-hoisting code will be optimal.
-
-
-#### Variable Capture
-It is important to note that `let-kernel` does not create a lexical closure. Any variables from the 
-surrounding scope that are used inside the `let-kernel` body must have their values known at compile time. 
-This allows the compiler to "bake in" or inline these values (such as a constant identity value or a known `#'someFunction`) directly into the new kernel's definition.
-
-If a value is only known at runtime (for example, a variable passed as an argument to the outer kernel), 
-it cannot be captured. Instead, it must be passed as an explicit argument to the continuation kernel itself.
-
-
-##### `kernel-name` 📝
-
-`(declare (kernel-name "some_name"))` 
-
-The `let-kernel` binding will determine the name of the kernel that is generated. But if you need to
-name it relative to some other function argument, `declare` a `kernel-name`.  
-
-If this declaration is missing, the kernel will take the name of the binding itself. 
-
-Regardless of the method, remember that kernel names have to obey C identifier naming rules.
-
-##### `launch-kernel` 📝
-
-`(launch-kenrnel (continue-later A C ) :copyback (A C))`
-
-It is not possible to invoke any kernel function from any other. But `launch-kernel` CAN 
-appear in your code with a kernel invocation.  It should appear as the **final expression**
-of your kernel execution.
-
-The compiler will simply NOP out the actual `launch-kernel` invocation from the calling kernel.
-It does nothing and doesn't effect the compilation of the kernel in which it appears.
-
-But the hoisting code that is generated WILL respect it, and will hoist that target invocation
-after your own kernel.
-
-It supports an optional `:copyback` key which can be used to list the arguments that should be 
-copied back to the host when the continuation kernel is done. Only paramters to the continuation 
-kernel itself OR the original kernel can be named in the copyback list. 
-
-example
-```
-; define two kernels, one launches the other.
-(def-kernel something-else (V) ...)
-
-(def-kernel first-this (A B &out C))
-   ... ;; do something
-   (launch-kernel (something-else C)))
-```
-
-`launch-kernel` is also how "continuation kernel" invocations are specified
-and realized. Additionally, it can appear in a `def-orchestration` context (see below).
-
-
-#### Continuation Kernel Example
-
-```
-;; -- two_stage_operation --
-(def-kernel two_stage_operation (A B C)
-    (declare #(my-v-t my-v-t my-v-t => nil)
-             (local-size :derive-from B :msg "two_stage_operation local work size should be the same as the length of B")
-             (global-size :set-to (+ (length~ A) (length~ B) (length~ C)) :msg "two_stage_operation global work size
-             should be big enough for all three vector arguments"))
-    (let-kernel ((continue-later (a &out c)
-                  (declare (kernel-name "last_stage_op")
-                          #(my-v-t my-v-t => nil)
-                          (local-size :derive-from A :msg "last_stage_op requires a local work size at least as long as A")
-                          (global-size :derive-from C :msg  "be sure to set global workd size big enough to accomodate C"))
-                    ;; perform operations in continuation kernel
-                      ... ))
-        ;; do operations for first stage
-        ...
-        ;; this isn't a real invocation.  It just demonstrates to the hoisting code
-        ;; HOW this function expects the continuation kernel to be called
-        (launch-kernel (continue-later A C) :copyback (B C))))
-```
-
-
-
-### First Order Functions ⚠️
+### First Order Functions, Type Declarations ✅
 
 - `def-function` defines a function
 - `#'some-func-name` is how to refer to the function handle
 - `#'(<arg-type> ... => <return-type> ...)` can be used to wrap the function type signature
-- `(type-signature-of #'someFunction)` can get the type signature of a function
-- `(return-type-of #'someFunction)` can get the return type of a function. 
 
-<!--
-QUESTION: `(return-type-of (type-signature-of #'someFunction))` supported?
-ANSWER: I guess. 
--->
+
+
 ```
 (def-type my-vec-t (vector int :address-space :local))
 
@@ -3697,7 +3256,7 @@ ANSWER: I guess.
 
 
 
-### No First Order Types 📝
+### No First Order Types ✅
 
 Types are evaluable only at compile-time. There is no runtime
 passing or evaluation of types supported. 
@@ -3735,157 +3294,6 @@ in `with-template-type`.  See the discussion of type constraints in `with-templa
 
 
 
-### Maybe Type 📝
-
-GPU Kernels do not support exceptions. Many operations that would be segfaults on a CPU 
-(like reading past the bounds of allocated memory) are simply ignored by GPU kernels.  
-These can make error handling challenging, negatively impacting both correctness and performance.
-Crisp provides a "maybe" type which gives developers a simple way to define and handle error states. 
-The maybe type automatically interoperates with the electable kernel logging mechanism, 
-helping both correctness and debugability.
-
-#### maybe and result 📝
-
-`maybe` is a type expression that can wrap other types.  
-`maybe` means that if it has no error, the function will return a value of that type.
-
-The compiler handles the unwrapping of the `maybe` tuple for you, 
-so the code that encounters the `maybe` remains clean. 
-In reality, the function will return a tuple with :OK in the first position 
-and the successful value(s) in the subsequent one(s). 
-If there is an error, :Err will be in the first position no value.
-But this is an implementation detail.
-
-`result` is a special form that takes as its first argumment either
-the keyword :OK or :Err.  When :OK, then the subsequent args match the type
-of the maybe expression and are the return value(s).  
-When :Err then you can pass a message string as second argument and that may appear
-in the log if compiled with `--logging-output`. Otherwise it will
-be compiled away. There is no performance penalty for any :Err message
-or message handling without `--logging-output`.
-
-
-In the example below, we have a function divides numbers safely. 
-It uses `maybe` in the type signature and `result` to return the 
-result or error.
-
-```
-(with-template-type (T)
-
-  ;; -- div-safe --
-  (def-function div-safe (dividend divisor)
-    (declare #'(T T => (maybe T)))
-    (if (= divisor 0)
-      (result :Err "division by zero")
-     (result :OK (/ dividend divisor)))))
-  
-```
-
-#### let-maybe 📝
-
-`let-maybe` is a binding environment that makes working with `maybe` types much easier.  
-```
-; Example 1
-
-;; -- math-1 --
-(def-function math-1 (a b)
-  (declare #(long long => long))
- (let-maybe ((m1 (div-safe 10 a))
-             (m2 (div-safe 20 b)))
-          (+ m1 m2)
-    :Err
-       0))
-
-; Example 2
-
-;; -- math-2 --
-(def-function math-2 (a b)
-  (declare #(long long => (maybe long)))
- (let-maybe ((m1 (div-safe 10 a))
-             (m2 (div-safe 20 b)))
-          (+ m1 m2)))
-```
-Examining the above, if neither `a` or `b` are 0, then the results of the two divisions are added together and the sum is the value returned by both functions.
-
-In Example 1, if `a` is 0, then `div-safe` will return `(result :Err)`  and the `let-maybe` will then return the expression that follows `:Err` . 
-But in Example 2, where there is no `:Err` clause,  the `let-maybe` would return the `result` it got from `div-safe`.
-And, aligned with that, note the return type of `math-1` is `long` whereas in `math-2` it is `(maybe long)`.
-In both Examples, we will NOT evaluate the second binding (assigning `m2` to `(div-safe 20 b)`). The `let-maybe` exits as soon as it encounters a `(result :Err)`
-
-When using `let-maybe`, while you are on the "happy path" of the bindings and the main body of the progn your code can be assured that no error was encountered.
-
-
-`let-maybe` has only one `:Err` escape for all of its bindings. If you need more, consider using `or-else` around an individual assignment. See below.
-
-##### compare to `let`
-
-Below we use `let` instead of `let-maybe`.  Note that this will NOT compile. This is because, unlike `let-maybe`, 
-the regular `let` doesn't guard and unwrap the maybe values.
-The `#'+` operator only accepts numbers, it does not accept `maybe` types, and thus the expression `(+ m1 m2)` fails.
-
-Note that if we want to use `let`, we can by leveraging the `or-else` construct (see below) which safely
-guard and unwrap a single `maybe` type. 
-
-
-```
-; this won't compile
-
-;; -- math-3 --
-(def-function math-3 (a b)
-  (declare #(long long => (maybe long)))
- (let ((m1 (div-safe 10 a))
-       (m2 (div-safe 20 b)))
-    (+ m1 m2)))
-```
-
-
-
-#### a note about thread divergence
-
-In the examples above (`div-safe, math1, math-2`) there are divergences being introduced into the flow of the kernel execution.
-
-Remember that GPU kernel code is executed simultaneously by tens or even hundreds of threads sharing a single program counter. 
-If any thread or group of threads needs to branch off onto a path that the others aren't taking, it results in a stall where some threads are 
-simply waiting while the others finish that operation. 
-
-Note first the explicit divergence in `div-safe`.   It  branches with `if` and then both branches return a `result`.  This
-is a good example, because the branch is short and resolves again quickly.  Take care that when returning `maybe` values
-that you don't introduce long branches, because if even one thread diverges, the entire warp stalls and waits.
-Division by zero is not safe, so the use of `if` is mandatory. But consider using `select-if` in some cases. It
-keeps threads synchronized (even though it fully calculates both consequent and alternate expressions). 
-
-
-The second divergence is an implicit one. In both `math-1` and `math-2`, if a `(result :Err)` is encountered, then
-that thread ceases executing the remainder of the function. It will wait until the other threads finish and then
-they continue together. But note that while it is true that threads that encounter errors stall, they are NOT performing
-extra work, nor are many different branches spider webbing away from the point of error. Instead the use of `maybe`
-and `let-maybe` result in the minimal amount of stall and divergence. 
-
-
-
-##### multiple return values
-
-`maybe` and `result` support multiple return values. For example:  `(maybe int myVecType)`  `(result :OK someInt someVec)`
-
-
-#### Guard: or-else 📝
-
-`or-else` is a macro that takes a maybe and returns either 
-its success value(s) or some other value(s) of the same type.
-
-This is very useful for guaranteeing that even in the face of errors
-that a function can consistently operate with SOMETHING and is not
-forced to return 'maybe' simply because one of its sub-functions uses it.
- It does not prevent the `maybe` from being logged. 
-
-```
-;; -- some-math-ops --
-(def-function some-math-ops (a b)
-  (declare #'(float float => float))
-  (let ((m (or-else (div-safe a b) 1))  ;<-- if there is an :Err, m will be '1'
-        (n (+ a b)))
-     (* m n)))
-```
 
 
 ## `let` ✅
@@ -3943,36 +3351,21 @@ For template usage, see the subequent section.
 
 | Name          | Example                     | Fun | Let | Description |
 |---------------|-----------------------------|-----| ----|-------------|
-| `type`        | `(type someVar int)`        | Yes | Yes | type of parameter or variable. See below for variadic example. |
-| `return-type` | `(return-type long)`        | Yes | No  | return type of a function. see below for multiple return values |
-| arrow form    | `#'(int int => float)`      | Yes | No  | declare the entire function signature in one expression |
-| `type-signature-of` | `(type-signature-of #'addInts)` | Yes | No | reuse type signature of another function as own | 
-| `use`         | `(use +image-mask+)`        | Yes | Yes | the context requires some constant storage vector / tensor |
-| `inline`      | `(inline)`                  | Yes | No  | asks that the compiler inline this function. |
-| `register`    | `(register <var0> <var1> ...)` | Yes | Yes | mark this var or parameter to be kept in register. Note that this cannot be guaranteed.|
-| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `global_size` requirements back to hoisting code |
-| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `workgroup_size` requirements back to hoisting code |
-| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel enqueue requirements back to hoisting code |
-| `uniform`     | `(uniform someVar)`         | Yes | Yes | declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is not. |
-| `constexpr`   | `(constexpr someVar)`       | Yes | Yes | delares that some param or variable must be compile time calculable. Compiler will error if it is not |
-| `to-uniform`  | `(to-uniform someVar)`      | No  | Yes | tells the compiler to MAKE the newly defined variable uniform across the entire workgroup. This is non-trivial. See [to-uniform](#to-uniform-) |
-| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | tells the compiler that this function is forward-only and should not be differentiated. Will not be compiled when the `-differentiate` flag is used. |
-| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
-| `max-registers` | `(max-registers 64)`        | Yes | No | On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
-|`warn-max-registers` | `(warn-max-registers 64)` | Yes | No | On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
-| `no-sroa` | `(no-sroa someVar)` |             | Yes | No | The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
+| `type`        | `(type someVar int)`        | Yes | Yes | ✅ type of parameter or variable. See below for variadic example. |
+| `return-type` | `(return-type long)`        | Yes | No  | ✅ return type of a function. see below for multiple return values |
+| arrow form    | `#'(int int => float)`      | Yes | No  | ✅ declare the entire function signature in one expression |
+| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `global_size` requirements back to hoisting code |
+| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `workgroup_size` requirements back to hoisting code |
+| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel enqueue requirements back to hoisting code |
+| `uniform`     | `(uniform someVar)`         | Yes | Yes | ✅ declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is PROVABLY divergent, otherwise just accepted as a promise from the end user. |
+| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | ✅ tells the compiler that this function is forward-only and should not be differentiated. Will not have a backward version produced when the `-differentiate` flag is used. |
+| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | ✅ on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
+| `max-registers` | `(max-registers 64)`        | Kernel Only | No | ✅ On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
+|`warn-max-registers` | `(warn-max-registers 64)` | Kernel Only | No | ✅ On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
+| `no-sroa` | `(no-sroa someVar)` |         Kernel Only | No | ✅ The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
 
 
-<!--
-The following are under consideration and have yet to be fully defined:
 
-- inline
-- not-inline
-- (critical varName 100)  // how critical is this to NOT spill. 100== never 0== ok sure.
-  the problem here is that unless we have FULL control these are promises that can't
-  be kept.  just use 'register' in the interim. 
-
--->
 
 <!--
 This is a type function. It can be used in any position  a type could.  
@@ -4028,19 +3421,7 @@ Also for [type constraints](#type-constraints)
 
 ### Other `declare` directives
 
-#### `use` 📝
-`(declare (use +image-mask+))`
-<!-- 
-NOTE: should we constrain `use` to ONLY be in def-kernel or def-const-vec ?
-  It'd make the compiler's job easier.
-  Would it make the users code clearer?
-  Having it be usable by any sub-function is actually pretty convenient. Being
-  able to call an image convolution and not worry that it needs some luminosity mask
-  at the kernel level is nice.  
--->
-`use` can appear in funciton or `let` contexts, but it is mostly used with `def-kernel` or 
-`def-const-vec`.  It simply declares that some context depends on a constant memory storage item.
-See [def-const-vec](#def-const-vec)
+
 
 #### even-columns ✅
 `(declare (even-columns C))`
@@ -4050,19 +3431,7 @@ accumulator's `store-tile` into `C` drop its unaligned fallback and use only pac
 must be declared `:align :compact :contiguous-term :row-major`.  A false promise faults; it cannot store
 wrong values.  See *Packed pairs, and `(even-columns C)`* under `wgmma-accumulate-via-tile`.
 
-#### kernel-name 📝
-`(declare (kernel-name "some_name_${T}"))`
-Used in `let-kernel` to name a continuation kernel.  See [Continuation Kernels](#continuation-kernels)
 
-#### single-task 📝
-`(declare (single-task))`
-
-Communicates back to the hoisting code that this kernel should be run on only one thread. Used in `def-kernel`
-
-#### entrypoint 📝
-`(declare (entrypoint))`
-
-For library writers. See the [entrypoint](#entrypoint-1) section
 
 #### unroll ✅
 ```
@@ -4105,8 +3474,7 @@ registers), which is why it is a knob. `loop-vector-stride` has a default; see
 For use by `defmacro` when defining grid level operations.  See [Grid Level](#grid-level-operations)
 Also, less common, [workgroup level operations](#workgroup-level-operations)
 
-#### warp-convergent / workgroup-convergent. 📝
-Tells the compiler this progn CANNOT be called in a divergent branch. See [the dedicated section](#declare-warp-convergent-and-declare-workgroup-convergent) on this topic.
+
 
 ### For Static Analysis 📝
 
@@ -4129,43 +3497,12 @@ in sync, and avoiding bifurcations. Additionally Crisp keeps the developer invol
 being made, rather than hiding them behind abstractions. 
 
 
-### Single Task 📝
-
-A single task kernel is a kernel that runs on exactly one thread. While it is simple to understand be warned that it is not
-necessarily performant. If you have only one single task kernel running, the majority of your GPU power idles untapped. 
-When scheduling a single task kernel, look for opportunities to run it while other work is being done.
-
-`single-task` 
-Put the symbol `single-task` into the `(declare ...)` of the kernel. When it sees this, the compiler will surround
-the main body of the kernel with a check to ensure it is run by only one thread.  And the hoisting code that
-is generated will set the global work size (thread count) to be 1.  
-
-```
-;; -- do_little --
-(def-kernel do_little (#| some args |#)
-  (declare single-task)
-  #| some work |#
-)
-```
-
-```
-// example OpenCL hoisting code
- clEnqueeuNDRangeKernel( someCommandQueue, doLittleKernel, 
-                          1 /* work_dim */,
-                          0 /* global_work_offset */,
-                          1 /* global_work_size -- just ONE thread */,
-                          1 /* local_work_size */,
-                          eventCount, waitList, &someEvent); 
-
-```
-<!-- NOTE: what might be a better "real" example for single-task? -->
 
 ### when-thread-is / abs-when-thread-is ⚠️
 
 > **Implementation status**: `when-thread-is` is built (endeavour 193; one id compares the global linear id, two or three compare each dimension's global id less its offset).  `abs-when-thread-is` is not built yet.
 
-The `single-task` declaration above is a convenience, but it signals its limitation to the compiler
-for the entire kernel. Oftentimes you will have kernels that are employing some parallel strategy 
+ Oftentimes you will have kernels that are employing some parallel strategy 
 (like Grid Stride, see below) but perhaps before embarking on that you might need a small bit of
 initialization done by just one thread before or after the big show. Like preparing ballots for a shuffle,
 or gathering up the last results of a big reduction. For this purpose `when-thread-is` can be used.
@@ -4220,18 +3557,13 @@ Using `(sync-workgroup)` inside the scope of `when-thread-in-group-is` results i
 
 Crisp users are strongly encouraged to use `when-thread-in-group-is` as opposed to a generic construction like  `(when (= (get-local-id) 0) ...)`  for this reason. The compiler will _attempt_ to detect the deadlock possibility in a generic construction, but due to variables, assignments, etc that guarantee is not strong. Whereas in `when-thread-in-group-is` it is a surety.
 
-### when-global-linear-id-is / when-local-linear-id-is 📝
 
-Unlike the previous `when-XXXX-is` , these two calculate the relevant linear id, and so there are no
-variants for higher dimensions.   
-Note that the global linear id is always relative, an absolute version isn't supported.  (See discussion of `when-thread-is` / `abs-when-thread-is` above.)
-
+### when-thread-in-warp-is ✅
 ```
-(when-global-linear-id-is id <expr>)
-
-(when-local-linear-id-is id <expr>)
-
+(when-thread-in-warp-is id <expr>)
 ```
+
+
 
 ### when-is-last-workgroup 📝
 `when-is-last-workgroup` captures the "last block standing" pattern. It provides a mechanism to elect a single workgroup to perform a final action after all other workgroups have completed their primary tasks up to that point. It does not cause other workgroups to wait. You can think of the other workgroups as party guests that continue on home, leaving the last one to whatever work is in the block.
@@ -4273,21 +3605,7 @@ Implementation Notes
     )
 ```
 
-### when-is-last-warp / when-is-last-thread 📝
-```
-(when-is-last-warp (lane-id) ...)
-(when-is-last-thread (local-id) ...) ; <-- available in 0,1,2,3 arity
-```
-That "last man standing" pattern is also availabe for the last warp in a workgroup,
-or the last thread in a workgroup. These use a local `atomic-dec!` so they have less
-stall. See `when-is-last-workgroup` for an explanation. 
 
-For the last thread or warp in the last workgroup, simply compose the two constructs:
-```
-(when-is-last-workgroup ()
-  (when-is-last-thread ()
-   ...))
-```
 
 ### Hoisting and Enqueing a Kernel ⚠️
 
@@ -4767,48 +4085,6 @@ threads or fewer, a kernel with no target gets no bounds: `.maxntid` changes how
 registers, often upward, so it is not added where it cannot help.  The hoisting code needs no change: it
 sizes the grid from the compiled kernel's occupancy.  On SPIR-V it is accepted and has no effect.
 
-#### check-thread-bounds 📝
-By itself, the `global-size` expressions above doesn't result in any change to the 
-the way the kernel compiles or runs. It is mostly for communicating intent to the host which 
-will be hoisting the kernel. But it DOES interoperate with the `check-thread-bounds` predicate.
-
-```
-(check-thread-bounds i)
-(check-thread-bounds x y)
-(check-thread-bounds x y z)
-```
-`check-thread-bounds` returns T if the provided index value(s) is less than the value specified by the `global_work_size` when the kernel was enqueued. This makes it very useful for bounds checking, especially if the `global_work_size` 
-has been "rounded up" to a multiple of the workgroup size by the host.
-
-```
-;; -- lighten_image --
-(def-kernel lighten_image (image-data width height)
-   (declare (type image-data (vector uchar :address-space :global))
-            (type width height ulong)
-            (global-size :derive-from ( width height) :strategy :one-thread-per)) ; <-- this sets the upper bound for check-thread-bounds 
-  (let ((image-matrix (make-tensor image-data width height)))
-    (in-each-thread (x y)
-      (when (check-thread-bounds x y) 
-        (inc! (~ matrix x y) 30)))))
-
-```
-
-#### check-wg-bounds 📝
-Like `check-thread-bounds` but influenced by the `local_work_size` enqueue value and meant to be used on workgroup indeces.
-
-#### declaring local-size / global-size in sub functions.
-The declarations of the local or global size preference is optional, though highly recommended. It can be done
-in the scope of a `def-kernel` or in the scope of a `def-function`.  The compiler will look at the call chain for any kernel to see what values it should request in the hoisting code for global and local sizes.  
-If there are competing declarations in the kernel and different sub functions then the compiler will emit a warning informing you. When there are conflicts the hoisting code will recommend that the GREATEST of the competing sizes
-be used. 
-
-
-#### check-async-hazards 📝
-
-If present, the scope is checked to see if there is illegal access of memory between an async `(request-)` and the matching `(await-request )`
-A compile error is emitted if forbidden access is detected.
-
-
 
 ### Latency Hiding - warp sizes and workgroup sizes ✅
 
@@ -4837,74 +4113,11 @@ a Grid Stride will also work (see below) and that will be more performant for la
 sized vectors. And most performant of all would be to leverage Data Interleaving (see below), 
 though that requires considerably more effort to orchestrate host side.  
 
-#### in-each-thread 📝
-
-`in-each-thread` is a simple macro for binding thread index values over a body of statements. 
-It is useful in lots of different kernels following different strategies. 
-It is quite handy when using the  "one thread per element" work strategy. 
-
-There are three variants for 1D, 2D and 3D .
-```
-(in-each-thread (x) ...)       ; 1D   x is bound to the x thread index / global-id 0
-(in-each-thread (x y) ...)     ; 2D   x and y bound to the global-id 0 and 1 
-(in-each-thread (x y z) ...)   ; 3D  
-```
-
-
-
-```
-;; 1D Vector Add
-(def-type source-vec (vector float :address-space :global))     
-(def-type result-vec (vector float :address-space :global))    
-
-;; -- vector_add --
-(def-kernel vector_add (A B &out C)
-  (declare (type A B source-vec) (type C result-vec) 
-           (global-size :derive-from A :strategy :exact :msg "no bounds checking. global_work_size MUST match vector lengths exactly" ))
-  (in-each-thread (i)                        ; 'i' will be bound to the thread index / global-id
-    (set! (~ C i) ( + (~ A i) (~ B i)))))
-
-
-;; 2D Lighten Image
-
-;; -- lighten_image --
-(def-kernel lighten_image (image-data width height)
-   (declare (type image-data (vector uchar :address-space :global))
-            (type width height ulong)
-            (global-size :derive-from '(width height) :strategy :one-thread-per)) 
-  (let ((image-matrix (make-tensor image-data width height)))
-    (in-each-thread (x y)
-      (when (check-thread-bounds x y) 
-        (inc! (~ matrix x y) 30)))))
-```
-
-
-#### in-each-thread-in-group 📝
-
-`in-each-thread-in-group` is a simple macro for binding thread index values over a body of statements. 
-It is useful when you want every thread in a workgroup to follow a sequence of steps. 
-
-There are three variants for 1D, 2D and 3D .
-```
-(in-each-thread-in-group (x) ...)       ; 1D   x is bound to the x thread index / local-id 0
-(in-each-thread-in-group (x y) ...)     ; 2D   x and y bound to the local-id 0 and 1 
-(in-each-thread-in-group (x y z) ...)   ; 3D  
-```
-
-#### in-each-group 📝
-
-`in-each-group` is another binding, but it binds to the WORKGROUP index. 
-
-```
-(in-each-group (x) ...)       ; 1D   x is bound to the index of the GROUP (get-workgroup-id)
-(in-each-group (x y) ...)     ; 2D   x and y bound to the wg-id 0 and 1 
-(in-each-group (x y z) ...)   ; 3D  
-```
 
 
 #### Size Matters
 
-In the first example above, we used 1024 as the vector size and the matching thread count. That's convenient
+In one of the examples above, we used 1024 as the vector size and the matching thread count. That's convenient
 for an example because that number is a multiple of 32 and 64, the most common warp sizes. 
 
 When hoisting a kernel the most performant choices that maximize GPU throughput use a "local_work_size" that is both
@@ -5449,10 +4662,6 @@ The compiler will check that `someVar` isn't provably divergent. If it detects t
 
 
 
-#### (constexpr <varName>) 📝
-`(declare (constexpr someVar))`
-
-The compiler will check that `someVar` is compile-time calculable, and emit an error if it is not.
 
 
 
@@ -5555,7 +4764,7 @@ grows or shrinks `i`.  So:
 
 
 
-#### dotimes / dotimes+  ⚠️
+#### dotimes / dotimes+  ✅
 ```
  (dotimes (i N:ulong &optional (stride:ulong 1)) 
     ...)
@@ -6239,6 +5448,8 @@ finishes the cross-workgroup step for you.
 ### `op-popcount` 📝
 `(op-popcount uint) => uint`
 
+<!-- NOTE:  THIS IS IMPLMEMENTED AS 'popcount' now, not 'op-popcount'.  DECIDE -->
+
 `op-popcount` counts the number of set bits in a binary integer.
 ```
 (op-popcount 3) -> (op-popcount  #b00000011) -> 2
@@ -6310,114 +5521,7 @@ could be used.
 
 
 
-
-## Hardware Bit Packing / Unpacking 📝
-
-Modern GPU hardware has built-in intrinsic functions which can quickly pack and unpack values out
-of bitfields, sometimes with a loss of accuracy. If you expect to read or store these values
-from a vector or tensor exactly once then the best practice would be use Crisp derived types and 
-custom getter/setter functions. See the example for `op-pack-11` below.
-
-### `op-pack-11` / `op-unpack-11` 📝
-Take three floats and store them in 32 bits by converting two of them to 11 bit floats and the third
-to a 10 bit float.  Unpacking them to normal 4-byte floats for operations
-
-```
-(op-pack-11 float-1 float-2 float-3) => uint
-(op-unpack-11 uint) => float-1 float-2 float-3
-```
-
-#### Best Practice
-
-Rather than passing a vector of `uint` around, use `def-derived-type` to
-define your own type and do the packing in the setters and getters.
-
-```
-(def-derived-type my-HSL-vec (vector uint :align :compact) :subst :no)
-
-(def-function ~ (vec index)
-   (declare #'(my-HSL-vec uint => float float float))
-   (op-unpack-11 (~ vec index)))
-
-
-(def-setter ~ (vec index f1 f2 f3)
-   (declare #'(my-HSL-vec uint float float float => nil))
-   (set! (~ vec index) (op-pack-11 f1 f2 f3))))
-
-
-(def-kernel distort (hsl-scene)
-  (declare (type hsl-scene my-HSL-vec))
-  (loop-vector-stride hsl-scene (i)
-    (let ((hue sat light (~ hsl-scene i)))
-      ;; note - can someone tell me what this does? I bet it's not good.
-      ;; but, hey, it's coalesced access. So who cares? 
-      (inc! hue .3)
-      (dec! sat .2)
-      (inc! light .1)
-      (set! (~ hsl-scene i) hue sat light))))
-```
-
-### `op-pack-half-2x16` / `op-unpack-half-2x16` 📝
-
-```
-(op-pack-half-2x16 float float) => uint
-(op-unpack-half-2x16 uint) => float float
-```
-- What it does: Packs two 32-bit floats into two 16-bit floats (half precision) inside a single `uint`.
-- Use case: Storing UV coordinates, normals, or colors where 32-bit precision is overkill but 8-bit is too low. This is probably the most widely used packing op after 8-bit color.
-
-Obviously, if you are using `half` you don't need this, you can just bit-shift and cast.
-
-### `op-pack-unorm-4x8` / `op-unpack-unorm-4x8` 📝
-```
-(op-pack-unorm-4x8 float float float float) => uint
-(op-unpack-unorm-4x8 uint) => float float float float
-```
-- What it does: Packs four 32-bit floats (clamped to 0.0-1.0 range) into four 8-bit unsigned integers inside a single `uint`.
-- Use case: Standard RGBA8 color data. This handles the float-to-int conversion and packing in one fast hardware instruction.
-
-### `op-pack-snorm-4x8` / `op-unpack-snorm-4x8` 📝
-```
-(op-pack-snorm-4x8 float float float float) => uint
-(op-unpack-snorm-4x8 uint) => float float float float
-```
-- What it does: Same as above, but for SIGNED normalized values (-1.0 to 1.0).
-- Use case: Storing normals (nx, ny, nz) or vectors in 8-bit precision.
-
-### `op-pack-unorm-2x16` / `op-unpack-unorm-2x16` 📝
-```
-(op-pack-unorm-2x16 float float) => uint
-(op-unpack-unorm-2x16 uint) => float float
-```
-- What it does: Takes two 32-bit floats (0.0-1.0), converts them to 16-bit unsigned integers, and packs them into one 32 bit `uint`
-- Use case: High-precision texture coordinates or depth values.
-
-### `op-pack-double-2x32` / `op-unpack-double-2x32` 📝
-```
-(op-pack-double-2x32 uint uint) => double
-(op-unpack-double-2x32 double) => uint uint
-```
-- What it does: Packs two 32-bit unsigned integers into a single 64-bit double.
-- Use case: Mostly for passing 64-bit data through pipelines that might be restricted to 32-bit registers, or bit-casting.
-
-<!--
-
-These are used fairly common in shaders, but there is usually no hardware level unpacker for them.
-
-Plus, the "shared exponent" thing makes them more akin to the microfloat-blocks.  
-
-If we wanted to provide unpacking, we'd have to do it ourselves, likely with no hardware acceleration.
-
-For that reason, I'm keeping this out of the spec until later.
-
-### `op-pack-rgb-9e5` (Shared Exponent)  Pack only.
-- What it does: Packs three floats into a 32-bit integer using a shared 5-bit exponent for all three channels.
-- Use case: HDR lighting/color. It has no sign bit (positive only) but handles large dynamic ranges better than standard fixed-point. It is often an alternative to the `11-11-10` format of `op-pack-11`
-
-
--->
-
-## Branching ⚠️
+## Branching ✅
 
 Crisp has the same four basic branching expressions as Common Lisp: `if` , `when`, `unless`, and `cond`
 
@@ -6435,31 +5539,6 @@ detects that it is not, it will emit an error. This variant is EXTREMELY USEFUL 
 high performance non-diverging code. 
 
 
-<!-- 
-
-ANAPHORIC VARIANTS MOST LIKELY TO BE DROPPED 
-
-#### `it` - anaphoric
-All the branching expressions (except `unless`) are "anaphoric", which is a linguistic concept to describe a word that acts as a substitute for an earlier expression.
-For example "The cat chased the mouse, but it got away", the word "it" is an anaphoric reference to the mouse.
-Whatever.
-
-In Crisp, `it` is the name of a variable that is automatically created in the scope of the consequent of any `if`, `when` or `cond` clause, or their variants.
-`it` holds the value of the predicate expression so you don't have to stash it earlier or call it again.
-A simple example should explain everything:
-
-```
-(when (length someVector)  ; <-- 'it' is now bound to that length
-   (set! somethingElse it))
-```
-Of course this works if the vector length was non-zero. If it was zero, the consequent would be skipped entirely.
-Note that THIS may not work as expected:
-```
-(when (> (length someVector) 0)   ; `it` is now bound to `T` the result of the `>` comparison
-  (set! somethingElse it))
-```
-
--->
 
 ### Cost of Divergent Branching
 
@@ -6473,29 +5552,16 @@ Let's pretend `do-it` is expensive and takes 10 seconds of wall clock time to co
 
 So how long does the entire expression take?  The answer is surprising.  
 On a CPU, we have to perform one or the other, but not both, so the answer is 10 seconds.
-On a GPU the answer depends on whether the threads diverge or not.  If `should-we-do-it?` is true for all the threads in a workgroup
-then the answer is the same as the CPU: 10 seconds.  But if `should-we-do-it?` is different for even just one of the threads in the workgroup, 
+On a GPU the answer depends on whether the threads diverge or not.  If `should-we-do-it?` is true for all the threads in a warp, 
+then the answer is the same as the CPU: 10 seconds.  But if `should-we-do-it?` is different for even just one of the threads in the warp, 
 then the answer is 20 seconds. The first set of threads excute `do-it` while one thread waits stalled. Then all the other threads are STALLED while
-one thread preforms `do-something-else`.  So our workgroup takes 20 seconds. The branches do not run independently.
+one thread preforms `do-something-else`.  So our expression takes 20 seconds. The branches do not run independently.
 
-If the result of `(should-we-do-it? a)` were captured in a variable and forced to be uniform with `to-uniform`, then we'd guarantee that it would take only 10 seconds, and there would be no stalling. This is because it would not diverge in a workgroup. Of course, that
+If the result of `(should-we-do-it? a)` were captured in a variable and forced to be uniform with `to-warp-uniform`, then we'd guarantee that it would take only 10 seconds, and there would be no stalling. This is because it would not diverge in a warp. Of course, that
 might not be appropriate for some problem sets. But you can see where it is obviously superior to structure your problem so that it CAN 
 take advantage of such an optimization. 
 
 
-### Predicated Selection 📝
-
-Because the cost of branch divergence is so high, it is often just preferable to evaluate BOTH the consequent and alternative and
-select the correct one in response to a predicate. That what `select-if` is for. Use it with simple values for `<expr-A>` and `<expr-B>` 
-and you'll be fine. 
-
-`(let ((v (select-if <predicate-expr> <expr-A> <expr-B>))))  ; BOTH expr-A and expr-B will be evaluated/executed. `
-
-This does NOT have shortcut evaluation like in C++.  Recommend that `<expr-A>` and `<expr-B>` be simple.
-
-There is no uniform `+` or `*` variant for `select-if`.
-
-<!-- NOTE: how is this actually realized on a GPU -->
 
 
 ## Higher Order Function Operations ✅
@@ -6531,86 +5597,8 @@ If that was the intention, then these would work
   (declare (constexpr someExr)) ...)
 ```
 
-### Lambda No, Curry Yes 📝
-Because the GPU has only one callstack per warp (not one per thread), lambda functions are 
-not supported. This is because they enable lexical closures (capturing variables from their surrounding scope),
- which would add significant complexity to the kernel's memory model and is 
- difficult to map efficiently to GPU hardware.  
-The Common Lisp `labels` macro is similarly not supported for this same reason.
 
-#### `curry` 📝
-
-```
-(curry #'someFunction <uniform-arg0> ...)
-```
-
-But a limited form of "currying" IS available.  
-The `curry` form takes a function of N arguments as its first arg, followed by M uniform args where 
-M <= N. It returns a new function that accepts (N-M) arguments and can be passed to other HOF functions.
-
-By "uniform" we mean that the argument binding values that are accepted by the `curry` form MUST
-be uniform across the entire workgroup.  Thus, they either must originate in the kernel parameter list,
-be declared `uniform`, forced to be uniform with `to-uniform`, etc. If crossing function calls, the compiler
-will check up through the call chain to make sure that it can verify that these captures to `curry` are, in fact,
-uniform. This particular compiler check will 
-be deferred for library functions marked as `entrypoint` BUT the requirement remains and will be enforced
-when the call-chain ends up underneath a kernel.  This requirement is so capturing them doesn't introduce divergence or the complexities of capturing thread-local state
-
-The example in the next section shows `curry` in action.
-
-<!--
-Implementation Notes
-for transpilation, create a new uniquely named inline C function that takes each capture as an arg, PLUS the expected arg
-and use that instead of original 
--->
-
-#### `compose` 📝
-
-```
-(compose #'secondFunction #'firstFunction) => #'combinedFunction
-```
-
-`compose` combines to functions. For `firstFunction` whose type is `#'(T => U)` 
-and `secondFunction` whose type is `#'(U => Z)`  a new function is returned that 
-performs both, first calling  `firstFunction`, then followed by `secondFunction` on its output. It's type is `#'(T => Z)`.
-In C++ parlance the resulting function performs `secondFunction(firstFunction(x))` . 
-
-
-In the example below, we wish to use the `filter` function which takes a predicate that maps `T` to `bool`.  (ie  `#'(T => bool)` )
-But we want to use `lookup`, which takes TWO arguments, not one.   We can use the `curry` form
-to create a new function `lookup-ref` .  But we want to filter if the reference is even,
-so we use `compose` to combine the lookup with the check for even number.
-
-```
-(def-function lookup (someVec i)
-   (~ someVec i))
-
-(def-kernel cross_table (inputVec referenceVec &out outputVec matchCount)
-  (declare #'((in-vec long) (in-vec long) &out (out-vec long) (cell ulong) => nil))
-  (let ((lookup-ref (curry #'lookup referenceVec))
-        (lookup-even? (compose #'is-even? lookup-ref))
-        (count (filter inputVec lookup-even? outputVec)))
-    (set-result! matchCount count)))
-
-
-```
-
-#### `ident` 📝
-
-```
-(ident x) => f where f(anything) => x
-```
-
-Given a value `x`, the `ident` function returns another function that, given any value
-returns the original `x`. 
-
-Note: This obeys the Compile Time Resolution rule. The compiler treats `(ident x)` 
-not as a dynamic function pointer, but as a direct reference to the variable `x` 
-inside the target scope. It is fully inlined and zero-overhead.
-
-### map 📝
-
-#### map-stride 📝
+### map-stride 📝
 `map-stride` uses Grid Stride to visit every element of some source vector or tensor and pass it
 as an argument to a provided function, and then store it at the same position in some destination vector or tensor.
 
@@ -7995,6 +6983,10 @@ But the count in `count-vec` is correct regardless.
 
 ## Sorting 📝
 
+
+NOTE: See ./plan/sort.md for some remarks from Claude on what we should do with sort for 1.0 release.
+We'll probably follow that outlines. All of this sorting material is conjectural until those decisions are finalized.
+
 **Status (endeavour 200, 2026-10-30).**  Both sorts below now have a WORKING implementation -- the GPU MODE
 `sort_v2` entries in `contests/gpu-mode/07-sort-v2/`, verified bit-exact against a reference sort on the
 Intel Arc B580 (SPIR-V) and the H100 (PTX).  The working code is shown in each section (✅).  The library
@@ -8407,7 +7399,7 @@ cheap -- accumulation, where only atomicity matters.  (On NVIDIA a sequentially 
 system-wide fence on every attempt.)
 
 
-### Atomic Operations ⚠️
+### Atomic Operations ✅
 Crisp provides a number of built-in atomic operations that perform their work on shared memory locations. Each function is guaranteed to be a single, indivisible transaction.  Each one updates some variable in place and returns the value at the location BEFORE the modification occured.  (`atomic-load` and `atomic-store!`, at the end of this section, are the exceptions: a plain atomic read and a plain atomic write.)
 
 #### atomic-add! ✅
@@ -8763,137 +7755,6 @@ a `2x3` matrix by a `3x4` is allowed, because the "inner" number is `3`.
 But conversely, multiplying a `3x4` by a `2x3` matrix is NOT allowed because
 the inner dimension (`4` and `2`) are not equal.
 
-
-#### OPTIMIZING DEMONSTRATION
-
-Below are possible implementations of dot product and `matmul`
-
-Note that the `matmul-naive` implementation is easy to write and understand
-but is not maximally performant. It may not always use coalesced access
-and it makes too many "small" writes to global memory.
-
-But the `matmul` implementation below it solves both of those problems
-simply by using tiles.  The `load-tile` macro is, once again, demonstrating
-its value.
-
-The version of `matmul` below is not our final one. We'll visit it again when we cover
-the hardware accellerated types that have a widened accumulator, quantized integers and microfloats.
-
-``` 
-(with-template-type (T A)
-  (declare (type-is T #'is-scalar?)
-           (value-is A #'is-alignment?))
-
-  ;; -- dot-prod-grid --                     
-  (def-grid-function dot-prod-grid (A B &out RESULT)
-    (declare #((in-vec T) (in-vec T) (single-result T))
-              (global-size :derive-from A :strategy :strided)) 
-    (when-thread-is 0
-      (r-t-assert (= (length~ A) (length~ B)) "lengths must match")) 
-    (let ((C-scratch (make-scratch-vector (length~ A) :name "dot product")))  
-      (map-stride #'* (A B) C-scratch)
-      (reduce-vec #'+ C-scratch 0 RESULT :strategy :atomic)))
-
-  ;; -- dot-prod-seq --
-  (def-function dot-prod-seq (A B)
-    (declare #((in-vec T) (in-vec T) => T))
-
-    (let ((sum 0))
-      (dotimes (i (length~ A))
-        (set! sum (+ sum (* (~ A i) (~ B i)))))
-      (return sum))))
-
-#|
-  matmul-naive
-  This is a very simple, easy to read version of matmul that uses
-  thread-stride and dot-prod-seq to easily multiply two matrices.
-  But it won't coalece unless A is row-major and B is col-major.
-  And, even then, it will still be slow, because A and B
-  are most likely using :global memory, so this routine has many
-  individual accesses, which will be slow. 
-
-  Using tiles (below) both guarantees coalesced access
-  and also means access to global memory is done in larger passes
-  which is more performant.
-|#
-(with-template-type (T)
-  (declare (type-is T #'is-scalar? T))
-
-  ;; -- matmul-naive --       
-  (def-grid-function matmul-naive (A B)
-    (declare #(matrix matrix => matrix) (global-size :dims 2))
-    (let ((inner-A (num-cols A))
-          (inner-B (num-rows B))
-          (outer-A (num-rows A))
-          (outer-B (num-cols B)))
-      (when-thread-is 0
-        (r-t-assert (= inner-A inner-B) "inner dimensions must match!"))
-      
-      (let ((vec (make-result-vector A (* outer-A outer-B)))
-            (res (make-tensor vec outer-A outer-B )))
-                (thread-stride '(outer-A outerB) :global-size (x y)   
-                  (set! (~ res x y) (dot-prod-seq (row x A) (col y B)))) 
-                (return res)))))       
-
-#|
-  matmul - performant.
-|#
-
-;; same TILE_DIM as used by convert-layout 
-(def-const TILE_DIM 32 ulong)
-
-;; helpers (not fully defined yet)
-;;   make-tile variants will call make-tile-scratch-vector themselves.
-;; (make-tile-scratch-vector T)
-;; (make-tile dim T) ;; <-- will do performance padding? Unsure.
-;; (make-tile dim-y dim-x T) 
-
-(with-template-type (T)
-  (declare (type-is T #'is-scalar?))
-
-  ;; -- matmul --
-  (def-grid-function matmul (A B C)
-    (declare #(matrix matrix matrix => nil)
-             (local-size :set-to `(,TILE_DIM ,TILE_DIM)) 
-             (global-size :derive-from C             
-                          :strategy :tiled           
-                          :tile-shape TILE_DIM       ; Tile size is TILE_DIM x TILE_DIM
-                          :dims 2
-                          :msg "Launch one workgroup per output tile of C"))
-
-    (let ((tile-A (make-tile TILE_DIM T))
-          (tile-B (make-tile TILE_DIM T))
-          (local-id-x (get-local-id 0)) (local-id-y (get-local-id 1))
-          (group-id-x (get-workgroup-id 0)) (group-id-y (get-workgroup-id 1))
-          (acc 0.0)) ; Per-thread accumulator register
-
-      ;; main loop over the tiles in the inner dimension
-      (dotimes (tile-num (ceil (num-cols A) TILE_DIM))
-
-        ;; adaptive, coalesced loading
-        ;; Use the 'load-tile' macro to handle the complexity.
-        (load-tile A tile-A group-id-y tile-num
-                   :transpose (= (get-layout A) :col-major))
-
-        (load-tile B tile-B tile-num group-id-x
-                   :transpose (= (get-layout B) :row-major))
-        
-        (sync-workgroup)
-
-        ;; This part is now simple and fast, both local tiles are row-major.
-        (dotimes (k TILE_DIM)
-          (set! acc (+ acc (* (~ tile-A local-id-y k)
-                              (~ tile-B local-id-x k)))))
-
-        (sync-workgroup))
-
-      ;; store final result. coalesced access
-      (let ((c-row (+ (* group-id-y TILE_DIM) local-id-y))
-            (c-col (+ (* group-id-x TILE_DIM) local-id-x)))
-        (when (and (< c-row (num-rows C)) (< c-col (num-cols C)))
-          (set! (~ C c-row c-col) acc))))))
-                           
-```
 
 ### Matrix Vector Multiply `(m*v M v)` 📝
 ```
@@ -10634,13 +9495,9 @@ If you need to use a runtime `n`, get the vector `ulong3` and index it `(~ (get-
 | `get-total-groups` | `ulong` | Total number of workgroups as a scalar (product of the grid dimensions). Synthesized from `get-num-groups`. |
 | `get-global-id` | `ulong3` | 3D thread index within the entire grid (always starts at 0). |
 | `get-global-id n` | `ulong` | Scalar global thread index for compile-time dimension `n`. |
-| `get-global-id-abs` | `ulong3` | Absolute thread index: `get-global-id` + `get-global-offset`. |
-| `get-global-id-abs n` | `ulong` | Scalar absolute thread index for compile-time dimension `n`. |
 | `get-global-work-size` | `ulong3` | Total number of threads in the grid across 3 dimensions. |
 | `get-global-work-size n` | `ulong` | Scalar global work size for copmile-time dimension `n`. |
 | `get-total-threads` | `ulong` | Total number of threads as a scalar (product of the grid). Synthesized from `get-global-work-size`. |
-| `get-global-offset` | `ulong3` | The starting offset of the grid in 3 dimensions. |
-| `get-global-offset n` | `ulong` | Scalar global offset for compile-time dimension `n`. |
 | `get-local-linear-id` | `ulong` | Flattened 1D index of the thread within its workgroup. Synthesized: `z*lws.y*lws.x + y*lws.x + x`. |
 | `get-local-linear-size` | `ulong` | Total number of threads in a single workgroup. Alias: `get-local-work-size 0 * 1 * 2`. |
 | `get-global-linear-id` | `ulong` | Flattened 1D index of the thread within the entire grid. |
@@ -10648,60 +9505,25 @@ If you need to use a runtime `n`, get the vector `ulong3` and index it `(~ (get-
 | `sync-workgroup` | `void` | Synchronizes all threads within a workgroup. |
 | `mem-fence` | `void` | Ensures memory ordering across threads (global + local). |
 
-- get-timestamp   returns the high resolution clock counter. ( %clock64 register).
+
+UPDATE !!! Missing from the table, and all implemented:
+
+(warp-lane), (warp-id), (warp-count) and (warp-size) are only documented under "Hardware Context Helpers" in the workgroup-stride section (around line 4478). They are just as basic as get-local-id, so they belong in this table.
+warp-size is the odd one out: it becomes a literal at compile time, so it can be used as a loop limit or as a shuffle width. It's worth a row that says so.
+
+
+
+
+- `get-timestamp`   returns the high resolution clock counter. ( %clock64 register). 📝
 
 The two synchronization entries above are the fused, workgroup-wide forms.  Crisp also has
 `sync-warp` and `sync-cluster`, a split `:arrive` / `:wait` form of `sync-workgroup`, and the
 arrival-counting `make-arrival-sync` family.  All of them, with their per-backend lowerings, are
 documented under **Sync Operations** in the topology material below.
 
-## Forgotten 📝
+## NEEDS DOCUMENTATION - MOVE ✅
 - when-thread-in-warp-is 
 
-
-## Strings - Compile Time and Run Time 📝
-
-### Compile Time Strings 📝
-
-Most strings in Crisp are compile time. They follow the Common Lisp parsing rules
-(which is mostly just begin and end with double quote. "Like Me!!" )
-
-The are mostly output into the hoisting example code.
-
-#### `string-concat` 📝
-
-`(string-concat <Expr1> <Expr2> ... <ExprN>) => string`
-
-`string-concat` can be used to string some things up. Each expression can
-be a different "printable" type, which is either a numeric type or a string.
-The final string result is just all those things together, separated by spaces.
-
-### Runtime Strings ✅
-
-Runtime strings are a completely different animal. 
-
-The only runtime strings Crisp supports are the ones output into the log
-(see [The Log](#the-log)). The log is written into by `r-t-output`, `r-t-assert`, `die` and their variants. 
-
-The log is not a buffer of characters.  It is a sequence of packets of 32-bit words (see
-[The Log](#the-log)): a site id, the writer's group and local ids, and the message's runtime
-values.  Everything known at compile time -- the file, the line, the strings, and the type of each
-value -- is in the metadata's site table, and the host rebuilds the text from it:
-```
-(:log-sites :record "__crisp_log" :capacity-words 1048572
-  :sites ((1 "stencil.crisp" 42 ("reached midpoint" :int))))
-```
-The generated launchers do this and print the result.
-
-This formulation for string handling is analagous to the OSL "Journal Buffer" system. The
-hope is that their performance penalty is minimal which will encourage use.
-
-NOTE: Under consideration is just outputting full strings into a uchar buffer. That is simple
-and no doubt attractive to Crisp users. This issue is that doing so can easily have 
-a HUGE impact on performance. On the plus side, uchar 
-output would be easily to stream out, which means it would be composable with other 
-tools (like grep and tail). This might show up with a `--logging-output=string` type of 
-formulation. 
 
 
 
@@ -10999,134 +9821,13 @@ Crisp supports defmacro, which makes it very easy to
 employ conditional compilation off ANY variable known at 
 compile time.
 
-### target-has / device-has 📝
-
-#### `(target-has <prop> &optional might:bool)`
-`(target-has :fp64 T)`
-
-`target-has` is a compile time ONLY macro that accepts a single keyword symbol for some
-property. If the current compilation target definitively supports that property, it is T. 
-If the compilation target definitively does NOT support it, it is nil.  But if the compilation
-target is flexible (like SPIR-V) where it might or might not be supported,  then if the third
-`might` argument is provided it evalutes to that.  In that case, were `might` not provided, it would be a compilation error.
-
-#### `(device-has :fp64)`
-
-`device-has` acts like `target-has` at compile time. If the target definitively supports
-the capability (or not) then the expression evalutes similarly.  But in the event the
-answer is not definitive at compile time, then the expression is replace by a runtime check.
-At runtime it will detect the property and evaluate accordingly. 
-
-In the event that some future exotic feature is neither compile time nor runtime determinable, the compiler
-will error. 
-
-```
-Implementation Notes: for SPIR-V, device-has will require specialization constants, which means
-coordination with the hoisting code.
-```
 
 ## Assist defmacro Development 📝
 
 Crisp has some constructs that are useful to developers leveraging `defmacro` and needing
 to navigate the Crisp-specific terrain.
 
-#### `is-thread-level?` 📝
 
-`(is-thread-level? function-identifier) => T/nil`
-
-`is-thread-level?` is a compile time introspection function that can help write certain types of macros.  It returns
-`T` if the function in question was defined with `def-function` and `nil` for anything else.
-
-Usage Example
-```
-(defmacro process-vector (vec func)
-  ;; Check if 'func' is a simple, thread-level function
-  (if (is-thread-level? func)
-      ;; If YES: Wrap it in a grid-level primitive
-      `(map-stride ,func ,vec ,vec)
-      
-      ;; If NO: It must be a def-grid-function, so just call it
-      `(,func ,vec)))
-```
-
-#### `get-return-type` 📝
-
-`(get-return-type function-identifier) => <Type>`
-
-`get-return-type` is a compile time introspection function for macro writing. It returns the return type of the 
-function in question. This is NOT the same as `return-type-of` which is a type expression meant to be used in 
-a type declaration.  
-
-Remember that Crisp types are NOT available at runtime. 
-
-Example
-```
-(defmacro some-HOF-op (func A B &out C)
-  ;; do some compile time checking
-  (let ((ResultType (get-return-type func)))
-    ;; 4. Check if the output vector 'C' matches.
-    (c-t-assert (type-equal (element-type C) ResultType) "Output vector C has wrong type")
-    ...
-```
-
-#### `get-signature` 📝
-
-`(get-signature function-identifier)` => <Signature>`
-
-```
-(get-signature #'int_vector_sum) =>  `((vector int :align :compact  :address-space :global) &out (vector int :align :compact  :address-space :global))
-```
-
-
-#### `can-call?` 📝
-
-`(can-call? function-identifier &rest argument-types) => T/nil`
-
-`can-call?` is another compile time introspection construct for macro writers. With it you 
-can determine if some function is "callable" with some set of argument types. 
-
-Example:
-```
-(can-call? #'+ 'int 'float) =>  T 
-
-(can-call? #'* 'int 'point) => nil
-```
-
-#### `get-struct-members` ⚠️
-
-`(get-struct-members 'point) => '(x y)`
-
-This is a low-level introspection macro useful for writing other macros (such as `with-struct-accessors`)
-For some named struct type it returns a list of property name symbols. 
-
-Example (Reminder: this is all compile-time evaluated code from a macro, not runtime code in any Crisp top level execution context)
-```
-(let ((member-count (length (get-struct-members 'my-struct))))
-  ...)
-;; OR
-(when (member 'energy (get-struct-members 'particle-struct))
-  ...)
-```
-
-#### `get-struct-types` ⚠️
-
-`(get-struct-types 'point) => '(float float)`
-
-Another low-level introspection macro. For the named struct it returns a list of type expressions.
-
-#### `get-c-t-length` 📝
-
-`(get-c-t-length <vector-or-tensor-type>) => length or nil`
-
-`get-c-t-length` is passed a vector type and will return its length if it is known at compile time.
-Otherwise it returns nil.  Can be used for various purposes, including making unrolling decisions.
-
-#### `get-current-context` 📝
-
-`(get-curret-context) => :dispatch / :grid / :thread`
-
-Returns the context at the place where the macro is called. Useful if you need to write macros
-that alter behavior based on context in order to provide a predictable experience for the caller.
 
 
 #### `is-logging?` ✅
@@ -11140,7 +9841,7 @@ Returns true if the file is being compiled with the `--logging-output` flag
 
 Returns true if the file is being compiled with the `--runtime-checks` flag
 
-#### `is-set?` 📝
+#### `is-set?` ✅
 `(is-set? someVar) => T or nil`
 
 Used to check `&optional` and `&key` values before use.
@@ -11180,17 +9881,6 @@ This tag enables Crisp's `(check-divergence)` static analysis. The compiler will
 Many constructs in Crisp, like `sync-workgroup` or shuffle operations, automatically inject the appropriate "taint", 
 so you don't need this declaration when those are present. But it is easy to write a macro that _assumes_ warp or workgroup wide operation. In that case, use the declaration so the compiler will help users of your macro. 
 
-## `entrypoint` 📝
-```
-(def-grid-function foo (...)
-  (declare (entrypoint))
-   ...)
-```
-
-`entrypoint` is a declaration that can appear in any non-kernel function. It is similar to `DllExport`, in that it
-tells the compiler that function is a top-level API function that should not be optimized away.
-Further `entrypoint` functions are compiled "library-wise", meaning the function and all its dependencies get
-bundled together (typically in a .bc file). This results in fast compilation for any kernel that uses it.
 
 ## `defmacro` and `T`
 
@@ -11202,124 +9892,8 @@ something.
 
 
 
-## Static Analysys 📝
+## Static Analysys ✅
 
-> The minute you finally understand how a GPU works is the minute you are wrong.
->
-> — John Owens, UC Davis
-
-If you were ever wondering why Crisp is intentionally not Turing-complete, this section is the answer. 
-Because every kernel is guaranteed to terminate, its control flow is finite and can be completely analyzed by the compiler. 
-This allows Crisp to sidestep the Halting Problem, unlocking a suite of deep static analysis tools 
-that would be impossible to implement reliably in a general-purpose language.
-
-To help programmers reach full GPU performance and avoid errors, Crisp includes some static analysis ability. 
-It makes little sense to apply these globally, as that would result in a lot of false positive warnings. 
-Therefore the Crisp static analysis is "opt-in".
-
-These opt-in analysis will slow down the compilation. Use the `--no-static-analysis` compiler flag to skip them.
-
-Note, also, that the static analysis usually requires two pass compilation. If you elect `--single-pass` they are likely
-skipped. The compiler will warn you if it is skipping any.  Don't rely on `--single-pass` to skip them. 
-If you have static analysis opt-ins within your file, 
-and you don't want that analysis performed, use `--no-static-analysis`. 
-
-### declaim ⚠️
-
-We've already seen `declare` introduced earlier. Whereas `declare` must appear in the context of some `progn`, 
-`declaim` is done at the top-level of your .crisp file, usually at its beginning.
-Like `declare`, `declaim` is enforced at compile-time and is erased from the runtime execution.
-
-Example:
-```
-(declaim (check-coalesce #'my_kernel #'my_2D_memcpy))
-```
-In the example above, the "coalescence check" (see below) would be run on `#'my_kernel` and `#'my_2D_memcpy`, but not on any 
-other functions or kernels.
-
-If you want a check conducted on EVERY function and kernel in the .crisp file, simply `declaim` it directly.
-Note that except for possibly `check-barriers`, running checks like this on EVERY function is probably a bad idea.
-It's slow, and you'll likely trip a bunch of warnings that shouldn't really be applied to a particular function.
-(Full Disclosure: `check-barriers` is slow too).
-
-```
-(declaim (check-barriers))
-```
-In the example above the "barrier check"  (see below) would be run on every function and kernel.
-
-### check-coalesce 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-coalesce))  
-
-;; top level of a file.
-(declaim (check-coalesce #'some-function))
-```
-
-Coalesced memory access is faster than just random memory access. But it requires
-- warp-level operation: access to be performed by threads in a single warp
-- uniform: all threads execute the same load or the same store instruction at the same time
-- contiguous and linear access - the threads' memory addresses should be adjacent and follow
-  the same order as the thread id.
-
-The compiler can check for this.  If you put a `check-coalesce` in a kernel or functions `declare` block,
-or specify the kernel/function in a top level `declaim`, then this check will be performed
-and a warning emitted if the function in question is not using coalesced access and a note if it is ok.
-
-
-### check-bank-conflicts 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-bank-conflicts))
-
-;; top level of file
-(declaim (check-bank-conflicts #'some-function))
-```
-
-Local/shared memory is divided into a number of parallel memory banks (typically 32). 
-Performance is highest when threads in a warp access different banks. If multiple threads
-in a warp access the same bank simultaneously, it's a bank conflict, and the
-accesses are serialized, killing performance.
-
-When this check is enabled, the compiler analyzes all access to `:local` vectors. 
-It looks at the index calculation for each thread within a warp. If it can prove that multiple
-threads are accessing memory with a stride that is a multiple of the bank count 
-(e.g., thread i accesses local_array[i * 32]), it issues a warning.  It will emit a note if it 
-the analysis completes and no conflicts are found.
-
-
-### check-divergence 📝
-
-```
-;; in a kernel or function progn:
-(declare (check-divergence))
-
-;; top level of file
-(declaim (check-divergence #'some-function #'other-function))
-```
-
-While some divergence is unavoidable, sometimes you may write a function that you believe
-should be completely uniform for all threads in a warp.
-
-BUT, it is easy to overlook that some Crisp macros (for example, 'when-thread-id-is`) or
-other behaviors may introduce divergence.
-
-This check looks specifically for warp level divergence.
-When this check is enabled,  the compiler analyzes all conditional branches (if, cond) inside the function. 
-If it finds any branch whose condition is not a uniform value 
-(i.e., the condition depends on something like get_lane_id or a non-uniform memory load), 
-it will emit a warning.  It will emit a congratulatory note if it is ok.
-
-<!-- NOTE
-(declare (convergent)) can be used to declare a block as non-diverging, which will trip this error.
-We use that declaration on potentially deadlocking calls.
-
-reduce-to-warp  has it now.  Very important that reduce-to-warp is called by ALL the threads
-in the warp, not just some.  
-
--->
 
 
 ### max-registers / warn-max-registers ✅
@@ -11369,27 +9943,12 @@ fixed at compile time, or for setting a tighter budget on purpose. When a kernel
 the hoisted harness prints the error, says what to do about it, and stops.
 
 
-### check-barriers 📝
+### barrier deadlock checks ✅
 
-```
-;; in a kernel or function progn:
-(declare (check-barriers))
+Crisp automatically tries to analyze other thread divergences and barriers looking for deadlock potential.
 
-;; top level of file
-(declaim (check-barriers #'some-function #'other-function))
-```
-
-If a `(sync-workgroup)` is placed inside a conditional branch that not all threads in a workgroup will execute, the kernel will deadlock.
-Crisp performs this check automatically for any use of `when-thread-in-group-is`, whether this check has been elected or not.
-But with this check declared, Crisp will try to analyze other thread divergences and barriers looking for deadlock potential.
-
-`check-barriers` will examine the Crisp branching control flow constructs (like `if` and `cond` etc) to 
+It will examine the Crisp branching control flow constructs (like `if` and `cond` etc) to 
 see if perhaps a barrier is performed in one branch but not another, and warn about it.  
-
-
-### miscellaneous ⚠️
-
-- if -stride or -loop has an atomic op inside, turn off the users machine.
 
 
 
@@ -13754,270 +12313,6 @@ nothing.  It is the synchronous form; a warp-specialized pipeline stays `tile-st
   per-tensor global scale.
 
 
-## Deferred: cluster-scale topology (`def-topology` / `def-orchestration`)
-
-Everything above targets **one** GPU.  A larger design — `def-topology` describing a multi-device
-mesh or fabric, `def-orchestration` placing data across it with `:distribution` / `:location`, and
-cross-device transfers over a `:p2p` / `:pcie` / `:pgas-fabric` barrier — is **set aside for now**
-and lives in [`topology.md`](topology.md).  It remains the intended direction for multi-GPU,
-cluster and out-of-core work.
-
-Nothing above depends on it.  The single-GPU MMA optimization arcs stand on their own, and
-`make-async-barrier` no longer takes the cross-device `:type` key that design assumed.
-
-
-## Hoisting and `def-orchestration` ⚠️
-
-When compiling, you can elect to have the Crisp compiler output "hoisting" example code. 
-This is example code in C++ or Python that demonstrates how to read in the binary file,
-create a program object, get a kernel, allocate memory, enqueue memory, set kernel arguments,
-enqueue and run the kernel, and retrieve any result data (`&out`) after. It is entirely
-optional, but can be a useful feature for debugging or sanity checking.
-
-By default every kernel defined in the .crisp files (or instance of `gen-KERNELNAME` if templated) will 
-have this hoisting code output for it when generating hoisting code.
-
-But oftentimes kernels aren't intended to be run in isolation. They are intended to be run in conjunction
-with other kernels. `def-orchestration` is Crisp affordance for this, it lets you communicate in a 
-simple fashion how one kernel is expected to run relative another. And with this information
-Crisp can both generate better hoisting code for you AND perform evaluations of your kernels at compile-time
-and warn or error if compatibility or use issues are detected.
-
-### `def-orchestration` 📝
-
-`def-orchestration` has the basic syntax of a function. It has an argument list (often empty), a let block where variables can be bound to kernels or memory, and then it invokes those kernels with a `launch-XXXX` form and a "launch directive" (which looks like a regular function call `(<kernel-var> <mem-var0> ...)` ).
-
-The arg list for `def-orchestration` supports `&key` arguments ONLY. Every argument to a `def-orchestration` MUST be a keyed argument. Positional args are not supported, neither are `&optional` or `&out` or `&rest`.   These arguments are provided when invoking `gen-XXXX` on the orchestration and must be compile-time known. 
-
-
-`def-orchestration` CAN be templated.
-
-If a `def-orchestration` is not templated and has no arguments, then it will be considered a "immediately realizable" orchestration, and then outputting hoisting code, the Crisp compiler will output a hoisting file for it (ie a .cpp, .cu or .py file). One file per orchestration.  Similarly, if there are multiple kernels referenced by the orchestration then the IR output (.spv or .ptx) will contain all of them. One .spv/.ptx/.ll file per orchestration.
-
-However, if a `def-orchestration` is templated, or has arguments it will NOT be considered a "immediately realizable" orchestration and nothing will be generated for it, itself. In this case you must use place a  `gen-XXXX` form on the orchestration at the top level of a .crisp file to specialize it. Each invocation of `gen-XXXX` will result in outputting a single IR file (.spv/.ptx/.ll) and a single hoisting example file (.cpp/.cu/.py).  For example:
-
-```
-(with-template-type (T)
-  (def-orchestration fancy-kernel-dance (&key node-count)
-      (let ((K (gen-dance_kernel T))
-             (topo (workstation-topology node-count))
-            ...))))
-
-;; gen- the orchestration
-(gen-fancy-kernel-dance float :node-count 16)
-;; and another!
-(gen-fancy-kernel-dance long :node-count 1)
-```
-
-Using topologies is "advanced" and entirely optional. It is covered in `topology.md`     
-
-
-Let's dive into some simple examples.
-
-#### "default" orchestration ✅
-
-```
-;; assume vector_add is defined and is not templated, uses &out
-;; (vector_add A B &out C)
-
-;; -- just-vector_add --
-(def-orchestration just-vector_add ()
-  (let ((K (gen-vector_add))
-        (A (allocate-tensor K::A))
-        (B (allocate-tensor K::B))
-        (C (allocate-tensor K::C)))
-  (launch-sequential (K A B C))
-  (copy-back C)))
-```
-The above is equivalent to the default orchestration Crisp would produce when hoisting
-`vector_add`, if none wer provided.  It "generates" the kernel, prepares memory for each vector, enqueues it, and copies
-back to the host any `&out` data.
-
-This introductory example shows the `def-orchestration` begins with a name for the orchestration
-and is followed by a series of command for how to launch kernels. 
-
-Let's take a quick look at its pieces:
-
-##### gen-KERNEL_NAME 📝
-
-In the context of an orchestration you'll typically want a variable to refer to 
-the kernels you intend to launch. Use `gen-KERNEL_NAME` for this. For kernels that are 
-templated, this is also used to generate its type. Don't forget that in this case a
-kernel name string will be required and it must obey the C language naming rules.
- `(gen-templated_kernel float "name_of_kernel")`
-
-##### allocate-tensor and kernel_var_name::param-name 📝
-
-`(allocate-tensor <VectorType> &key :shared <bool> :topology <topo> :location <loc> :distribution <dist>)`
-
-For every vector argument to pass to a kernel, use `allocate-tensor` and Crisp will generate
-the code to set that up when outputting the hoisting code. The `<VectorType>` should be a complete
-vector type, BUT there shortcut that let's you just grab the type directly from the kernel definition:
-
-`kernel_var_name::param-name` Using the name of the kernel _variable_ that is in scope of the
-`def-orchestration`, NOT the name of the kernel itself (ie `K` in the above, not `vector_add`) 
-
-`:shared <bool>` : whether to allocate the tensor in shared memory. Defaults to false. For simple kernels with simple deployments and not aggressive memory requirements, using shared memory is vastly simpler. But it can be a performance liability if those things aren't true.
-
-`:topology <topo>` : Only required for doing Out of Core operations or using multiple nodes.  See topology.md for mor information. 
-
-`:location <loc>` : Not required unless doing Out of Core operations or using multiple nodes, see topology.md for more informaation.  Specifies where to allocate the tensor, either `:device` or `:host` or a topology specifier.
-
-`:distribution <dist>` : Only required when using multiple nodes (PGAS), see topology.md for more information. 
-
-##### allocate-cell 📝
-```
-(allocate-cell <VectorType>  &key :shared <bool> :topology <topo> :location <loc> :distribution <dist>)
-(allocate-cell <Type>  &key :shared <bool> :topology <topo> :location <loc> :distribution <dist>)
-```
-
-`allocate-cell` will allocate a single cell. It can take a complete vector type, or a `vector-var-name::param-name` type shortcut , or just a type like `float` or `int`.
-
-The `:shared`, `:location`, and `:distribution` keywords are the same as in `allocate-tensor` above.
-
-
-##### copy-back 📝
-```
-(copy-back <hoist-vector-var>)
-```
-
-For any data you expect to be modified on the GPU, if you want it copied back 
-to the host use `copy-back`. Crisp will generate code for that in the hoisting example.
-
-
-
-
-#### kernel template instantiation
-
-```
-;; assume both vector_add and vector_sum are templated for some element-type.
-;; (vector_add A B &out C)
-;; (vector_sum DATA-IN &out RESULT)
-
-;; -- add-and-sum-doubles --
-(def-orchestration add-and-sum-doubles ()
-  (let ((VADD (gen-vector_add double "v_add_double"))
-        (VSUM (gen-vector_sum double "v_sum_double"))
-        (A (allocate-tensor VADD::A))
-        (B (allocate-tensor VADD::B))
-        (C (allocate-tensor VADD::C))
-        (RESULT (allocate-cell VSUM::RESULT)))
-  (launch-sequential
-     (VADD A B C)
-     (VSUM C RESULT))
-  (copy-back RESULT)))
-
-; this orchestration will cause the kernels `v_a_double` and `v_s_double` to be created in the output.
-```
-
-Recall that when a kernel is templated, `gen-KernelName` is used to specialize it and a kernel name string is required.
-Here, that is leveraged. Note that this orchestration is effecting the compilation. It is generating
-two kernels ( `v_a_double` and `v_s_double` ) that will appear in the output.
-
-#### template def-orchestration 📝
-
-`def-orchestration` can itself be templated. Within its body `${XXXX}` can appear in strings and 
-evaluate to the name of the type `XXXX`.
-
-```
-(with-template-type (T)
-
-  ;; -- add-and-sum-any --
-  (def-orchestration add-and-sum-any ()
-    (let ((VADD (gen-vector_add double "v_add_${T}"))
-          (VSUM (gen-vector_sum double "v_sum_${T}"))
-       ...))))
-
-(gen-add-and-sum-any float)  ; kernels `v_a_float` and `v_s_float` will be created in the binary.
-
-```
-`def-orchestration` can be templated. Like kernels, nothing will be generated by the compiler 
-(not for regular output nor hoisting) UNLESS one or more `gen-Orchestration-Name` appear in the .crisp file.
-
-This is a good way for Crisp libraries to provide orchestration code, since it is ignored otherwise. 
-It is then incumbent on the user of the library to explicitly put the desired `gen-XXXX` form in
-their own .crisp file.
-
-
-#### `_` as a dummy var placeholder. 📝
-
-The "calls" to a vector variable in an orchestration must have the correct number of arguments for that kernel.
-But you don't have to be burdened to declare and bind each and every one. For any argument position
-you can't be bothered to worry about, just use `_` and Crisp will look up what type that argument should be
-and make a dummy var for you and pass it.  
-
-`(launch-sequential (VADD _ _ _))`  <-- invoke the `vector_add` from the earlier examples with dummy
-placeholders. Crisp will provide the right arg type, whatever that is (vectors in this case).
-
-#### More notes on `def-orchestration`
-
-Hopefully those examples give you a grounding on how it can be used. It is important to remember
-that the forms inside the body of `def-orchestration` are used to just generate sample code and
-ensure that certain specializations are instantiated. 
-
-Because `def-orchestration` focuses on high-level data flow using Crisp's typed views, 
-it is generally not used with kernels defined via `def-kernel-exact`, which operate at a lower level with raw argument types
-
-The forms that can appear inside `def-orchestration` are quite limited. It is NOT a Crisp 
-execution environment. 
-
-Presently, the following forms are the ONLY ones allowed within the body of a `def-orchestration`:
-- `launch-sequential`
-- `launch-kernel`
-- `launch-parallel`
-- the `dotimes` and related `dec-` / `do-` macros
-- `_`  
-- `let`
-- `kernel_var_name::param-name` identifier 
-- `allocate-tensor`
-- `allocate-cell`
-- `allocate-massive-tensor` (see topology.md)
-- `tile-from` (topology.md)
-
-### launch-sequential 📝
-
-```
-(launch-sequential  &rest launch-specification)
-```
-`launch-sequential` takes a series of "launch-specifications" and the hoisting code that is
-generated will enqueue them all and prepare a device-side event based synchronization.
-The CPU is free to do other things while the sequence of kernels run, and it does not need to do participate during the sequence.
-
-#### launch specification
-
-A "launch specification" is simply a kernel _variable_ and the correct number of arguments. eg. `(VADD A B C)` or
-`(VADD _ _ _)` or `(VADD _ B _)` etc
-
-### launch-kernel 📝
-
-```
-(launch-kernel launch-specification &key :pipeline-stages <int>)
-```
-Launches exactly one kernel invocation. Multiple invocations mean serial enqueues.
-
-Multiple `launch-kernel` invocations are NOT the same as `launch-sequential`, because `launch-kernel` invocations return to the host after each kernel operation completes, but  `launch-sequential` does not.
-
-The `:pipeline-stages` keyword is advanced. See "Out of Core Orchestration" in `topology.md` 
-
-```
-(launch-kernel (VADD A B C))
-(launch-kernel (VSUM C RES))
-(copy-back RES)
-```
-
-### launch-parallel 📝
-
-```
-(launch-parallel &rest launch-specification)
-```
-
-`launch-parallel` is much like `launch-sequential` except that the kernels are all launched parallel to one
-another. Crisp will add code to divide the available thread space up between them (excepting `single-task` kernels which just get one thread). Exactly how this is done is target implementation specific. It could use individual queues.
-
-Note the parallel kernels can't safely write to the same vectors (whether marked with `&out` or not). Crisp will 
-error if it detects parallel re-use of `&out` vectors, but even if you sneak around the compiler it still won't
-work correctly.
-
 
 
 ## Compiler Invocation and Options ✅
@@ -14025,7 +12320,7 @@ work correctly.
 `$ crisp.exe file.crisp`
 Without any output targeting options, the crisp compiler would simply output any compilation errors. Similar to using `-fsyntax-only` with C compilers.
 
-### Output Targeting Options 📝
+### Output Targeting Options
 
 #### `--output-dir=<DIRECTORY_PATH>`
 
@@ -14036,14 +12331,7 @@ Where the output of the crisp compiler should go. If not provided it is assumed 
 This base name will be used for all outputs, with the file extension uniquely identifying them.
 If not provided the base name is the name of the last .crisp file passed to the compiler (minus any extension).
 
-#### `--transpile-to=<ID>` 📝
 
-The compiler will transpile the .crisp file to some other Kernel language. At the moment `oclc` is the only supported
-transpilation target.
-
-| ID       | Extension |  Description       |
-|----------|-----------|--------------------|
-| `oclc`   | `c`       | OpenCL C           | 
 
 #### `--ir-target=<ID>` ✅
 
@@ -14059,7 +12347,7 @@ to an IR (Intermediate Representation) file. One file per occurrence of the `--i
 
 Unless the `--merge` or `--join` flags are used, one target file (e.g. `spv`) is output per `def-orchestration`.  Loose kernels outside of any orchestration have a default one generated for them.
 
-#### `--ir-target-arch=<ID>` 📝
+#### `--ir-target-arch=<ID>` ✅
 
 This flag tells the Crisp compiler which architecture the IR should target. It is optional, but
 matches the use of `--ir-target` flag. (ie, if `--ir-target=ptx` then `--ir-target-arch` should 
@@ -14094,18 +12382,7 @@ which forms read it.
 It is an error to use this flag if a topology or orchestration already specifies a profile.
 
 
-#### `--binary-gpu-target=<ID>` 📝
 
-This flag can be used repeatedly, each occurrence with a different ID. The compiler will compile the .crisp files to a different binary file for each binary target. The binary file name will be `<output-base-name>_<ID>.<extension>`
-
-`ID` can be one of the `--ir-target-arch` flags
-
-Unless the `--merge` or `--join` flags are used, one target file (e.g. `cubin`) is output per `def-orchestration`.  Loose kernels outside of any orchestration have a default one generated for them.
-
-#### `--fat-binary` 📝
-
-This flag requires that the `--binary-gpu-target` flag also be used, or it is ignored.
-Whe present the binaries that Crisp produces will be  fat binaries and will also contain the matching IR code (PTX or SPIR-V).
 
 #### `--hoist=<ID>`  ⚠️
 
@@ -14119,12 +12396,9 @@ The hoist file name will be `<output-base-name>_<orchestration>_<ID>.<extension>
 
 | ID              | Extension |  Description       |
 |-----------------|-----------|--------------------|
-| `OpenCL`        | `cpp`     | OpenCL 3.0 API     |
 | `L0`            | `cpp`     | LevelZero 1.9 API  |
-| `CUDA`          | `cpp`     | CUDA 12 API        |
-| `PyOpenCL`      | `py`      | PyOpenCL           |
-| `PyLevelZero`   | `py`      | Python LevelZero   |
-| `PyCUDA`        | `py`      | PyCUDA             |
+| `CUDA`          | `cu`      | CUDA 12 API        |
+
 
 There are other flags that interoperate with the hoisting, such as `--hoist-kernel=source`
 
@@ -14171,7 +12445,7 @@ Use `(declare forward-only)` to opt out of differentiation for a specific kernel
 
 Also note that at this time `--differentiate` and `--hoist` are mutually exclusive.  The compiler will emit an error if both flags are used.
 
-### Other Flags ⚠️
+### Other Flags
 
 #### `--runtime-checks` ✅
 Compiles the runtime asserts (`r-t-assert`, `r-t-assert-0`) and the compiler's own runtime checks
@@ -14202,19 +12476,10 @@ With `--hoist=l0`: where the generated launcher gets its kernel.  `file` (the de
 compiled `.spv`.  `source` embeds the `.crisp` source and the compile flags, compiles them at run
 time through the [Compile API](#compile-api), and takes every argument slot from the API.
 
-#### `--re-output-crisp=<DIRECTORY>` 📝
-This flag is passed a directory. The .crisp files that are being compiled will be copied into that directory. But they will 
-be modified in three ways: 
- - any types that were inferred by the compiler will now be explicitly declared in the updated .crisp file.
- - the file will be output in dependency order, compatible with single pass compilation. 
- - any static analysis "opt-in"s will be removed. 
 
 
-#### `--no-inference` 📝
-Type inference is turned off. The compiler will output an error for missing types.
 
-#### `--no-static-analysis` 📝
-Any opt-in static analysis (see above) will be skipped. 
+
 
 #### `--single-pass` ✅
 By default, the Crisp compiler performs "multi-pass" compilation, which means that the compiler first reads the .crisp files, gets an understanding
@@ -14228,15 +12493,11 @@ When the `--single-pass` flag is present the compiler compiles items as it encou
 
 **Interprocedural uniformity and `--single-pass`.** Multi-pass compilation lets the compiler *infer* that a scalar kernel input threaded through a call is workgroup-uniform — so a sub-function using `if+`/`dotimes+` on that parameter compiles with no annotation, purely from the proof that every call site passes a uniform argument. This inference needs the whole call graph, which `--single-pass` does not build (a callee is compiled before its callers are seen). Under `--single-pass`, assert it explicitly on the callee with `(declare (uniform x))`; otherwise the `+` form reports its condition as `UNKNOWN` and errors.
 
-#### `--skip-c-t-checks`  📝 
 
-The compile-time checks are skipped. This is very dangerous but does make the act of compilation much faster. 
-It is meant to be used when doing runtime compilation of Crisp kernels, probably from some sort of code template that you know is sound.
-It is possible to output invalid kernels with this option. 
-Note that this not only skips the `c-t-check` entries that you put into your own code, but ALSO many routine checks that the compiler
-regularly performs, including error checks that the documentation elsewhere says might be performed.
-When this flag is on, the compiler only performs the minimal checks required to
-move forward. This is inherently unsafe. 
+
+#### `--log-level` ✅
+
+The log4cl verbosity of the compiler.  
 
 ### Compiliation Flags ✅
 
@@ -14245,14 +12506,16 @@ move forward. This is inherently unsafe.
 Used to define parameter values ( see `def-parameter`)
 Example: `crisp.exe -DSTART_INDEX=20` 
 
-#### Math Flags `--math-precision` 📝
+#### Math Flags `--math-precision` ✅
 
 The `--math-precision` flag can be set to `fast`or `ieee`. But note that Crisp supports
-in-file precision election. See the section on [Math Precision](#precision) above.
+in-file precision election. See the section on [Math Precision](#precision) above. Defaults to `ieee`
 
 Also, there is a `--force-math-precision` flag that can override, but its use is discouraged.
 It is intended for testing and validation and shouldn't be used generally.
 
+#### --denormal-handling=ftz|preserve ✅
+Only relevant for IEEE precision (not `fast`). Defaults to `preserve`.
 
 
 
@@ -14264,35 +12527,15 @@ do to maximize compilation performance.
 
 `--single-pass` compilation is faster than multi-pass. Use `--re-output-crisp` if necessary to prepare for this.
 
-#### No Static Analysis
 
-Static analysis is slow. If you have opt-in static analysis in your .crisp file, use `--no-static-analysis` to skip them.
-
-#### No Type Inference
-
-Type inference slows the compiler down. Declare all types if possible.  Use the `--no-inference` or `--re-output-crisp` flags to help
-kick the habit.
 
 #### Compile API
 
 To compile kernels from a running program -- strings in, binaries and launch facts out -- use
 the [Compile API](#compile-api).  It keeps compiler processes warm between compiles.
 
-#### Danger
-If you are confident that the code you are compiling is completely ready and error free, use the flag that skips the compile time
-checks. 
 
-### Compiler Invocations and Files ✅
-Each target (for example .spv) has one file output per orchestration. Loose kernels that
-are not named in an orchestration are also output, one target file apiece. 
 
-#### `--merge` and `--split`
-The `--merge` flag can be used to ensure all the kernels are output into one file for any given target type (like all the kernels in one .spv or one .ptx).
-Contrarily, the `--split` flag ensures each kernel gets its won individuaul target file and is 
-not joined with any other, regardless of any `def-orchestration`.
-It is an error to use both these flags together.
-
-Also note that the metadata and hoisting output is always output per-orchestration. They are uneffected by either flag. 
 
 #### multiple .crisp files
 
@@ -14301,6 +12544,11 @@ Also note that the metadata and hoisting output is always output per-orchestrati
 Multiple `.crisp` files can be sent to the compiler at one time. It reads them in order and then 
 compiles. Note that while the compiler does default to multi-pass by default, macros (`defmacro`) 
 are ALWAYS order sensitive, multi-pass or single-pass. 
+
+
+#### .bc files for FFI linking
+
+Also `--link-bitcode=` flag. 
 
 
 
@@ -14779,8 +13027,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - def-record             [D] [T]
 - def-rec-vec            [D] [T]
 - def-setter             [D] [T]
-- def-const              [D]  (next to, not "within")
-- def-const-vec          [D]
 - def-parameter          [D]
 - def-enumeration
 - def-type                   [T]
@@ -14984,13 +13230,8 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - load-local
 - store-global
 
-- make-implicit-cell
-- make-implicit-vector
-- make-implicit-matrix
-- make-implicit-tensor
 - marshall-vector
 - marshall-scratch-vector
-- marshall-implicit-vector
 - voidp
 - #(1 2 3)
 - use                   [DP]
@@ -15153,7 +13394,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - [x]ROW MAJOR / COL MAJOR - should we borrow?
 - [x] 1D tensor needs to pun for a vector.  Can our sub-type system handle or does it need special support?
 
-- [ ] rename def-const-vec to def-compile-const-vec OR def-device-const-vec  to further separate it from other "def-" things.
 - [ ] TILES? No.  SAMPLER? Yes, but not advised.
 - [ ] declare "side-effect-free" or maybe "function" or "procedure" ?
 - [ ] Matrix Operations: (matmul A B) (transpose A)    

@@ -4754,3 +4754,294 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         stage.  tests/spec/217-swizzle/06-ring-tail-await.crisp; v12 passed L4 ranked (971198, 3518.9 us) and
         A100 (971199, 2016.3 us).  Unexplained, and moot under the fix: K = 64 / 96 (the FIRST iteration
         under-waits there) never failed on either GPU.
+
+[ ] 164 A FLOAT USED AS A CONDITION EMITS INVALID IR -- llc DIES INSTEAD OF A PUN OR A DIAGNOSTIC.
+        Found 2026-11-18 (bool audit of ideal_001 "Other Basic Types"):
+            (def-function f (x) (declare #'(float => int)) (if x 1 2))
+        emits `%ifcond = icmp ne float %x1, i32 0` and the compile fails inside llc ("expected value
+        token"); --ir-target=spv fails too.  Integers pun correctly (icmp ne i32 %x, 0).  The design doc
+        says any zero number puns as false, so the likely intent is `fcmp une x, 0.0` (NaN puns true, as
+        in C) -- or, if floats should not pun, an analyzer refusal.  Either way a user never sees llc.
+        The truthiness test is probably shared by if / when / unless / cond / and / or -- check them all.
+        Repro: put_temp_files_here/bool-probe/07-float-pun.crisp (07-float-pun.temp.ll has the bad line).
+
+[ ] 165 `nil` IN RUNTIME CODE CRASHES THE COMPILER WITH AN SBCL TYPE ERROR, NOT A DIAGNOSTIC.
+        Found 2026-11-18 (bool audit):
+            (def-function f (x) (declare #'(int => int)) (if nil 1 2))
+        fails with "The value NIL is not of type SB-SYS:SYSTEM-AREA-POINTER" -- an internal error leaking
+        out (NIL reached an LLVM binding as a value ref).  Plan agreed 2026-11-18: runtime `nil` is
+        ACCEPTED as `false` (macros produce it: a CL-side `(if ,flag ..)` whose flag computed to NIL),
+        alongside the new bool / true / false / not work; `T` stays refused (it is the template type
+        name) with a message pointing to `true`.  Until then, at minimum a real diagnostic.
+        Repro: put_temp_files_here/bool-probe/04-nil-runtime.crisp.
+
+[ ] 166 TEMPLATED (gen-) AND MACRO-MADE KERNELS GET NO METADATA -- NOTHING TO HOIST, LIKELY NO API PARAM INFO.
+        Found 2026-11-19 (template audit of ideal_001 gen-XXXX):  a templated def-kernel instantiated with
+        (gen-cell_add int "cell_add_i") compiles (.entry cell_add_i / cell_add_f in the PTX) but its
+        .metacrisp is EMPTY, so --hoist=cuda says "No kernels found ... Nothing to hoist."  A plain
+        def-kernel in the same file gets its sidecar.  tests/spec/068-tensor-kernel-boundary/07 shows
+        the same.  A defmacro expanding to (progn (def-kernel ..)) has the same failure.
+        CAUSE (confirmed): extract-defined-kernels (src/metadata.lisp:337) lists kernels by scanning the
+        TOP-LEVEL source forms for a literal (def-kernel ..); a kernel inside with-template-type / (<T>)
+        or produced by a macro is invisible to it.  --single-pass takes the other branch,
+        *compiled-kernels* (pushed by the def-kernel macro as each kernel really compiles), and there
+        the same file yields A-hoist_cell_add_i/_f.metacrisp and two correct _CUDA.cu launchers.
+        SCOPE: src/api.lisp:507 makes the same forms-or-*compiled-kernels* choice, so the C API /
+        crisp_gpu very likely lose param info for these kernels too (by reading, not yet run).
+        FIX OPTIONS (not chosen): (1) always *compiled-kernels* through %only-forward-kernels -- check
+        the 058 multi-file specs for other files' kernels leaking in (the reason the forms scan exists,
+        BUG 042); (2) forms scan + kernels compiled while THIS file was processed; (3) gen- registers
+        its instantiations for the scan (misses macros).
+        CROSS-FILE gen- (Chris, 2026-11-19; an undocumented, untested Crisp meme): the template and its
+        instantiation may live in different files, chosen per device at the command line --
+            A.crisp       (<T> (def-kernel A ..))
+            A_fp16.crisp  (gen-A bfloat16 "A_kernel")      A_fp32.crisp  (gen-A float "A_kernel")
+            crisp-compile someDev.crisp A.crisp A_fp16.crisp     (someDev = its def-hardware-profile)
+        The fix must give A_kernel its sidecar in that layout (the kernel's "home" is the gen- file, not
+        the def-kernel file), and the meme wants a 058-style spec plus a mention in ideal_001.
+        NOTE (Chris, 2026-11-19): a multi-file compile is ONE translation unit -> one .ptx/.spv, so
+        every kernel compiled in it IS in the output and deserves a sidecar.  That removes option (1)'s
+        "other files' kernels leak in" worry and makes (1) the natural fix.  *compiled-kernels* is
+        cleared by initialize-compiler (compiler.lisp:1860), which the API calls (api.lisp:575) -- not
+        yet checked that it runs before EVERY API compile (BUG 162 is the warning).  No flag splits one
+        compile into several outputs: main.lisp has none (--kernel-flag / --kernel-source only forward
+        args to the hoister for --hoist-kernel=source), and --output-base (ideal_001 "Output Targeting
+        Options", 📝) only NAMES the output.
+        Repro: put_temp_files_here/tmpl-kernel-probe/A-hoist.crisp (default vs --single-pass),
+        H-macro-kernel.crisp.
+
+[ ] 167 A KERNEL TEMPLATED ON TWO TYPES FAILS WITH AN INTERNAL ERROR.
+        Found 2026-11-19 (template audit):
+            (with-template-type (T U) .. (def-kernel conv (A &out C) (declare #'((in-c T) &out (out-c U))) ..))
+            (gen-conv int float "conv_i_f")
+        fails: "The lists of keys and data are of unequal length." (a CL pairlis/mapcar error leaking out).
+        The same (T U) on a def-function with (gen-conv int float) compiles.  Hypothesis: the kernel
+        form of gen- (one extra trailing name string) miscounts type args vs template params when there
+        is more than one.  Repro: put_temp_files_here/tmpl-kernel-probe/C-two-params.crisp (control:
+        C2-two-params-fn.crisp).
+
+[ ] 168 gen- ON A def-grid-function IS NOT IMPLEMENTED, AND TEMPLATED GRID FUNCTIONS DO NOT WORK AT ALL.
+        Found 2026-11-19 (template audit).  ideal_001 "kernels from `def-grid-function`" (marked ⚠️)
+        promises: gen- on ANY grid function, templated or not, specializes it, and with a trailing name
+        string also emits it as a standalone kernel.  None of it exists:
+          - plain grid fn + (gen-zero-out "zero_out_k")            -> undefined function GEN-ZERO-OUT
+          - templated grid fn + (gen-zero-out ulong "zero_out_ul")  -> undefined function GEN-ZERO-OUT
+          - templated grid fn + (gen-zero-out ulong), no name        -> undefined function GEN-ZERO-OUT
+          - templated grid fn called from a kernel, no gen-          -> "Unsupported form 'ZERO-OUT'"
+        So with-template-type / (<T>) defines no gen- for a def-grid-function and does not register it for
+        lazy instantiation either.  tests/spec/007-templates/01-templates.crisp:13 has a comment claiming
+        "templated kernels and def-grid-function can be instantiated via gen-" -- no spec exercises the
+        grid-function half.  DOC: that section should be 📝, not ⚠️, until implemented.
+        CAUSE of the templated half (read 2026-11-19): with-template-type (src/templates.lisp:50) has
+        cases ONLY for def-function, def-kernel / def-kernel-exact, def-struct / def-record and def-type;
+        the cond has no fallback, so ANY other form in its body -- a def-grid-function included -- is
+        SILENTLY DROPPED (hence "Unsupported form 'ZERO-OUT'": the function never existed).  The silent
+        drop is a bug on its own: an unhandled form should be an error naming it.
+        When implemented, the emitted kernel must get its sidecar (BUG 166 -- push it on
+        *compiled-kernels*) and the cross-file layout of BUG 166 should hold for it too.
+        Repro: put_temp_files_here/tmpl-kernel-probe/D-grid-templated.crisp, E-grid-plain.crisp,
+        F-grid-templated-noname.crisp, F2-grid-templated-lazy.crisp.
+
+[ ] 169 A RECORD HOLDING A STORAGE HANDLE IS ACCEPTED AS A STORAGE HANDLE ELEMENT -- NESTING SNEAKS PAST THE CHECK.
+        Found 2026-11-27 (audit of ideal_001 "Storage Handle Type Definitions"):
+            (def-record rec (a float) (data gv))          ; gv = (vector float :global :compact)
+            (def-type rv (vector rec :align :compact :address-space :global))
+            (def-kernel k (in &out out) (declare #'(rv &out gv)) (set! (~ out 0) (a~ (~ in 0))))
+        compiles without a word.  The DIRECT form, (vector gv ..), is refused at the kernel boundary
+        ("a storage handle whose element gv is itself a storage handle; storage handles cannot be
+        nested") -- the record is a way around that check; the host would have to write device
+        pointers into a buffer.  Struct-wrapped handles not yet probed (likely the same).
+        NOT the bug: a vector of a SCALAR-only record works -- correct loads/stores, and REC's layout is
+        in the .metacrisp -- so ideal_001's "an element cannot be a def-record" is stale.  Proposed rule
+        (doc + check): an element type cannot be a Storage Handle, nor a struct / record that holds
+        one (at any depth).
+        Repro: put_temp_files_here/sh-typedef-probe/X4-record-with-handle-elem.crisp (refused control:
+        X3-storage-elem.crisp; working scalar-record control: X2-record-elem.crisp).
+
+[ ] 170 THE COMPILER ACCEPTS ANY make-scratch-XXXX SIZE KEYWORD -- UNKNOWN / MISSPELLED ONES FAIL ONLY AT HOIST.
+        Found 2026-11-27 (audit of ideal_001 make-scratch-XXXX sizeExpression):
+            (make-scratch-vector float :match-totl-thraeds :address-space :global)
+        compiles rc=0 (PTX and SPIR-V) and the keyword is written verbatim into the .metacrisp
+        (:size-expr match-totl-thraeds).  Only a hoister objects ("unknown symbolic :size-expr
+        MATCH-TOTL-THRAEDS", rc=1 -- a good message, it lists the valid sizes).  Same for the
+        doc-named but unimplemented :match-total-threads, :match-grid-size, :match-warp-size,
+        :match-total-warps, and the record-only :match-warp-tile.
+        The address-space rule lives only in the hoisters too: :match-num-workgroups and
+        :match-global-size are global-only (sized at the launch anchor, 181/201) and refused on
+        :local scratch only at hoist time.
+        CONSEQUENCE: a C API / crisp_gpu user (no hoister runs) gets a symbol the runtime cannot
+        resolve.  NOT verified what the API / Python layer then does with it.
+        FIX: validate in the compiler at make-scratch-XXXX analysis -- known keyword set, and the
+        local/global restriction -- with the hoisters' message text; the hoisters keep their checks
+        as a backstop.  The known set should live in ONE place shared by compiler and both hoisters
+        (hoist-cuda/main.lisp ~520-560, hoist-l0/main.lisp ~1615-1645), so adding :match-warp-size /
+        :match-total-warps (TBD, per Chris) is one edit, not three.
+        Repro: put_temp_files_here/size-expr-probe/typo.crisp, global-grid-size.crisp, and the
+        local-* / global-* matrix in the same directory.
+
+[ ] 171 PTX: A FUNCTION OR KERNEL NAME WITH LISP PUNCTUATION (? ! * % < + ...) CRASHES llc -- OPAQUE ERROR.
+        Found 2026-11-28 (audit of ideal_001 "First Order Functions"):
+            (def-function is-even? (x) (declare #'(int => int)) ...)
+        --ir-target=ptx: llc dies with "LLVM ERROR: Symbol name with unsupported characters"
+        (exit 0xC000001D) while printing @"is_even?_int".  Crisp reports only "Tool invocation
+        failed ... exited with error code 3221225501" -- nothing names the function or the character.
+        Same for f!x, f*x, f%x, f<x, f+x (def-function) and for a KERNEL named k?.  --ir-target=spv
+        accepts all of them (rc=0), so this is NVIDIA-only.
+        CAUSE: LLVM names keep the Lisp spelling except - and ~ -> _ ; PTX identifiers allow only
+        [A-Za-z0-9_$].  The rule is hand-copied in at least three places that must agree:
+        %kernel-llvm-name (codegen.lisp:585), %lazy-variant-llvm-name (environment.lisp:186, its
+        docstring says "kept in step by hand" with generate-function-prototype), and
+        generate-function-prototype itself.
+        FIX (to discuss): ONE name-mangling function used everywhere, mapping punctuation to an
+        injective spelling (e.g. ? -> _p, ! -> _b ...) so is-even? and is-even cannot collide.
+        KERNEL names are host-visible -- .metacrisp, both hoisters, the C API and crisp_gpu look the
+        entry point up by name -- so the metacrisp must record the mangled entry name (or the
+        lookups must apply the same function).  Not just cosmetic: Lisp authors WILL write even? /
+        reset!.  Until fixed, at minimum a compile-time error naming the symbol.
+        Repro: put_temp_files_here/fof-probe/B-sig-style-int.crisp (is-even?), p.crisp (f!x),
+        kq.crisp (kernel k?); renamed control B-sig-style-int-noq.crisp compiles.
+
+[ ] 172 UNKNOWN / MISSPELLED declare DIRECTIVES ARE SILENTLY IGNORED (def-function, def-kernel, let).
+        Found 2026-11-28 (audit of ideal_001 "declare"):
+            (def-kernel k (x &out out) (declare #'(int &out out-t) (max-register 8) (forward-onlyy)) ...)
+        compiles rc=0 with no warning: the PTX has no .maxnreg (the budget the author asked for is
+        gone), and the forward-only typo means --differentiate would try to differentiate the kernel.
+        (bogus-directive 3) is equally accepted on a def-function, a def-kernel and in a let.  The
+        doc-listed but unimplemented directives (inline, use, constexpr, register, single-task,
+        entrypoint, kernel-name, warp-convergent, type-signature-of) are accepted the same way, so an
+        author cannot tell "not implemented" from "worked".
+        Only a LOOP body validates its declarations (unroll: anything else is an error) -- that is
+        the model to follow.
+        CAUSE: each consumer scans the declaration list for the names it knows (find/string-equal on
+        the head, e.g. environment.lisp:62 UNIFORM, analysis/core.lisp:2218 OCCUPANCY-TARGET,
+        control.lisp:2240 let UNIFORM); nothing owns the complete list, so nothing can reject the rest.
+        FIX (to discuss): one registry of declaration names, each with where it is legal (function /
+        kernel-only / let / loop / template); the analyzer errors on an unknown name (a "did you
+        mean" for near misses is cheap) and on a known name in the wrong place (max-registers on a
+        def-function, uniform on a non-let-bound name, ...).  Internal-only names the compiler injects
+        itself (e.g. grid-function, entry-point) go in the registry too, flagged internal.
+        Same family as BUG 170 (unknown scratch size keywords) -- accepting is not the language.
+        KNOWN NAME, WRONG PLACE (added 2026-12-03): (local-size :set-to 128) (global-size :set-to 1024)
+        on a def-function the kernel calls is silently ignored -- the kernel's .metacrisp has no sizes
+        and the hoisted launch is 1x1x1.  ideal_001 once promised call-chain merging of these; Chris
+        moved that to future-directions (likely drop), so they are KERNEL-ONLY and the registry should
+        refuse them elsewhere.  Repro: put_temp_files_here/hoist-probe/sub.crisp.
+        declaim TOO (added 2026-12-07, audit of ideal_001 "Static Analysis"): the only declaim is
+        (declaim (precision fast|ieee)); %process-declaim (analysis/core.lisp:1241) ignores every other
+        clause ON PURPOSE ("forward-compatible", says its docstring).  So the doc's (declaim
+        (check-barriers)) and a misspelled (declaim (check-coalese)) both compile rc=0, silently.  The
+        registry should cover declaim clauses as a fourth place (file level), and the docstring's
+        forward-compatibility policy goes with it.  Repro: put_temp_files_here/sa-probe/d.crisp.
+        Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.
+
+[ ] 173 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+        Found 2026-12-03 writing tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp:
+            (global-size :set-to (4 4 4)) (local-size :set-to (2 2 2))
+        L0   : zeKernelSetGroupSize(kernel, 2, 2, 1);  groupCount = { (4+1)/2, (4+1)/2, 4 }
+               -> 2x2x1 workgroups in a 2x2x4 group grid.  The global extent survives (4x4x4) but the
+               declared workgroup shape does not -- wrong for anything that sizes local scratch or
+               relies on get-local-id 2 / the workgroup's z extent.
+        CUDA : gridX,Y,Z = (4+1)/2, (4+1)/2, 1 ; block = 2, 2, 1  -> 4x4x1 threads: the whole z
+               dimension is gone.  Spec 52 elects global (3,2,1), which does not exist there, so it
+               MUST FAIL on NVIDIA metal (it SKIPs locally only for lack of nvcc).  Spec 52 now pins it.
+        CAUSE (L0): %l0-emit-dispatch (hoist-l0/main.lisp:1116) computes local-x / local-y only and
+        hard-codes 1 for z in zeKernelSetGroupSize; the group count passes the global z through
+        unchanged.  CUDA: same shape in its dispatch emitter (hoist-cuda/main.lisp ~1895) -- not read
+        line by line yet.
+        Repro: tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp (--hoist=l0 / =cuda, read
+        the launch lines in the generated .cpp / .cu).
+
+[ ] 174 A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+        Found 2026-12-03:  (global-size :set-to '(16 8)) (local-size :set-to '(8 4))
+        compiles (rc=0) -- tests/spec/109-tile-stride-hardware-stride/11-hw-workgroup-idx-2d.crisp uses
+        this spelling and is green because it never hoists -- but --hoist=l0 and --hoist=cuda die with
+        a raw SBCL type error and no source location.  The unquoted (16 8) hoists correctly.
+        FIX (to discuss): pick ONE spelling.  Either the compiler normalises (quote (16 8)) to (16 8)
+        before writing the .metacrisp, or it refuses the quote with a message naming the declaration.
+        Either way the hoisters should never see a QUOTE.
+        Repro: put_temp_files_here/wti/51-when-thread-is-2d-metal.crisp with the quote restored
+        (sed "s/:set-to (/:set-to '(/").
+
+[ ] 175 num-groups IS A SILENT ALIAS FOR global-size; ITS :max IS IGNORED.
+        Found 2026-12-03 (audit of ideal_001 "Hoisting and Enqueing a Kernel"):
+            (num-groups :set-to 8) (local-size :set-to 64)
+        hoists to groupCount = { (8 + 63) / 64, 1, 1 } -- 8 THREADS in one group, not 8 groups.  Both
+        hoisters take (or global-decl num-groups-decl) (hoist-l0/main.lisp:1140,
+        hoist-cuda/main.lisp:1905, hoist/source-mode.lisp:211), so every num-groups key is read as if
+        it were global-size.  (num-groups :max :local-size), the form ideal_001 documents, is accepted
+        and does nothing: no :max is read anywhere in src.
+        Tests do not see it: 089/06 checks metadata only; 089/14 is :strategy :strided, which sizes the
+        grid from the hardware whichever declaration carries it.
+        DECISION PENDING (Chris): make num-groups mean GROUPS (:set-to N -> N groups x local size;
+        :max -> a min() clamp on the group count, :max :local-size the documented case) or drop it.
+        Repro: put_temp_files_here/hoist-probe/ngonly.crisp, ngmax.crisp.
+
+[ ] 176 (as-bits type val) -- THE ONLY BIT REINTERPRETATION -- IS UNREACHABLE FROM CRISP SOURCE.
+        Found 2026-12-03 (audit of ideal_001 "Bit Twiddling" / "Hardware Bit Packing"):
+            (def-kernel k (x &out out) (declare #'(float &out out-t)) (set! (~ out 0) (as-bits uint x)))
+        fails: "Unsupported form 'AS-BITS' found in function body."
+        CAUSE (read 2026-12-03): analysis/ops.lisp:1529 (def-expression-analyzer as-bits
+        analyze-bitcast-expression) expands (types/registry.lisp:190) to a setf on the LITERAL symbol
+        in an EQ table -- crisp.compiler::AS-BITS.  package.lisp neither exports it nor imports it into
+        :crisp-language, so a user's as-bits reads as crisp-language::AS-BITS and misses.  The trap the
+        comment at ops.lisp:1556 describes (register by name in BOTH packages, as the 175/185 ops do).
+        The machinery behind it exists and is used internally: semantic-bitcast + its codegen
+        (codegen.lisp ~2997), and endeavour 201's %lbs-to-bits / %lbs-from-bits build bitcasts.
+        analyze-bitcast-expression itself is a stub: (error "Invalid type") for a non-symbol type, and
+        it does no size check -- an i32 <-> i64 bitcast would reach LLVM and die there.
+        WHY IT MATTERS FOR 1.0: with a working as-bits, users can write any of ideal_001's deferred
+        hardware packers (half-2x16, double-2x32, ...) in a few lines; without it they cannot.
+        FIX (to discuss): register by name in both packages; refuse a size mismatch (and non-scalar
+        types) with a message; add a metal spec (float <-> uint round trip, half <-> ushort) and a
+        writing-crisp.md / ideal_001 entry.  No spec or doc mentions as-bits today.
+        Repro: put_temp_files_here/bits-probe/ab.crisp.
+
+[ ] 177 SPIR-V: LOGGING (get-global-id) CAN CRASH llvm-spirv -- THE BUILTIN IS RE-LOADED AS <6 x i32>.
+        Found 2026-12-07 (audit of ideal_001 "Logging and Debugging"), --ir-target=spv --logging-output:
+            (r-t-output-0 "a" 1.5 (to-uchar 3) (get-global-id 0))
+            (r-t-assert-0 (> (get-global-id 0) (to-ulong 100)) "b" (get-global-id 0))
+        llvm-spirv aborts: "LLVM ERROR: Unsupported vector type with 6 elements" (in
+        SPIRVLowerBitCastToNonStandardTypePass).  The user sees only "Tool invocation failed ... exited
+        with error code 1".  PTX compiles the same kernel fine.
+        OBSERVED: the optimized IR loads the builtin as
+            %globalinvocationid1 = load <6 x i32>, ptr addrspace(1) @__spirv_BuiltInGlobalInvocationId
+        then bitcasts to <3 x i64> and extractelements lo/hi words for the log packet (y3.opt.ll:161-173).
+        The unoptimized .temp.ll has no <6 x ...>: opt folds the log's 64-bit lo/hi split back into the
+        builtin load.  (Hypothesis, not verified: instcombine sees only i32 uses of the loaded value.)
+        FRAGILE: each statement alone compiles; the same pair with three floats in place of the uchar
+        compiles; two unguarded sites compile.  Only this mix has been seen to fail.
+        RELATED: [[o3-strips-spirv-decorations]] -- a SPIR-V builtin global must survive opt intact.
+        FIX (to discuss): split ulong log values in a way opt cannot fold into the builtin load (e.g. read
+        the builtin through the existing scalar path, or freeze/volatile the value before the split), or
+        legalise after opt.  Also: name the llvm-spirv failure in the error, not just the exit code.
+        Repro: put_temp_files_here/strings-probe/y3.crisp (s3.crisp is the original).
+
+[ ] 178 A STRING LITERAL OUTSIDE die / r-t-* / c-t-* / :msg FAILS WITH "Unsupported form '<the string>'".
+        Found 2026-12-07 (audit of ideal_001 "Strings").  Crisp has no string type: a string is legal
+        only as a literal argument to die, r-t-output(-0), r-t-assert(-0), c-t-output, c-t-assert and the
+        hoisting :msg.  Anywhere else the error reads as if the compiler did not understand the text:
+            (let ((s "bound string")) (r-t-output s ...))   => Unsupported form 'bound string' found in function body.
+            (def-function msg () (declare #'(=> nil)) "from a function")  => Unsupported form 'from a function' ...
+        FIX (to discuss): in the analyzer, a string literal in any other position says so: "Crisp has no
+        string values; a string may appear only as a literal argument to die, r-t-output, r-t-assert,
+        c-t-output, c-t-assert or a :msg".  Add an errors/ spec for the let-bound case.
+        Repro: put_temp_files_here/strings-probe/s1.crisp, s2.crisp.
+
+[ ] 179 THE CLI SILENTLY IGNORES UNKNOWN / MISSPELLED FLAGS AND UNKNOWN FLAG VALUES.
+        Found 2026-12-07 (audit of ideal_001 "Compiler Invocation and Options").  All exit 0, no message:
+            --outptu-dir=foo                          ignored (and --output-dir itself is not implemented)
+            -DX=3                                     ignored (-D / def-parameter do not exist)
+            --ir-target=bogus                         NOTHING is written -- not even an error
+            --ir-target=ptx --ir-target-arch=sm_9O    the PTX says ".target sm_9o"; ptxas / the driver fail later
+            --ir-target=spv --ir-target-arch=sm_90    an NVIDIA arch on SPIR-V is accepted
+        CAUSE: main.lisp's argument parser (~line 120) splits args on a leading "-", then each consumer
+        looks up only the flags it knows (member / %flag-value, main.lisp:71); nothing owns the full list.
+        %parse-ir-target (main.lisp:85) interns any unknown value as a keyword; --ir-target-arch= is
+        interned unchecked.  The Compile API already does it right: %api-parse-flags (api.lisp ~60)
+        REJECTS unknown flags -- its docstring even notes "the CLI ignores them".
+        FIX (to discuss): one table of CLI flags (name, takes-value, legal values or validator), shared
+        with the API's tables where they overlap; unknown flag / unknown value -> error listing the
+        legal ones (a "did you mean" is cheap); --ir-target-arch checked against the arch list for
+        its --ir-target.  Internal flags (--serve, --kernel-source=, --kernel-flag=) go in the table
+        flagged internal.  Same family as BUGs 170 / 172 -- accepting is not the language.
+        Repro: any kernel, e.g. put_temp_files_here/sa-probe/d.crisp, with the flags above.

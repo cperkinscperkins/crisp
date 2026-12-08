@@ -1,0 +1,29 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 509 1 2 3
+;; SKIP-WITH[--differentiate]: "elects a thread by coordinate; no differentiable value"
+;;
+;; Endeavour 193 -- when-thread-is, the two-id form:
+;;
+;;   (when-thread-is <x> <y> body...)   =>   body runs only in the thread at global (x, y)
+;;
+;; A 16 x 8 launch in 8 x 4 workgroups (four of them), electing (9, 5): x = 9 is in the second
+;; workgroup column and y = 5 in the second row, so a guard that compared LOCAL ids, or that
+;; flattened the pair the wrong way round, elects someone else or no one.
+;;
+;; The writer stores 100*y + x from its OWN global ids, so 509 names (9, 5) exactly; a transposed
+;; election would read 905 (or nothing).  Slots 1-3 keep the harness pre-fill: exactly one thread.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_one_2d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (16 8))
+           (local-size  :set-to (8 4)))
+  (when-thread-is 9 5
+    (set! (~ out 0) (to-float (+ (* 100 (to-int (get-global-id 1)))
+                                 (to-int (get-global-id 0)))))))

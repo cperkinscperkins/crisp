@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 123 1 2 3
+;; SKIP-WITH[--differentiate]: "elects a thread by coordinate; no differentiable value"
+;;
+;; Endeavour 193 -- when-thread-is, the three-id form:
+;;
+;;   (when-thread-is <x> <y> <z> body...)   =>   body runs only in the thread at global (x, y, z)
+;;
+;; A 4 x 4 x 4 launch in 2 x 2 x 2 workgroups (eight of them), electing (3, 2, 1): every
+;; coordinate is different and x, y each sit in the second workgroup along their axis, so a
+;; permuted or local-id comparison elects someone else.
+;;
+;; The writer stores 100*z + 10*y + x from its OWN global ids: 123 names (3, 2, 1) exactly (321
+;; would mean the axes were reversed).  Slots 1-3 keep the harness pre-fill: exactly one thread.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_one_3d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (4 4 4))
+           (local-size  :set-to (2 2 2)))
+  (when-thread-is 3 2 1
+    (set! (~ out 0) (to-float (+ (* 100 (to-int (get-global-id 2)))
+                                 (* 10 (to-int (get-global-id 1)))
+                                 (to-int (get-global-id 0)))))))
