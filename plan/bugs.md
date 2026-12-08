@@ -5026,3 +5026,22 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         string values; a string may appear only as a literal argument to die, r-t-output, r-t-assert,
         c-t-output, c-t-assert or a :msg".  Add an errors/ spec for the let-bound case.
         Repro: put_temp_files_here/strings-probe/s1.crisp, s2.crisp.
+
+[ ] 179 THE CLI SILENTLY IGNORES UNKNOWN / MISSPELLED FLAGS AND UNKNOWN FLAG VALUES.
+        Found 2026-12-07 (audit of ideal_001 "Compiler Invocation and Options").  All exit 0, no message:
+            --outptu-dir=foo                          ignored (and --output-dir itself is not implemented)
+            -DX=3                                     ignored (-D / def-parameter do not exist)
+            --ir-target=bogus                         NOTHING is written -- not even an error
+            --ir-target=ptx --ir-target-arch=sm_9O    the PTX says ".target sm_9o"; ptxas / the driver fail later
+            --ir-target=spv --ir-target-arch=sm_90    an NVIDIA arch on SPIR-V is accepted
+        CAUSE: main.lisp's argument parser (~line 120) splits args on a leading "-", then each consumer
+        looks up only the flags it knows (member / %flag-value, main.lisp:71); nothing owns the full list.
+        %parse-ir-target (main.lisp:85) interns any unknown value as a keyword; --ir-target-arch= is
+        interned unchecked.  The Compile API already does it right: %api-parse-flags (api.lisp ~60)
+        REJECTS unknown flags -- its docstring even notes "the CLI ignores them".
+        FIX (to discuss): one table of CLI flags (name, takes-value, legal values or validator), shared
+        with the API's tables where they overlap; unknown flag / unknown value -> error listing the
+        legal ones (a "did you mean" is cheap); --ir-target-arch checked against the arch list for
+        its --ir-target.  Internal flags (--serve, --kernel-source=, --kernel-flag=) go in the table
+        flagged internal.  Same family as BUGs 170 / 172 -- accepting is not the language.
+        Repro: any kernel, e.g. put_temp_files_here/sa-probe/d.crisp, with the flags above.

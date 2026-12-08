@@ -12320,7 +12320,7 @@ nothing.  It is the synchronous form; a warp-specialized pipeline stays `tile-st
 `$ crisp.exe file.crisp`
 Without any output targeting options, the crisp compiler would simply output any compilation errors. Similar to using `-fsyntax-only` with C compilers.
 
-### Output Targeting Options 📝
+### Output Targeting Options
 
 #### `--output-dir=<DIRECTORY_PATH>`
 
@@ -12347,7 +12347,7 @@ to an IR (Intermediate Representation) file. One file per occurrence of the `--i
 
 Unless the `--merge` or `--join` flags are used, one target file (e.g. `spv`) is output per `def-orchestration`.  Loose kernels outside of any orchestration have a default one generated for them.
 
-#### `--ir-target-arch=<ID>` 📝
+#### `--ir-target-arch=<ID>` ✅
 
 This flag tells the Crisp compiler which architecture the IR should target. It is optional, but
 matches the use of `--ir-target` flag. (ie, if `--ir-target=ptx` then `--ir-target-arch` should 
@@ -12382,18 +12382,7 @@ which forms read it.
 It is an error to use this flag if a topology or orchestration already specifies a profile.
 
 
-#### `--binary-gpu-target=<ID>` 📝
 
-This flag can be used repeatedly, each occurrence with a different ID. The compiler will compile the .crisp files to a different binary file for each binary target. The binary file name will be `<output-base-name>_<ID>.<extension>`
-
-`ID` can be one of the `--ir-target-arch` flags
-
-Unless the `--merge` or `--join` flags are used, one target file (e.g. `cubin`) is output per `def-orchestration`.  Loose kernels outside of any orchestration have a default one generated for them.
-
-#### `--fat-binary` 📝
-
-This flag requires that the `--binary-gpu-target` flag also be used, or it is ignored.
-Whe present the binaries that Crisp produces will be  fat binaries and will also contain the matching IR code (PTX or SPIR-V).
 
 #### `--hoist=<ID>`  ⚠️
 
@@ -12407,12 +12396,9 @@ The hoist file name will be `<output-base-name>_<orchestration>_<ID>.<extension>
 
 | ID              | Extension |  Description       |
 |-----------------|-----------|--------------------|
-| `OpenCL`        | `cpp`     | OpenCL 3.0 API     |
 | `L0`            | `cpp`     | LevelZero 1.9 API  |
-| `CUDA`          | `cpp`     | CUDA 12 API        |
-| `PyOpenCL`      | `py`      | PyOpenCL           |
-| `PyLevelZero`   | `py`      | Python LevelZero   |
-| `PyCUDA`        | `py`      | PyCUDA             |
+| `CUDA`          | `cu`      | CUDA 12 API        |
+
 
 There are other flags that interoperate with the hoisting, such as `--hoist-kernel=source`
 
@@ -12459,7 +12445,7 @@ Use `(declare forward-only)` to opt out of differentiation for a specific kernel
 
 Also note that at this time `--differentiate` and `--hoist` are mutually exclusive.  The compiler will emit an error if both flags are used.
 
-### Other Flags ⚠️
+### Other Flags
 
 #### `--runtime-checks` ✅
 Compiles the runtime asserts (`r-t-assert`, `r-t-assert-0`) and the compiler's own runtime checks
@@ -12490,19 +12476,10 @@ With `--hoist=l0`: where the generated launcher gets its kernel.  `file` (the de
 compiled `.spv`.  `source` embeds the `.crisp` source and the compile flags, compiles them at run
 time through the [Compile API](#compile-api), and takes every argument slot from the API.
 
-#### `--re-output-crisp=<DIRECTORY>` 📝
-This flag is passed a directory. The .crisp files that are being compiled will be copied into that directory. But they will 
-be modified in three ways: 
- - any types that were inferred by the compiler will now be explicitly declared in the updated .crisp file.
- - the file will be output in dependency order, compatible with single pass compilation. 
- - any static analysis "opt-in"s will be removed. 
 
 
-#### `--no-inference` 📝
-Type inference is turned off. The compiler will output an error for missing types.
 
-#### `--no-static-analysis` 📝
-Any opt-in static analysis (see above) will be skipped. 
+
 
 #### `--single-pass` ✅
 By default, the Crisp compiler performs "multi-pass" compilation, which means that the compiler first reads the .crisp files, gets an understanding
@@ -12516,15 +12493,11 @@ When the `--single-pass` flag is present the compiler compiles items as it encou
 
 **Interprocedural uniformity and `--single-pass`.** Multi-pass compilation lets the compiler *infer* that a scalar kernel input threaded through a call is workgroup-uniform — so a sub-function using `if+`/`dotimes+` on that parameter compiles with no annotation, purely from the proof that every call site passes a uniform argument. This inference needs the whole call graph, which `--single-pass` does not build (a callee is compiled before its callers are seen). Under `--single-pass`, assert it explicitly on the callee with `(declare (uniform x))`; otherwise the `+` form reports its condition as `UNKNOWN` and errors.
 
-#### `--skip-c-t-checks`  📝 
 
-The compile-time checks are skipped. This is very dangerous but does make the act of compilation much faster. 
-It is meant to be used when doing runtime compilation of Crisp kernels, probably from some sort of code template that you know is sound.
-It is possible to output invalid kernels with this option. 
-Note that this not only skips the `c-t-check` entries that you put into your own code, but ALSO many routine checks that the compiler
-regularly performs, including error checks that the documentation elsewhere says might be performed.
-When this flag is on, the compiler only performs the minimal checks required to
-move forward. This is inherently unsafe. 
+
+#### `--log-level` ✅
+
+The log4cl verbosity of the compiler.  
 
 ### Compiliation Flags ✅
 
@@ -12533,14 +12506,16 @@ move forward. This is inherently unsafe.
 Used to define parameter values ( see `def-parameter`)
 Example: `crisp.exe -DSTART_INDEX=20` 
 
-#### Math Flags `--math-precision` 📝
+#### Math Flags `--math-precision` ✅
 
 The `--math-precision` flag can be set to `fast`or `ieee`. But note that Crisp supports
-in-file precision election. See the section on [Math Precision](#precision) above.
+in-file precision election. See the section on [Math Precision](#precision) above. Defaults to `ieee`
 
 Also, there is a `--force-math-precision` flag that can override, but its use is discouraged.
 It is intended for testing and validation and shouldn't be used generally.
 
+#### --denormal-handling=ftz|preserve ✅
+Only relevant for IEEE precision (not `fast`). Defaults to `preserve`.
 
 
 
@@ -12552,35 +12527,15 @@ do to maximize compilation performance.
 
 `--single-pass` compilation is faster than multi-pass. Use `--re-output-crisp` if necessary to prepare for this.
 
-#### No Static Analysis
 
-Static analysis is slow. If you have opt-in static analysis in your .crisp file, use `--no-static-analysis` to skip them.
-
-#### No Type Inference
-
-Type inference slows the compiler down. Declare all types if possible.  Use the `--no-inference` or `--re-output-crisp` flags to help
-kick the habit.
 
 #### Compile API
 
 To compile kernels from a running program -- strings in, binaries and launch facts out -- use
 the [Compile API](#compile-api).  It keeps compiler processes warm between compiles.
 
-#### Danger
-If you are confident that the code you are compiling is completely ready and error free, use the flag that skips the compile time
-checks. 
 
-### Compiler Invocations and Files ✅
-Each target (for example .spv) has one file output per orchestration. Loose kernels that
-are not named in an orchestration are also output, one target file apiece. 
 
-#### `--merge` and `--split`
-The `--merge` flag can be used to ensure all the kernels are output into one file for any given target type (like all the kernels in one .spv or one .ptx).
-Contrarily, the `--split` flag ensures each kernel gets its won individuaul target file and is 
-not joined with any other, regardless of any `def-orchestration`.
-It is an error to use both these flags together.
-
-Also note that the metadata and hoisting output is always output per-orchestration. They are uneffected by either flag. 
 
 #### multiple .crisp files
 
@@ -12589,6 +12544,11 @@ Also note that the metadata and hoisting output is always output per-orchestrati
 Multiple `.crisp` files can be sent to the compiler at one time. It reads them in order and then 
 compiles. Note that while the compiler does default to multi-pass by default, macros (`defmacro`) 
 are ALWAYS order sensitive, multi-pass or single-pass. 
+
+
+#### .bc files for FFI linking
+
+Also `--link-bitcode=` flag. 
 
 
 

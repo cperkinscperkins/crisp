@@ -1852,3 +1852,35 @@ For 1.0, Crisp is targeting :distribution values of :block and :replicated.  Ult
 
 Most of these should be realizable in Crisp 1.0 with macros. But for maximum performance, with a capital "P", the compiler will likely need to be involved.
 
+
+
+Compilation Flags 
+-----------------
+
+These flags didn't make the cut for 1.0
+
+
+#### `--binary-gpu-target=<ID>` 📝
+
+This flag can be used repeatedly, each occurrence with a different ID. The compiler will compile the .crisp files to a different binary file for each binary target. The binary file name will be `<output-base-name>_<ID>.<extension>`
+
+`ID` can be one of the `--ir-target-arch` flags
+
+Unless the `--merge` or `--join` flags are used, one target file (e.g. `cubin`) is output per `def-orchestration`.  Loose kernels outside of any orchestration have a default one generated for them.
+
+#### `--fat-binary` 📝
+
+This flag requires that the `--binary-gpu-target` flag also be used, or it is ignored.
+Whe present the binaries that Crisp produces will be  fat binaries and will also contain the matching IR code (PTX or SPIR-V).
+
+### Compiler Invocations and Files ✅
+Each target (for example .spv) has one file output per orchestration. Loose kernels that
+are not named in an orchestration are also output, one target file apiece. 
+
+#### `--merge` and `--split`
+The `--merge` flag can be used to ensure all the kernels are output into one file for any given target type (like all the kernels in one .spv or one .ptx).
+Contrarily, the `--split` flag ensures each kernel gets its won individuaul target file and is 
+not joined with any other, regardless of any `def-orchestration`.
+It is an error to use both these flags together.
+
+Also note that the metadata and hoisting output is always output per-orchestration. They are uneffected by either flag. 
