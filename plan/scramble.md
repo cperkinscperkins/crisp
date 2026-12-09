@@ -50,10 +50,10 @@ NEXT  (housekeeping-oct)
 - - - [x] move all the "after 1.0" sections out of ideal_001.md into future-directions.md
 - - - [x] go through idea_001.csv/.md and audit the markings. Remove when not relevant. Update.
 - - - [x] rerun extract script.
-- - [ ] bool support
-- - - [ ] bool needs to be a real type.  Works in let now, but not as arg or return type.
-- - - [ ] Add true / false literals, as well as "not" form .
-- - - [ ] Proably accept `nil` at runtime as `false`, because macros produce it.
+- - [x] bool support  (endeavour 219, tests/spec/219-bool-and-not, 2026-12-08; overlay awaiting fold)
+- - - [x] bool needs to be a real type.  Works in let now, but not as arg or return type.
+- - - [x] Add true / false literals, as well as "not" form .
+- - - [x] Proably accept `nil` at runtime as `false`, because macros produce it.
 - - [ ] in-XXXX and out-XXXX 
 - - [ ] Plan out SOA Vector and SOA Matrix
 - - [ ] Plan out Segmented Reduction API
@@ -182,7 +182,7 @@ OPEN
 - [ ] cannot differentiate "shadowed" vars. see 186/04.  Fix? Document Limitation?
 
 ### Language
-- [ ] bool type and literal `true` / `false` (analysis/control.lisp: "no boolean literal yet") (L163, L174, L387, L613)
+- [x] bool type and literal `true` / `false` (analysis/control.lisp: "no boolean literal yet") (L163, L174, L387, L613)  -- endeavour 219
 - [ ] variadic + * < = etc, up to 5 or 7 args (L170, L283)
 - [ ] i64 / ui64 types and literals; i128 and friends (L508, L509)
 - [ ] &out: appears once only; enforce no reading from &out -- or are these superseded by the

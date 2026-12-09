@@ -5,19 +5,21 @@
 ;;
 ;; Endeavour 219: `bool` as a function parameter type and as a return type (both refused before 219).
 ;;
-;;     positive?  int  => bool     returns a comparison
+;;     is-positive  int  => bool     returns a comparison
 ;;     always     int  => bool     returns the literal `true`
 ;;     pick       bool => int
 ;;
 ;; xs is pre-filled 0 1 2 3:
-;;     out[0] = (pick (positive? 0))          -> 20
-;;     out[1] = (pick (positive? 1))          -> 10
-;;     out[2] = (pick (positive? 2)) + 20     -> 30   (a bool result used inside arithmetic)
+;;     out[0] = (pick (is-positive 0))          -> 20
+;;     out[1] = (pick (is-positive 1))          -> 10
+;;     out[2] = (pick (is-positive 2)) + 20     -> 30   (a bool result used inside arithmetic)
 ;;     out[3] = (pick (always 3))             -> 10
+;;
+;; (The predicate is `is-positive`, not `positive?`: a `?` in a function name crashes llc on PTX, BUG 171.)
 
 (def-type ivec-t (vector int :address-space :global :align :compact))
 
-(def-function positive? (x)
+(def-function is-positive (x)
   (declare #'(int => bool))
   (> x 0))
 
@@ -33,7 +35,7 @@
   (declare #'(ivec-t &out ivec-t => nil)
            (global-size :set-to 4)
            (local-size  :set-to 4))
-  (set! (~ out 0) (pick (positive? (~ xs 0))))
-  (set! (~ out 1) (pick (positive? (~ xs 1))))
-  (set! (~ out 2) (+ 20 (pick (positive? (~ xs 2)))))
+  (set! (~ out 0) (pick (is-positive (~ xs 0))))
+  (set! (~ out 1) (pick (is-positive (~ xs 1))))
+  (set! (~ out 2) (+ 20 (pick (is-positive (~ xs 2)))))
   (set! (~ out 3) (pick (always (~ xs 3)))))

@@ -4755,7 +4755,10 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         A100 (971199, 2016.3 us).  Unexplained, and moot under the fix: K = 64 / 96 (the FIRST iteration
         under-waits there) never failed on either GPU.
 
-[ ] 164 A FLOAT USED AS A CONDITION EMITS INVALID IR -- llc DIES INSTEAD OF A PUN OR A DIAGNOSTIC.
+[x] 164 A FLOAT USED AS A CONDITION EMITS INVALID IR -- llc DIES INSTEAD OF A PUN OR A DIAGNOSTIC.
+        FIXED 2026-12-08 (endeavour 219, D-219-2, overlay): a float condition is REFUSED ("write the
+        comparison you mean") in the if analyzer, which when / unless / cond / and / or all reach, and in
+        `not`.  tests/spec/219-bool-and-not/errors/02, 03, 06.
         Found 2026-11-18 (bool audit of ideal_001 "Other Basic Types"):
             (def-function f (x) (declare #'(float => int)) (if x 1 2))
         emits `%ifcond = icmp ne float %x1, i32 0` and the compile fails inside llc ("expected value
@@ -4765,7 +4768,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         The truthiness test is probably shared by if / when / unless / cond / and / or -- check them all.
         Repro: put_temp_files_here/bool-probe/07-float-pun.crisp (07-float-pun.temp.ll has the bad line).
 
-[ ] 165 `nil` IN RUNTIME CODE CRASHES THE COMPILER WITH AN SBCL TYPE ERROR, NOT A DIAGNOSTIC.
+[x] 165 `nil` IN RUNTIME CODE CRASHES THE COMPILER WITH AN SBCL TYPE ERROR, NOT A DIAGNOSTIC.
+        FIXED 2026-12-08 (endeavour 219, overlay): runtime `nil` is `false` where a value is required -- an
+        `if` condition (macro-made ones included) and a `let` init; a bare `t` that names no variable is
+        refused with a message pointing to `true`.  NOT a global nil -> false: SBCL's (unless c x) is
+        (if c nil (progn x)), whose nil is a void branch.  tests/spec/219-bool-and-not/05, errors/01.
         Found 2026-11-18 (bool audit):
             (def-function f (x) (declare #'(int => int)) (if nil 1 2))
         fails with "The value NIL is not of type SB-SYS:SYSTEM-AREA-POINTER" -- an internal error leaking
@@ -5045,3 +5052,19 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         its --ir-target.  Internal flags (--serve, --kernel-source=, --kernel-flag=) go in the table
         flagged internal.  Same family as BUGs 170 / 172 -- accepting is not the language.
         Repro: any kernel, e.g. put_temp_files_here/sa-probe/d.crisp, with the flags above.
+
+[ ] 180 --differentiate: A STRUCT BUILT IN A KERNEL AND PASSED TO A USER FUNCTION DIES "Unknown variable G_ON_ADJ".
+        Found 2026-12-08 (endeavour 219, spec 06-bool-struct-field-metal; NOT bool-specific).
+            (def-struct Gate (on int) (weight int))
+            (def-function gated (g) (declare #'(Gate => int)) (if (on~ g) (weight~ g) 0))
+            (def-kernel k (xs &out out) (declare #'(ivec-t &out ivec-t => nil))
+              (let ((g (make-Gate :on 1 :weight 7))) (set! (~ out 0) (gated g))))
+        compiles forward; under --differentiate it fails "Unknown variable G_ON_ADJ" (with two structs,
+        G2_WEIGHT_ADJ).  Reading the field directly in the kernel, (weight~ g), differentiates fine -- the
+        failure needs the call.  Reproduced with the ORIGINAL src definitions of
+        %pre-register-differentiable-fns, %handle-single-value-backward, %active-scalar-vars and
+        %strip-ctx-declares re-evaluated over 219's overlay, so it predates 219.
+        LIKELY AREA (hypothesis, unverified): the record-param field-adjoint path
+        (*record-param-field-adjs*, %handle-constructor-backward) expects per-field adjoint names for a
+        struct ARGUMENT, but a kernel-local struct (not a kernel param) never had them bound.
+        Repro: put_temp_files_here/219/ps-a.crisp.

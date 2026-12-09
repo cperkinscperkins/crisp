@@ -1,0 +1,18 @@
+;; VERIFY-AUTODIFF: x=3.0 atol=1e-3 expect.x=6.0
+;;
+;; Endeavour 219 (D-219-10): `!=` -- Crisp's not-equal -- in a differentiable kernel.  The AD comparison
+;; lists named only Common Lisp's "/=", so this kernel failed under --differentiate with
+;; "Function != is not differentiable".  Like every comparison it passes no gradient to its operands; the
+;; float branch it selects still differentiates.
+;;
+;;     nz = (!= x 0.0)    true at x = 3
+;;     z  = (if nz (* x x) 0.0) = x^2   ->  dz/dx = 2x = 6
+
+(def-type in-ish  (cell float :address-space :global))
+(def-type out-ish (cell float :address-space :global))
+
+(def-kernel neq_branch_diff (x &out z)
+  (declare #'(in-ish &out out-ish))
+  (let ((v (~ x)))
+    (let ((nz (!= v 0.0)))
+      (set! (~ z) (if nz (* v v) 0.0)))))

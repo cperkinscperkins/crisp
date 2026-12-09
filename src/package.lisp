@@ -322,6 +322,7 @@
 
    ;; All Crisp types
    #:char #:short #:int #:long
+   #:bool #:to-bool          ; endeavour 219 (true / false match by NAME: parachute exports both)
    #:cell #:c-pointer #:storage #:voidp
    #:uchar #:ushort #:uint #:ulong
    #:half #:bfloat16 #:float #:double
@@ -532,6 +533,7 @@
 
                 ;; All Crisp types
                 #:char #:short #:int #:long
+                #:bool #:to-bool          ; endeavour 219
                 #:cell
                 #:tensor
                 #:storage #:c-pointer #:voidp
@@ -636,6 +638,7 @@
    ;; Export everything we imported
    #:def-function #:return #:declare #:return-type #:type
    #:char #:short #:int #:long #:float #:double #:half #:bfloat16
+   #:bool #:to-bool          ; endeavour 219
    #:cell
    #:uchar #:ushort #:uint #:ulong
    #:to-char #:to-short #:to-int #:to-long #:to-float #:to-double #:as-char #:as-short #:as-int #:as-long #:as-float #:as-double

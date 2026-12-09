@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "write the comparison you mean"
+;;
+;; Endeavour 219, D-219-2 / BUG 164: the float refusal covers every form that tests a condition, not only
+;; `if`.  when / unless / and / or / cond all reach it (each expands to an if); this checks Crisp's own
+;; cond, the least obvious path.  Positive control: `(cond ((!= v 0.0) 1) (else 2))` compiles.
+
+(def-type fvec-t (vector float :address-space :global :align :compact))
+(def-type ivec-t (vector int   :address-space :global :align :compact))
+
+(def-kernel k_clause (xs &out out)
+  (declare #'(fvec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((v (~ xs 0)))
+    (set! (~ out 0) (cond (v 1) (else 2)))))
