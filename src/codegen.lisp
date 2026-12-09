@@ -529,6 +529,18 @@
               (log:info "imploded-val: ~a, alloca: ~a" imploded-val alloca)
               (unless imploded-val (error "imploded-val is NIL for type ~a" type-spec))
               (unless alloca (error "alloca is NIL for type ~a" type-spec))
+              ;; Endeavour 219 (D-219-5): a bool KERNEL argument arrives as a 4-byte int the caller may
+              ;; have set to any nonzero value (the launchers pass 42).  Normalize it to 0/1 here, once,
+              ;; so inside Crisp a bool is always exactly 0 or 1.  Device functions need no such step:
+              ;; their bool arguments come from Crisp code, which only makes 0/1.
+              (when (and is-entry-point (%bool-type-p type-spec))
+                (log:info "219: kernel bool parameter ~a normalized to 0/1 at entry" param-name)
+                (setf imploded-val
+                      (llvm-build-zext builder
+                                       (llvm-build-icmp builder +llvm-int-ne+ imploded-val
+                                                        (llvm-const-int (llvm-type-of imploded-val) 0 nil)
+                                                        "bool_arg_nz")
+                                       (llvm-type-of imploded-val) "bool_arg")))
               (llvm-build-store builder imploded-val alloca)
               (setf (gethash param-name var-env) alloca)
               (incf llvm-param-index num-expanded)))))

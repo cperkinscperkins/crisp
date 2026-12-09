@@ -235,6 +235,11 @@ This supports overloading templates by arity or other factors.")
               (ushort ,#'llvm-int16-type 16 :unsigned-int)
               (uint ,(lambda () (llvm-int32-type)) 32 :unsigned-int)
               (ulong ,#'llvm-int64-type 64 :unsigned-int)
+              ;; Endeavour 219 (D-219-1): bool is i32 0/1 in codegen -- what comparisons already
+              ;; produce.  :unsigned-int so every integer path (conditions, zext widening, stores)
+              ;; takes it unchanged; its TYPE identity (bool -> int widening only, never back) lives in
+              ;; the derivation graph, see initialize-type-hierarchy.
+              (bool ,(lambda () (llvm-int32-type)) 32 :unsigned-int)
               ;; Floating Point
               (half ,#'llvm-half-type 16 :float)
               (bfloat16 ,#'llvm-bfloat-type 16 :float)
@@ -288,3 +293,9 @@ This supports overloading templates by arity or other factors.")
                          :category    :device-vector)))
             (setf (gethash vec-name-cl   *crisp-types*) entry)
             (setf (gethash vec-name-comp *crisp-types*) entry)))))))
+
+(defun %bool-type-p (type)
+  "Endeavour 219: T when TYPE (after alias resolution) is the scalar type BOOL."
+  (and type (symbolp type)
+       (let ((r (resolve-type-alias type)))
+         (and (symbolp r) (eq r 'bool)))))

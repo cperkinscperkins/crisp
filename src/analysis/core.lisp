@@ -2610,7 +2610,8 @@ in single-pass mode."
 
 
 (defun analyze-expression (expr env context location)
-  "Recursively analyzes a *single* expression."
+  "Recursively analyzes a *single* expression.
+   Endeavour 219: a bare T that names no variable is refused with a message pointing to `true`."
   ;; Endeavour 193: track the innermost form that came from a file, for die / log site lines.
   (let* ((own (and (consp expr)
                    (or (gethash expr *193-form-sites*)
@@ -2657,6 +2658,12 @@ in single-pass mode."
                           (log:warn "ANALYZE-EXPR VAR: ~a -> Type: ~a" expr type-val)
                           (make-semantic-var-read :name expr :type type-val :source-location location))
                         (progn
+                         ;; Endeavour 219 (BUG 165): a bare T that names no variable.  In Crisp T is the
+                         ;; template type name; a variable named T (194/07 binds one) was found above.
+                         (when (string= (symbol-name expr) "T")
+                           (error 'crisp-compiler-error
+                                  :message "T is the template type name, not a value.  Write `true` for the bool literal (and `else` for a cond catch-all)."
+                                  :source-location location))
                          (log:error "Unknown Variable Lookup: ~a (pkg: ~a)" expr (package-name (symbol-package expr)))
                          (log:error "Env Keys: ~a" (mapcar (lambda (p) (let ((s (parameter-def-name p))) (if (symbolp s) (format nil "~a (pkg: ~a)" s (package-name (symbol-package s))) (format nil "NON-SYMBOL-KEY: ~a" s)))) env))
                          (error 'crisp-unknown-variable
@@ -2906,12 +2913,12 @@ in single-pass mode."
     ;; Endeavour 170: hardware math ops.  TYPE is the result type the analyzer computed
     ;; (a list of two for op-sincos-approx, which returns two values).
     (semantic-hw-op (semantic-hw-op-type node))
-    (semantic-lt 'int)
-    (semantic-gt 'int)
-    (semantic-le 'int)
-    (semantic-ge 'int)
-    (semantic-eq 'int)
-    (semantic-neq 'int)
+    (semantic-lt (semantic-lt-type node))
+    (semantic-gt (semantic-gt-type node))
+    (semantic-le (semantic-le-type node))
+    (semantic-ge (semantic-ge-type node))
+    (semantic-eq (semantic-eq-type node))
+    (semantic-neq (semantic-neq-type node))
     (semantic-if (semantic-if-type node))
     (semantic-set! 'void)
     (semantic-aref (semantic-aref-type node))
@@ -3150,6 +3157,17 @@ in single-pass mode."
    UL matching L, etc.  Returns NIL if EXPR does not match."
   (unless (symbolp expr)
     (return-from %try-parse-typed-literal nil))
+  ;; Endeavour 219: the bool literals.  TRUE / FALSE are reserved words (a literal wins over any
+  ;; variable of that name).  (A bare T is refused in analyze-expression, only when no variable is
+  ;; named T -- 194/07 binds one.)
+  (let ((name (symbol-name expr)))
+    (cond
+      ((string= name "TRUE")
+       (return-from %try-parse-typed-literal
+         (make-semantic-literal :value-type 'bool :value 1 :source-location location)))
+      ((string= name "FALSE")
+       (return-from %try-parse-typed-literal
+         (make-semantic-literal :value-type 'bool :value 0 :source-location location)))))
   (let ((name (symbol-name expr)))
     (flet ((try-int (suffix type)
              (let ((slen (length suffix)))
@@ -3321,6 +3339,24 @@ RECORD-INFO is an alist of (NAME-STR . FIELD-COUNT) built by
                                 (is-hof (consp fn-param-entries)))
                            ;; Gate: register if any scalar-delta contribution
                            ;; OR any handle (tensor/cell) param.
+                           ;; Endeavour 219: a function with NO differentiable params (all-inactive
+                           ;; ints / bools, e.g. (def-function pick (b) #'(bool => int) (if b 10 20)))
+                           ;; is pre-registered INERT -- the decision %generate-backward-function-ast
+                           ;; makes for it in the compile pass, made here because a kernel's backward
+                           ;; walk (macroexpanded in the signatures pass) meets the call first and used
+                           ;; to error "Function PICK is not differentiable".
+                           ;; ONLY when every parameter is an integer scalar (bool included): a function
+                           ;; taking a tensor / tile / struct may still be differentiated by INLINING its
+                           ;; body (BUG 038, 137/04's `stage`), which an inert mark would pre-empt.
+                           (unless (or (> n-diff-params 0)
+                                       (%has-tensor-diff-param-p env)
+                                       is-hof
+                                       (notevery (lambda (pd)
+                                                   (or (string-equal (symbol-name (parameter-def-name pd)) "&OUT")
+                                                       (%crisp-integer-scalar-type-p (parameter-def-type pd))))
+                                                 env))
+                             (log:info "AUTODIFF: Pre-registering ~a as gradient-inert (no differentiable params)" name)
+                             (setf (gethash name *inert-functions*) t))
                            (when (or (> n-diff-params 0)
                                      (%has-tensor-diff-param-p env))
                              (if is-hof

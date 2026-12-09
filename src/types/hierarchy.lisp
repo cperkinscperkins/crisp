@@ -17,12 +17,17 @@
 ;;; ==============
 
 (defun initialize-type-hierarchy ()
-  "Initializes the type derivation graph (starts empty).
+  "Initializes the type derivation graph.
    User-defined derived types will be added via def-derived-type.
-   Built-in numeric types use the existing size-based promotion system."
+   Built-in numeric types use the existing size-based promotion system -- except BOOL (endeavour 219,
+   D-219-3): a bool widens to int / uint / long / ulong (C's rule) and nothing widens to bool, so an
+   int passed to a bool parameter is a type error while a comparison passed to an int one is fine."
   (log:info "Initializing type derivation hierarchy")
   (clrhash *type-derivation-graph*)
-  (log:info "Type derivation graph initialized (empty - will be populated by def-derived-type)"))
+  (setf (gethash 'bool *type-derivation-graph*)
+        (make-type-node :type-name 'bool :original-type nil :base-type 'bool :subst-mode nil
+                        :ancestors (list 'int 'uint 'long 'ulong) :descendants nil))
+  (log:info "Type derivation graph initialized (bool -> int/uint/long/ulong; the rest by def-derived-type)"))
 
 
 (defun create-numeric-hierarchy (type-names)

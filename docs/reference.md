@@ -1,8 +1,8 @@
 # Crisp Codebase Reference
 
-Generated on 2026-11-14T17:23:42.236070Z
+Generated on 2026-12-09T05:28:44.347526Z
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
 ### DEFUN `%MMTS-ACCUMULATOR-MAP-TARGET`
 - **Args**: `(REDUCTION-BODY C-TILE)`
@@ -539,6 +539,9 @@ Generated on 2026-11-14T17:23:42.236070Z
 ---
 ### DEFUN `ANALYZE-IF-EXPRESSION-IMPL`
 - **Args**: `(EXPR ENV CONTEXT LOCATION &KEY ENFORCE-CONSTANT)`
+
+  > Analyzes (if c then [else]).  Endeavour 219: a literal NIL condition is FALSE (BUG 165 -- macros  >    produce it); a float condition is refused (D-219-2 / BUG 164); a missing/NIL else of a bool THEN is  >    a bool false, so CL's (and p q) = (if p q nil) over bools stays bool.
+
 
 ---
 ### DEFUN `ANALYZE-IF-EXPRESSION`
@@ -1469,7 +1472,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\core.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\core.lisp`
 
 ### DEFVAR `*IN-LANE-DIVERGENT*`
 
@@ -2249,7 +2252,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFUN `ANALYZE-EXPRESSION`
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
-  > Recursively analyzes a *single* expression.
+  > Recursively analyzes a *single* expression.  >    Endeavour 219: a bare T that names no variable is refused with a message pointing to `true`.
 
 
 ---
@@ -2393,7 +2396,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\ops.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\ops.lisp`
 
 ### DEFUN `%NARY-FOLD-LEFT`
 - **Args**: `(EXPR)`
@@ -2913,6 +2916,40 @@ Generated on 2026-11-14T17:23:42.236070Z
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
   > Endeavour 193.  (%193-log-message arg ...) -- what r-t-output expands to under --logging-output.  >    Compile-time strings stay in the site table; every other argument must be a scalar, and is  >    carried as an argument node after the two id nodes (the writer's group and local ids).
+
+
+---
+### DEFUN `%219-REFUSE-FLOAT-CONDITION`
+- **Args**: `(NODE WHAT LOCATION)`
+
+  > Endeavour 219 (D-219-2, BUG 164): a float is not a condition.  Errors when NODE's type is a float  >    category; WHAT names the form for the message ("if", "not", ...).
+
+
+---
+### DEFUN `%219-TRUTH-OPERAND`
+- **Args**: `(EXPR ENV CONTEXT LOCATION WHAT)`
+
+  > Endeavour 219: analyzes the single operand of (WHAT x) -- not / to-bool -- as a truth value: a bool  >    or an integer.  A literal NIL is false.  Returns (values node type).
+
+
+---
+### DEFUN `ANALYZE-NOT-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 219: (not x) -- x is a bool or an integer read as nonzero-is-true; the result is a bool.  >    It IS (= x 0) (D-219-4), reusing the comparison's node, codegen and zero gradient.
+
+
+---
+### DEFUN `ANALYZE-TO-BOOL-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 219 (D-219-3): (to-bool x) -- the explicit int -> bool conversion, (!= x 0) typed bool.  >    A float is refused like a float condition: write the comparison.
+
+
+---
+### DEFUN `REGISTER-BOOL-ANALYZERS`
+
+  > Endeavour 219: registers NOT (CL:NOT -- :crisp-language imports it from CL) and TO-BOOL.  >    Called at the end of register-ops-analyzers.
 
 
 ---
@@ -3691,7 +3728,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
 
 ### DEFUN `GET-ARRAY-ELEMENT-TYPE`
 - **Args**: `(TYPE)`
@@ -4070,7 +4107,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\anf-transform.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\anf-transform.lisp`
 
 ### DEFVAR `*ANF-COUNTER*`
 
@@ -4189,7 +4226,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFUN `%STRIP-CTX-DECLARES`
 - **Args**: `(EXPR)`
 
-  > Recursively strip (declare (grid-level)) and (declare (workgroup-level))  > from let/progn bodies before ANF transform.
+  > Recursively strip (declare (grid-level)), (declare (workgroup-level)) and (endeavour 219) (declare (type ..))  > from let/progn bodies before ANF transform.
 
 
 ---
@@ -4267,7 +4304,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\api.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\api.lisp`
 
 ### DEFVAR `*API-TEMP-ROOT*`
 
@@ -4314,7 +4351,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFUN `%API-PARSE-FLAGS`
 - **Args**: `(FLAGS)`
 
-  > FLAGS (a list of strings, as crisp-compile takes them) as a settings plist.  >    Returns (values SETTINGS NIL) or (values NIL MESSAGE) -- MESSAGE names the offending flag.  >    Unknown flags are REJECTED (the CLI ignores them; an API caller deserves to hear about a typo).
+  > FLAGS (a list of strings, as crisp-compile takes them) as a settings plist.  >    Returns (values SETTINGS NIL) or (values NIL MESSAGE) -- MESSAGE names the offending flag.  >    Unknown flags are REJECTED (the CLI ignores them; an API caller deserves to hear about a typo).  >    --link-bitcode=PATH (repeatable) collects under :link-bitcode, in order; PATH must be absolute,  >    because the compiler runs in its own directory, not the caller's.
 
 
 ---
@@ -4586,7 +4623,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\autodiff.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\autodiff.lisp`
 
 ### DEFUN `%VJP-VIA-TILE-BODY-MAP`
 - **Args**: `(FORM)`
@@ -6268,7 +6305,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
 
 ### DEFUN `%COOP-LENGTH`
 - **Args**: `(BUILDER MODULE MAT-VAL ELEM-LLVM ROWS COLS USE)`
@@ -8411,7 +8448,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
 
 ### DEFPARAMETER `*CACHED-INT32-TYPE*`
 
@@ -8482,7 +8519,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\compiler.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\compiler.lisp`
 
 ### DEFVAR `*GRID-FUNCTIONS*`
 
@@ -8497,10 +8534,16 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
+### DEFUN `CRISP-INSTALL-ROOT`
+
+  > The directory that holds Crisp's bin/ (libLLVM, llc, llvm-as, llvm-spirv, crisp-hoist-*).  >    When this process is a saved crisp-* executable living in a directory named bin -- the release  >    zip, the wheel, or this repo's own bin/ -- that is the parent of the executable's directory, so  >    crisp-compile works from any current directory.  Otherwise (an interactive SBCL, the test  >    runners, scripts) it is *default-pathname-defaults*, the current directory, as before.  >    Computed on every call: a value cached at build time would bake in the build machine's path.
+
+
+---
 ### DEFUN `RESOLVE-TOOL-EXECUTABLE`
 - **Args**: `(TOOL-BASE)`
 
-  > Resolves the path to a tool executable.   >    Prefers bundled version in bin/, falls back to system PATH.  >    Robustness:   >    - Checks versioned suffixes (e.g. llc-21) if base name not in path.  >    - Falls back to bundled tool if system tool is missing even if CRISP_USE_SYSTEM_TOOLS is set.
+  > Resolves the path to a tool executable.  >    Prefers bundled version in bin/ (under crisp-install-root), falls back to system PATH.  >    Robustness:  >    - Checks versioned suffixes (e.g. llc-21) if base name not in path.  >    - Falls back to bundled tool if system tool is missing even if CRISP_USE_SYSTEM_TOOLS is set.
 
 
 ---
@@ -9112,7 +9155,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\enums.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\enums.lisp`
 
 ### DEFMACRO `DEF-ENUMERATION`
 - **Args**: `(NAME &REST SPECS)`
@@ -9125,7 +9168,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 - **Args**: `(X)`
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\environment.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\environment.lisp`
 
 ### DEFUN `PARSE-FUNCTION-DECLARATIONS`
 - **Args**: `(PARAMS DECLARATIONS)`
@@ -9308,7 +9351,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\errors.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\errors.lisp`
 
 ### DEFPARAMETER `*UNSUPPORTED-FORM-HINTS*`
 
@@ -9323,7 +9366,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\globals.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\globals.lisp`
 
 ### DEFVAR `*REGISTER-TILE-ELEMS*`
 
@@ -9427,7 +9470,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hardware-profile.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hardware-profile.lisp`
 
 ### DEFPARAMETER `*HARDWARE-PROFILE-SCHEMA*`
 
@@ -9578,7 +9621,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-cuda\main.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-cuda\main.lisp`
 
 ### DEFVAR `*MMA-SWIZZLE-DESCRIBES*`
 
@@ -9721,7 +9764,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFUN `EMIT-CUDA-INIT`
 - **Args**: `(STREAM)`
 
-  > Emit CUDA Driver API initialization.
+  > Emit CUDA Driver API initialization.  The context is the device's PRIMARY context  >    (cuDevicePrimaryCtxRetain + cuCtxSetCurrent), not cuCtxCreate: CUDA 13's cuda.h maps cuCtxCreate  >    to cuCtxCreate_v4, which takes a CUctxCreateParams* as well, so the 12.x three-argument call no  >    longer compiles (Colab, 2026-11-15).  The primary-context calls are the same in every CUDA since 7,  >    and it is the context the CUDA runtime and PyTorch use.
 
 
 ---
@@ -10162,9 +10205,9 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-cuda\package.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-cuda\package.lisp`
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-l0\main.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-l0\main.lisp`
 
 ### DEFVAR `*L0-SELECTED-REGISTERS-PER-THREAD*`
 
@@ -10660,14 +10703,14 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-l0\package.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-l0\package.lisp`
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\codegen-base.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\codegen-base.lisp`
 
 ### DEFUN `CRISP-TYPE-TO-CPP-TYPE`
 - **Args**: `(CRISP-TYPE)`
 
-  > Convert a Crisp type to a C++ type string.  >    Uses string-equal for package-agnostic symbol comparison so that  >    symbols interned in any package (e.g. :crisp.hoist.l0 during metacrisp  >    parsing) are handled correctly.  >    Maps long→int64_t, ulong→uint64_t (64-bit on all platforms).  >    Fallback: hyphens converted to underscores (safe for C++ identifiers).  >    For (array T N): resolves element type.
+  > Convert a Crisp type to a C++ type string.  >    Uses string-equal for package-agnostic symbol comparison so that  >    symbols interned in any package (e.g. :crisp.hoist.l0 during metacrisp  >    parsing) are handled correctly.  >    Maps long→int64_t, ulong→uint64_t (64-bit on all platforms).  >    Maps bool→int32_t (endeavour 219: bool is a 4-byte int at the kernel ABI and in a struct field).  >    Fallback: hyphens converted to underscores (safe for C++ identifiers).  >    For (array T N): resolves element type.
 
 
 ---
@@ -10853,7 +10896,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\common.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\common.lisp`
 
 ### DEFUN `PARSE-METACRISP-FILE`
 - **Args**: `(FILEPATH)`
@@ -10937,9 +10980,9 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\package.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\package.lisp`
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\source-mode.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\source-mode.lisp`
 
 ### DEFVAR `*HOIST-KERNEL-SOURCE-MODE*`
 
@@ -11059,7 +11102,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\llvm-bindings.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\llvm-bindings.lisp`
 
 ### DEFUN `LLVM-BFLOAT-TYPE`
 
@@ -11220,7 +11263,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFCONSTANT `+LLVM-FAST-MATH-ALL+`
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\macros.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\macros.lisp`
 
 ### DEFMACRO `LET`
 - **Args**: `(BINDINGS &BODY BODY)`
@@ -12069,7 +12112,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\main.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\main.lisp`
 
 ### DEFUN `PRINT-COMPILER-ERROR`
 - **Args**: `(C FILENAME)`
@@ -12149,7 +12192,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ### DEFUN `GET-HOISTER-BINARY-PATH`
 - **Args**: `(HOIST-ID)`
 
-  > Returns path to crisp-hoist-{id}.exe on Windows or crisp-hoist-{id} on Unix
+  > Returns path to crisp-hoist-{id}.exe on Windows or crisp-hoist-{id} on Unix, in the bin/ under  >    crisp-install-root (beside the running crisp-compile; the current directory in a dev session).
 
 
 ---
@@ -12160,10 +12203,17 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
+### DEFUN `%LINK-BITCODE-FILE`
+- **Args**: `(MODULE PATH)`
+
+  > Parse the bitcode file PATH and link it into MODULE so that linking a library changes the  >    module only by the functions its kernels CALL:  >      * every function the library defined gets internal linkage -- what clang's  >        -mlink-builtin-bitcode does -- so opt -O3 inlines what is called (BUG 089: otherwise every  >        libdevice function reached the PTX, and one never called made the module unloadable);  >      * every function the link added that nothing uses is deleted at once (repeatedly: library  >        functions call each other), so later passes -- %ptx-finalize-libdevice's 'uses libdevice'  >        test, the nvvm-reflect-ftz flag -- see only what is used;  >      * the module keeps its OWN data layout (Crisp's modules have none; libdevice's would change  >        how -O3 optimizes the kernels).  >    Kernels and Crisp's own functions are defined before the link and are never touched.  >    Returns NIL, or a message saying what failed (callers decide: the CLI quits, the API reports).
+
+
+---
 ### DEFUN `LINK-FOREIGN-BITCODE`
 - **Args**: `(MODULE BC-FILES)`
 
-  > Endeavor 122 (FFI): parse each .bc in BC-FILES and link it into MODULE so  >    that def-foreign-function calls resolve to real definitions at compile time.  >    Quits with a clear error on read/parse/link failure.
+  > Endeavor 122 (FFI): link each .bc in BC-FILES into MODULE (%link-bitcode-file: its definitions  >    become internal) so def-foreign-function calls and libdevice transcendentals resolve at compile  >    time.  Quits with a clear error when a file is missing or cannot be read, parsed or linked.
 
 
 ---
@@ -12217,13 +12267,20 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
+### DEFUN `%EXPAND-LINK-BITCODE-FLAGS`
+- **Args**: `(ARGS)`
+
+  > ARGS with each --link-bitcode=PATH replaced by PATH: the flag is another spelling of a positional  >    .bc library (the compile API's only spelling), so every rule about .bc arguments applies to both.  >    Quits when PATH is empty or not a .bc file.
+
+
+---
 ### DEFUN `MAIN`
 
   > Main entry point for the crisp-compile executable.  `crisp-compile --serve` runs the compile  >    server instead (endeavour 190; serve-main, in src/api.lisp).
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\mangling.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\mangling.lisp`
 
 ### DEFVAR `*TEMPLATE-ARITY-LOOKUP-FN*`
 
@@ -12305,7 +12362,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\metadata-val.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\metadata-val.lisp`
 
 ### DEFMACRO `DEFINE-FORWARD-ONLY-VALIDATOR`
 - **Args**: `(NAME ARGS &BODY BODY)`
@@ -12954,7 +13011,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\metadata.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\metadata.lisp`
 
 ### DEFUN `%MODULE-USES-CLUSTER-REACH-P`
 
@@ -13136,7 +13193,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\mma.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\mma.lisp`
 
 ### DEFUN `%MAP-ELEMENTS-FN-NAME`
 - **Args**: `(FN-FORM)`
@@ -15186,9 +15243,9 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\package.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\package.lisp`
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\parameters.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\parameters.lisp`
 
 ### DEFSTRUCT `PARAMETER-DEF`
 
@@ -15196,7 +15253,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\reader.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\reader.lisp`
 
 ### DEFVAR `*193-READ-FILE*`
 
@@ -15235,7 +15292,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\semantic.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\semantic.lisp`
 
 ### DEFSTRUCT `CRISP-TYPE`
 
@@ -15630,7 +15687,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\session.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\session.lisp`
 
 ### DEFSTRUCT `COMPILER-SESSION`
 
@@ -15656,9 +15713,9 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\specials.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\specials.lisp`
 
-## File: `C:\Users\cperk\Documents\crisp-man\src\struct-definitions.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\struct-definitions.lisp`
 
 ### DEFSTRUCT `CRISP-STRUCT-DEFINITION`
 
@@ -15684,7 +15741,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\structs.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\structs.lisp`
 
 ### DEFUN `%STRUCT-NATIVE-ALIGNMENT`
 - **Args**: `(STRUCT-NAME)`
@@ -15803,7 +15860,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\templates.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\templates.lisp`
 
 ### DEFVAR `*PARTIAL-TEMPLATE-INSTANTIATIONS*`
 
@@ -15978,7 +16035,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\type-checker.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\type-checker.lisp`
 
 ### DEFUN `GET-PROMOTED-TYPE`
 - **Args**: `(TYPE-A-NAME TYPE-B-NAME)`
@@ -16001,6 +16058,13 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
+### DEFUN `%219-BOOL-PARAM-HINT`
+- **Args**: `(OP ARG-TYPES)`
+
+  > Endeavour 219 (D-219-3): when an overload of OP fails ONLY because an integer argument meets a bool  >    parameter, the sentence explaining it (int -> bool is never implicit).  NIL otherwise.
+
+
+---
 ### DEFUN `RESOLVE-BEST-SIGNATURE`
 - **Args**: `(OP EXPLICIT-ARG-TYPES CONTEXT)`
 
@@ -16008,7 +16072,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\types\brand.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\types\brand.lisp`
 
 ### DEFVAR `*BRAND-INSTANCE-CACHE*`
 
@@ -16104,12 +16168,12 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\types\definitions.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\types\definitions.lisp`
 
 ### DEFSTRUCT `ENUMERATION-DEF`
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\types\hierarchy.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\types\hierarchy.lisp`
 
 ### DEFVAR `*TYPE-DERIVATION-GRAPH*`
 
@@ -16119,7 +16183,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 ---
 ### DEFUN `INITIALIZE-TYPE-HIERARCHY`
 
-  > Initializes the type derivation graph (starts empty).  >    User-defined derived types will be added via def-derived-type.  >    Built-in numeric types use the existing size-based promotion system.
+  > Initializes the type derivation graph.  >    User-defined derived types will be added via def-derived-type.  >    Built-in numeric types use the existing size-based promotion system -- except BOOL (endeavour 219,  >    D-219-3): a bool widens to int / uint / long / ulong (C's rule) and nothing widens to bool, so an  >    int passed to a bool parameter is a type error while a comparison passed to an int one is fine.
 
 
 ---
@@ -16347,7 +16411,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\types\registry.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\types\registry.lisp`
 
 ### DEFUN `%ARCH-SUPPORTS-CLUSTERS-P`
 - **Args**: `(ARCH)`
@@ -16587,7 +16651,14 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\types\validation.lisp`
+### DEFUN `%BOOL-TYPE-P`
+- **Args**: `(TYPE)`
+
+  > Endeavour 219: T when TYPE (after alias resolution) is the scalar type BOOL.
+
+
+---
+## File: `c:\Users\cperk\Documents\crisp-man\src\types\validation.lisp`
 
 ### DEFUN `EXCLUDED-TEMPLATE-BASE-TYPE-P`
 - **Args**: `(BASE-TYPE)`
@@ -16829,7 +16900,7 @@ Generated on 2026-11-14T17:23:42.236070Z
 
 
 ---
-## File: `C:\Users\cperk\Documents\crisp-man\src\utils.lisp`
+## File: `c:\Users\cperk\Documents\crisp-man\src\utils.lisp`
 
 ### DEFMACRO `LET-D`
 - **Args**: `(BINDINGS &BODY BODY)`

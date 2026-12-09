@@ -168,7 +168,11 @@ first:
 under --differentiate 17/17 (06 skipped there for BUG 180).  The first full run caught two regressions
 (137/04, 194/07 -- both described above, both fixed) that no 219 spec could have.  Not run locally:
 --debug / --single-pass (CI), and CUDA on metal (no nvcc here; every 219 metal spec also has a CUDA
-hoist directive for CI / a pod).
+hoist directive for CI / a pod).  CUDA compile-verified 2026-12-08 in the nvidia/cuda:12.8.1-devel
+container (no GPU): specs 01-08 emitted with --ir-target=ptx --hoist=cuda; all 8 PTX files pass
+ptxas -arch=sm_80, and all 8 _CUDA.cu launchers pass nvcc -c.  07's PTX takes `.param .u32` and
+normalizes with setp.ne.b32 / selp.b32 1,0; its launcher declares `int32_t flag_arg`.  Running it is
+deferred to the next pod rental.
 
 **Files.**  Overlay: overlays/crisp-compiler-overlay.lisp (each definition headed by its src file; the
 three wrappers say what to fold instead).  Patched directly (cannot be overlaid): src/package.lisp

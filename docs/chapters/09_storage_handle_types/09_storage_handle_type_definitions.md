@@ -1,9 +1,9 @@
-# Storage Handle Type Definitions ⚠️
+# Storage Handle Type Definitions ✅
 
 
 Storage Handles are completely typed by 
 - type of their element
-- `address-space` (which is one of `:global` `:local` `:private` `:constant`)
+- `address-space` (which is one of `:global` `:local`  `:constant`)
 - `align` (one of `:strided` or `:compact` or `:compact-offset`)  NOTE: `align` is not needed by the `cell` type.
 - `contiguous-term` (one of `:first` or `:last`.  Defaults to `:last` if not provided)
 
@@ -59,8 +59,7 @@ For the most flexibility, keys can be used.
 
 
 
-Example: `(vector long)`  This specifies that some vector of longs is writeable. 
-It could be of any address space or alignment.
+Example: `(vector long)`  This specifies a type that is some vector of longs, but nothing else is known about it.
 
 Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, but nothing else is known about it. 
 
@@ -68,7 +67,7 @@ Example: `(tensor float 4)`  This specifies that we have a hypercube of floats, 
 
 #### Element Type
 The element type of a Storage Hnadle must be an element of a fixed size known at compile time.
-It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be a `storage` entity.
+It cannot be the type of a function. Nor can it be a `storage` entity or a record or struct that contains one.
 
 
 #### Usage
@@ -78,9 +77,6 @@ It cannot be the type of a function. It cannot be a `def-record`.  Nor can it be
 (def-function count (v)
     (declare (return-type ulong) (type v (vector long :align :compact :address-space :global)))
  ...)
-
- ;; vectors can be compile-time fixed size
-(vector float :align :compact :address-space :local :extent (100))
 ```
 
 #### Cache hints: `:cache` ✅

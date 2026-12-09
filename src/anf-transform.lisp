@@ -385,7 +385,7 @@
 
 
 (defun %strip-ctx-declares (expr)
-  "Recursively strip (declare (grid-level)) and (declare (workgroup-level))
+  "Recursively strip (declare (grid-level)), (declare (workgroup-level)) and (endeavour 219) (declare (type ..))
 from let/progn bodies before ANF transform."
   (if (not (consp expr))
       expr
@@ -403,7 +403,7 @@ from let/progn bodies before ANF transform."
                                      (consp (cadr f))
                                      (symbolp (caadr f))
                                      (member (symbol-name (caadr f))
-                                             '("GRID-LEVEL" "WORKGROUP-LEVEL")
+                                             '("GRID-LEVEL" "WORKGROUP-LEVEL" "TYPE")
                                              :test #'string=)))
                               body)))
             `(let ,bindings ,@(mapcar #'%strip-ctx-declares stripped))))

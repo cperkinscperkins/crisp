@@ -1,4 +1,4 @@
-# Array Type ⚠️
+# Array Type ✅
 
 
 `(array T N)`
@@ -12,9 +12,11 @@ better served by the `vector` Storage Handle.
 Like for `vector` the simple `~` accessor is available for dereferencing.
 
 ```
-(def-kernel something (arr)
-  (declare #'((array long 4) => nil))
-  (+ (~ arr 0) (~ arr 3))) 
+(def-type out-c (cell long :address-space :global))
+
+(def-kernel something (arr &out c)
+  (declare #'((array long 4) &out out-c))
+    (set! (~ c) (+ (~ arr 0) (~ arr (- (length~ arr) 1)))))
 ```
 
 Arrays can be direct kernel parameters. But if they are appear directly on the kernel boundary,
@@ -26,11 +28,11 @@ Arrays can be elements of a struct, and can ALSO be in a record, but if used in 
 `def-record` they are automatically virtualized like the other `def-record` members 
 
 
-#### `~` ✅
+#### `~`
 Like vectors, arrays support `~` for refer-by-index semantics. This can be used for both
 get and set.
 
-#### `length~` ✅
+#### `length~`
 The `length~` compile time property is supported.
 
 #### No `make-array`

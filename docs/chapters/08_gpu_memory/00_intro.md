@@ -9,7 +9,7 @@ any data back FROM a kernel, even if it's just a single digit (see the `cell` su
 For the kernel authors perspective there are three types of memory with
 which we need to concern ourselves: Global, Local, and Constant.
 
-#### Global Memory
+#### Global Memory 
 
 Global memory is the largest memory space available to the GPU, typically measured in gigabytes (GB). It's accessible by all threads across all workgroups and is the only memory space directly accessible by the host CPU for transferring data to and from the GPU.
 
@@ -39,11 +39,16 @@ It is read only memory from the kernels perspective, but it CAN be initialized b
 It is usually limited to 64KB per compute unit, and is ideal for small, read-only lookup tables, configuration
 parameters, or coefficients that are shared by all threads.
 
-With Crisp you have two ways of preparing constant memory: 
-- Define and initialize it entirely at compile time using `def-constant-vector`. Kernels access it by its defined name.
-- Declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
+To prepare s storage handle with constant memory declare a kernel parameter as Storage Handle type with `:constant` address space. The host is then responsible for allocating and initializing a read-only buffer and passing it to the kernel. The hoisting code generator will produce example code demonstrating the necessary host API calls.
 
 #### Private Memory
-`:private`  - need to be written
+Private memory is per-thread memory. Every thread has its own, no other thread can see it, and it lives only as long as the thread does. You never allocate private memory explicitly, and you never pass it in from the host. Crisp uses it for you.
+
+Private memory has no Storage Handle. `:private` is a member of the `address-space`
+enumeration, and it is valid for a `c-pointer` (handing the address of a local value to a
+foreign function), but a `cell`, `vector`, `matrix` or `tensor` cannot be `:private`, and
+`make-scratch-XXXX` refuses it. A runtime-indexable per-thread array is a possible future
+direction.
+
 
 

@@ -14,6 +14,12 @@
   (let ((type-a-name (resolve-type-alias type-a-name))
            (type-b-name (resolve-type-alias type-b-name)))
     (cond
+      ;; Endeavour 219: C's integer promotion -- arithmetic (or a comparison) on two bools happens
+      ;; in int.  (Two bool if-branches never get here: ensure-branch-compatibility returns early on
+      ;; equal types, so (if c p q) stays bool.)
+      ((and (%bool-type-p type-a-name) (%bool-type-p type-b-name))
+       (log:debug "get-promoted-type: bool and bool promote to int")
+       'int)
       ;; Fast path: identical symbols
       ((eq type-a-name type-b-name)
        type-a-name)
@@ -138,6 +144,33 @@
   (and (= (length arg-types) (length param-types))
        (every #'types-compatible-p arg-types param-types)))
 
+(defun %219-bool-param-hint (op arg-types)
+  "Endeavour 219 (D-219-3): when an overload of OP fails ONLY because an integer argument meets a bool
+   parameter, the sentence explaining it (int -> bool is never implicit).  NIL otherwise."
+  (dolist (sig (gethash op *function-table*))
+    (let ((param-types (mapcar #'parameter-def-type (function-signature-parameters sig))))
+      (when (= (length param-types) (length arg-types))
+        (let ((bad (loop for a in arg-types for p in param-types for i from 1
+                         unless (types-compatible-p a p)
+                           collect (list i a p))))
+          (when (and bad
+                     (every (lambda (b)
+                              (destructuring-bind (i a p) b
+                                (declare (ignore i))
+                                (and (%bool-type-p p)
+                                     (let ((ct (and (symbolp a) (gethash (resolve-type-alias a) *crisp-types*))))
+                                       (and ct (member (crisp-type-category ct) '(:signed-int :unsigned-int)))))))
+                            bad))
+            (log:debug "219: overload miss for ~a is int -> bool only: ~s" op bad)
+            (cl:return
+              (format nil "~{~a~^ ~}"
+                      (mapcar (lambda (b)
+                                (destructuring-bind (i a p) b
+                                  (declare (ignore p))
+                                  (format nil "Argument ~d of ~(~a~) expects a bool; a value of type ~(~a~) does not convert implicitly -- pass (to-bool x) or a comparison."
+                                          i op a)))
+                              bad)))))))))
+
 (defun resolve-best-signature (op explicit-arg-types context)
   "Finds the best matching function signature for the given operator and argument types.
    Attempts template instantiation if no immediate match is found."
@@ -190,6 +223,7 @@
                     (cl:return)))))
 
     (unless signature
-      (error "No matching function overload found for '~a' with argument types ~a." op explicit-arg-types))
+      (error "No matching function overload found for '~a' with argument types ~a.~@[  ~a~]"
+             op explicit-arg-types (%219-bool-param-hint op explicit-arg-types)))
 
     signature))
