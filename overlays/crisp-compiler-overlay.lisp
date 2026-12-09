@@ -5,6 +5,24 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-09 -- endeavour 219 (bool, true / false, not, to-bool) folded into src/ by script
+;;;; (put_temp_files_here/219-fold/fold.py: LIVE copies by offset):
+;;;;   * new      -> %bool-type-p (types/registry); %219-refuse-float-condition, %219-truth-operand,
+;;;;                 analyze-not-expression, analyze-to-bool-expression, register-bool-analyzers (analysis/ops);
+;;;;                 %219-bool-param-hint (type-checker)
+;;;;   * replaced -> initialize-crisp-types (types/registry), initialize-type-hierarchy (types/hierarchy),
+;;;;                 expand-storage-handle-type-specifier (types/validation), get-promoted-type,
+;;;;                 resolve-best-signature (type-checker), def-comparison-analyzer MACRO + try-constant-fold
+;;;;                 (analysis/ops), analyze-if-expression-impl, analyze-let-expression, analyze-to-warp-uniform
+;;;;                 (analysis/control), %try-parse-typed-literal, semantic-node-type,
+;;;;                 %pre-register-differentiable-fns (analysis/core), analyze-struct-construction
+;;;;                 (analysis/structs), initialize-function-parameters (codegen), %strip-ctx-declares (anf-transform)
+;;;;   * merged   -> register-ops-analyzers calls register-bool-analyzers; "!=" and "NOT" joined the comparison
+;;;;                 lists of %handle-single-value-backward / %active-scalar-vars (autodiff); the bare-T refusal
+;;;;                 sits in analyze-expression's symbol branch (analysis/core)
+;;;;   * dropped  -> capture defvars, the six re-expanded comparison analyzers (identical in src)
+;;;;   Patched directly during the endeavour: src/package.lisp (bool / to-bool), src/hoist/codegen-base.lisp.
+;;;;
 ;;;; EMPTY as of 2026-11-15 (2) -- 0.5 --link-bitcode= and BUG 089 folded into src/ by script
 ;;;; (put_temp_files_here/libdevice/fold2.py: LIVE copies):
 ;;;;   * new      -> %link-bitcode-file (before link-foreign-bitcode), %expand-link-bitcode-flags (before main) (main)

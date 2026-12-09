@@ -75,7 +75,9 @@ output, and a script that does not check then reads the PREVIOUS `.ptx` or `.spv
 | `(= mode :fast)`, `(!= a b)` | `eq`, `eql`, `equal`, `/=` | One equality, `=`; it compares enum keywords too.  `!=` for not-equal. |
 | `(set! x v)`, `(set! (~ v i) x)` | `setf`, `setq`, `incf` | Assignment is `set!`. |
 | `(~ v i)` | `aref` | Indexing a storage handle. |
-| `(cond (... ) (else default))` | `(cond ... (true default))` | In `cond` the catch-all clause is `else`, not `T`. This is because `T` is often used by users for template types.  There is no boolean literal (`true` / `false` are not values yet). |
+| `(cond (... ) (else default))` | `(cond ... (t default))` | In `cond` the catch-all clause is `else`, not `T`. This is because `T` is often used by users for template types; a bare `t` is refused.  The bool literals are `true` and `false`. |
+| `(if (> x 0.0) ...)`, `(if (!= n 0) ...)` | `(if x ...)` with a float `x` | A float is not a condition (refused).  An integer is (nonzero is true), and so is a `bool`. |
+| `(pick (to-bool n))`, `(pick (> n 0))` | `(pick n)` with a `bool` parameter | A `bool` widens to `int` implicitly; an `int` never becomes a `bool` implicitly. |
 | `(* 2.0 x)` | `(* 2 x)` with a float `x` | No implicit int/float mixing — use float literals, or `(to-float n)`. |
 | `(< lid 32ul)` | `(< lid 32)` with a `ulong` | Integer literals are `int`; a literal compared with a `ulong` needs `ul` (see §4). |
 | `def-function` at top level | `defun`, nested functions | Functions are top-level forms; no closures, no recursion. |
@@ -92,7 +94,7 @@ PTX and the `.metacrisp` (BUG 018).  Look kernels up by the lower-case name, or 
 
 ## 4. Types and literals
 
-Scalars: `int uint long ulong short ushort char uchar float double half bfloat16`.  Quantized integers and
+Scalars: `int uint long ulong short ushort char uchar float double half bfloat16 bool`.  Quantized integers and
 block-scaled fp4 / fp8 are in §11.
 
 | Literal | Type |
@@ -107,6 +109,22 @@ block-scaled fp4 / fp8 are in §11.
 **No silent conversions between integer types or between int and float.**  Convert with `to-TYPE`:
 `(to-float i)`, `(to-int (get-workgroup-id 0))`, `(to-ulong n)`.  Float -> int is `(truncate x)`,
 `(floor x)`, `(ceil x)` or `(round x)` (round: ties to even).
+
+**`bool`** (endeavour 219): the literals are `true` and `false`, and every comparison is a `bool`.  It is
+the one implicit conversion: a `bool` widens to `int` / `uint` / `long` / `ulong` (so `(+ 1 (> x 0))`
+and storing a comparison into an `int` element still work).  The reverse is explicit, `(to-bool n)`.
+`(not x)` takes a bool or an integer and returns a bool.  A `bool` can be a parameter, a return type, a
+struct field and a kernel argument (an `int32_t` in a launcher); a vector / tensor OF bool is not
+supported yet -- use `int` or `uchar` elements holding 0 / 1.
+```lisp
+(def-function in-range (x lo hi)
+  (declare #'(int int int => bool))
+  (and (>= x lo) (< x hi)))
+
+(def-function count-if-on (on n)
+  (declare #'(bool int => int))
+  (if on (+ n 1) n))
+```
 
 Builtins have fixed types worth knowing: `get-global-id`, `get-local-linear-id`, `get-workgroup-id`,
 `get-local-work-size`, `get-global-work-size`, `get-num-groups` return `ulong`; `warp-size`, `warp-lane`,

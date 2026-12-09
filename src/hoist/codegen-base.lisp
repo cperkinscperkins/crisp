@@ -8,6 +8,7 @@
    symbols interned in any package (e.g. :crisp.hoist.l0 during metacrisp
    parsing) are handled correctly.
    Maps long→int64_t, ulong→uint64_t (64-bit on all platforms).
+   Maps bool→int32_t (endeavour 219: bool is a 4-byte int at the kernel ABI and in a struct field).
    Fallback: hyphens converted to underscores (safe for C++ identifiers).
    For (array T N): resolves element type."
   (cond
@@ -27,7 +28,7 @@
          ((string-equal name "UCHAR")  "unsigned char")
          ((string-equal name "SHORT")  "short")
          ((string-equal name "USHORT") "unsigned short")
-         ((string-equal name "BOOL")   "bool")
+         ((string-equal name "BOOL")   "int32_t")   ; endeavour 219: a bool is a 4-byte int at the kernel ABI
          ((string-equal name "VOIDP")  "void*")
          (t (substitute #\_ #\- (string-downcase name))))))
     ;; (array T N) — resolve to element C++ type

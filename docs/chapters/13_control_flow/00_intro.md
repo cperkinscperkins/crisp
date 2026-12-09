@@ -14,3 +14,4 @@ in sync, and avoiding bifurcations. Additionally Crisp keeps the developer invol
 being made, rather than hiding them behind abstractions. 
 
 
+

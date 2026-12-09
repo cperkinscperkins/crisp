@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "containers of bool are not supported yet"
+;;
+;; Endeavour 219: cells / vectors / matrices / tensors of bool are deferred.  Their storage size is an open
+;; question: torch.bool is 1 byte, while a scalar bool is 4 (D-219-1).  Until a later endeavour decides it,
+;; a container of bool is refused clearly rather than given a size by accident.
+;; Positive control: the same kernel over `(vector int ...)` compiles.
+
+(def-type bvec-t (vector bool :address-space :global :align :compact))
+(def-type ivec-t (vector int  :address-space :global :align :compact))
+
+(def-kernel k_mask (ms &out out)
+  (declare #'(bvec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (set! (~ out 0) (if (~ ms 0) 1 0)))

@@ -374,6 +374,14 @@
                     (element-type (first args))
                     (rest-args    (rest args)))
 
+               ;; Endeavour 219: containers of bool are deferred -- their element size is an open
+               ;; question (torch.bool is 1 byte, a scalar bool 4), so refuse rather than size by accident.
+               (when (%bool-type-p element-type)
+                 (log:debug "219: refusing a ~a of bool: ~s" base spec)
+                 (error 'crisp-compiler-error
+                        :message (format nil "~(~a~)s of bool: containers of bool are not supported yet (~s).  Use an int (or uchar) element holding 0 / 1, and (to-bool x) where a bool is needed."
+                                         base spec)))
+
                (cond
                  ((string-equal (symbol-name base) "VECTOR")
                   (%expand-vector-type-specifier element-type rest-args spec))

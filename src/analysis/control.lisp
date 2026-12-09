@@ -1909,8 +1909,13 @@
               t))))
 
 (defun analyze-if-expression-impl (expr env context location &key enforce-constant)
-  (let* ((raw-cond-node (analyze-expression (second expr) env context (append location '(1))))
+  "Analyzes (if c then [else]).  Endeavour 219: a literal NIL condition is FALSE (BUG 165 -- macros
+   produce it); a float condition is refused (D-219-2 / BUG 164); a missing/NIL else of a bool THEN is
+   a bool false, so CL's (and p q) = (if p q nil) over bools stays bool."
+  (let* ((raw-cond-node (analyze-expression (if (null (second expr)) 'false (second expr))
+                                            env context (append location '(1))))
          (cond-node (try-constant-fold raw-cond-node)))
+    (%219-refuse-float-condition raw-cond-node "if" location)
 
     ;; DCE Optimization: If condition is a constant int/bool literal, analyze ONLY the live branch.
     ;; No runtime divergence — analyze the live branch without setting the divergent flag.
@@ -1969,9 +1974,10 @@
                  ;; one -- CL semantics, where (if x y) means (if x y nil).  CL's AND expands to
                  ;; exactly (IF X Y), and the false path used to be left unstored.
                  ((%if-missing-else-is-false-p expr then-node)
-                  (log:debug "BUG 092: missing/NIL else of a value IF analyzed as false (int 0): ~s" expr)
-                  (make-semantic-literal :value-type 'int :value 0
-                                         :source-location (append location '(3))))
+                  (let ((false-type (if (%bool-type-p (get-single-value-type then-node)) 'bool 'int)))
+                    (log:debug "BUG 092: missing/NIL else of a value IF analyzed as false (~a 0): ~s" false-type expr)
+                    (make-semantic-literal :value-type false-type :value 0
+                                           :source-location (append location '(3)))))
                  (t nil))))
 
       (multiple-value-bind (unified-type final-then final-else)
@@ -2271,6 +2277,20 @@
   "Endeavour 217 wrapper around the let analyzer: a binding whose init is a swizzled tile (or a ring-get
    of a swizzled ring) is swizzled too, for the body; rebinding a swizzled name to anything else hides it.
    Sequential, like the let."
+  ;; Endeavour 219 (BUG 165): a binding initialized to a literal NIL is FALSE -- (let ((on nil)) ..) is
+  ;; what a macro writes when a compile-time switch computed to NIL.  Only an init that is literally NIL;
+  ;; a NIL elsewhere (e.g. the void branch of (if c nil x), CL's UNLESS) keeps its old meaning.
+  (when (and (consp (cdr expr)) (listp (second expr))
+             (some (lambda (b) (and (consp b) (= (length b) 2) (symbolp (first b)) (null (second b))))
+                   (second expr)))
+    (log:debug "219: let binding(s) initialized to NIL read as FALSE: ~s" (second expr))
+    (setf expr (list* (first expr)
+                      (mapcar (lambda (b)
+                                (if (and (consp b) (= (length b) 2) (symbolp (first b)) (null (second b)))
+                                    (list (first b) 'false)
+                                    b))
+                              (second expr))
+                      (cddr expr))))
   (if (null *217-swizzled-names*)
       (analyze-let-expression-base expr env context location)
       (let ((names *217-swizzled-names*))
@@ -3213,6 +3233,16 @@
   (let* ((val-node (let ((*to-uniform-allowed* nil))
                      (analyze-expression (second expr) env context (append location '(1)))))
          (type (get-single-value-type val-node)))
+    ;; Endeavour 219: a bool (a comparison, usually) is i32 0/1 -- broadcast it as the int it was before
+    ;; 219, then cast the uniform result back to bool so the binding keeps its type.
+    (when (%bool-type-p type)
+      (log:debug "219: to-warp-uniform of a bool broadcasts it as int, result cast back to bool")
+      (return-from analyze-to-warp-uniform
+        (create-implicit-cast
+         (make-semantic-to-warp-uniform :type 'int
+                                        :value-node (create-implicit-cast val-node 'int location)
+                                        :source-location location)
+         'bool location)))
     (unless (member (resolve-type-alias type) *shuffle-value-types*)
       (error 'crisp-compiler-error
         :message (format nil "to-warp-uniform broadcasts with a shuffle, which moves ~{~(~a~)~^, ~} -- ~(~a~) is not one of them.  Convert the value to one of those types first."

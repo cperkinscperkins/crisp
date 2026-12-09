@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 1 2 3 0
+;;
+;; Endeavour 219, D-219-3: bool -> int is implicit; int -> bool is explicit, `(to-bool x)`, except where a
+;; condition is expected.
+;;
+;; xs is pre-filled 0 1 2 3, so a=0 b=1 c=2 d=3:
+;;     out[0] = (to-int (to-bool c))     -> 1    nonzero -> true -> 1, NOT 2
+;;     out[1] = (+ 1 (> d a))            -> 2    comparison widened inside arithmetic (worked before 219;
+;;                                               must keep working now that comparisons are bool)
+;;     out[2] = (* d (< a b))            -> 3
+;;     out[3] = (to-int (to-bool a))     -> 0
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel bool_conversions (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((a (~ xs 0)) (b (~ xs 1)) (c (~ xs 2)) (d (~ xs 3)))
+    (set! (~ out 0) (to-int (to-bool c)))
+    (set! (~ out 1) (+ 1 (> d a)))
+    (set! (~ out 2) (* d (< a b)))
+    (set! (~ out 3) (to-int (to-bool a)))))

@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;;
+;; Endeavour 219, D-219-4: a bool kernel argument is an ACTIVE scalar under --differentiate, like an int.
+;; It gets a promoted float adjoint, and gradient reaches it through the bool -> float conversion:
+;;
+;;     z = x * (to-float m)    ->   dz/dx = m,   dz/dm = x
+;;
+;; This is the "mask gradient" that pruning methods (SNIP, movement pruning) use.
+;;
+;; This spec only proves the kernel compiles both ways.  The on-metal gradient check cannot be used here:
+;; its harness passes only float cells and plain ulong scalars, and it does not finite-difference integer
+;; inputs.  The dz/dm = x claim is checked in a unit test that reads the backward signature and IR.
+
+(def-type in-ish  (cell float :address-space :global))
+(def-type out-ish (cell float :address-space :global))
+
+(def-kernel bool_param_diff (x m &out z)
+  (declare #'(in-ish bool &out out-ish))
+  (set! (~ z) (* (~ x) (to-float m))))

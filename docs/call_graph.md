@@ -109,6 +109,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%CUDA-HK-REWRITE TEXT DISPATCH-INFO)  hoist-cuda/main.lisp
 - - - - (%CUDA-HK-LAUNCH-CHECK-BLOCK N-PARAMS BLOCK SHARED-BYTES)  hoist-cuda/main.lisp
 - - - - (%CUDA-HK-BLOCK-DIMS DISPATCH-INFO)  hoist-cuda/main.lisp
+- - (%EXPAND-LINK-BITCODE-FLAGS ARGS) :CRISP.MAIN  main.lisp
 - - (SERVE-MAIN) :CRISP.MAIN  api.lisp
 - - - (%PROTO-WRITE-RECORD STREAM TAG PAYLOAD) :CRISP.MAIN  api.lisp
 - - - - (%PROTO-OCTETS PAYLOAD) :CRISP.MAIN  api.lisp
@@ -147,6 +148,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - (%REGISTER-ACCUM-ANALYZERS)  analysis/ops.lisp
 - - - - - - - - - (REGISTER-195-ATOMIC-ACCESS-ANALYZERS)  analysis/ops.lisp
 - - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
+- - - - - - - - - (REGISTER-BOOL-ANALYZERS)  analysis/ops.lisp
 - - - - - - - - (REGISTER-CONTROL-ANALYZERS)  analysis/control.lisp
 - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
 - - - - - - - - - (REGISTER-LOOP-VARIANT-ANALYZERS)  analysis/control.lisp
@@ -178,6 +180,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER-BASE SPEC)  types/validation.lisp
 - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp
+- - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - (%EXPAND-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - (%PARSE-CACHE-HINT VALUE SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - - (%CACHE-INTENT-KEYWORD X)  types/validation.lisp
@@ -487,6 +491,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - (LLVM-BUILD-ALLOCA BUILDER TYPE NAME) :CRISP.LLVM-BINDINGS  llvm-bindings.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - (%208-EMIT-TMEM-PROLOGUE BUILDER MODULE KERNEL-NAME)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%208-KERNEL-TC-INFO KERNEL-NAME)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%208-POW2-COLUMNS COLUMNS)  codegen.lisp
@@ -798,6 +803,30 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%GENERATE-LAZY-VARIANT-IR AST-NODE VARIANT-NAME &OPTIONAL BASE-NAME)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GENERATE-LLVM-IR SEMANTIC-FUNCTION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  codegen.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%219-BOOL-PARAM-HINT OP ARG-TYPES)  type-checker.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (TYPES-COMPATIBLE-P ARG-TYPE PARAM-TYPE)  type-checker.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXCLUDED-TEMPLATE-BASE-TYPE-P BASE-TYPE)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%TYPE-SPEC-EQUAL-P T1 T2)  types/validation.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%TYPE-SPEC-EQUAL-P T1 T2)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%TYPE-ATOM-EQUAL-P A B)  types/validation.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CT-QUALIFIED-ARG-FITS-BARE-PARAM-P ARG-TYPE PARAM-TYPE)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%STRUCT-HAS-REQUIRED-CT-MEMBER-P STRUCT-NAME)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (HAS-ANCESTOR-PATH? FROM-TYPE TO-TYPE VISITED)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (HAS-ANCESTOR-PATH? FROM-TYPE TO-TYPE VISITED)  types/hierarchy.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CHECK-STRUCT-MUTATING-CALL OP EXPLICIT-ARG-NODES ENV CONTEXT LOCATION)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-VARIABLE-IN-ENV NAME ENV)  analysis/core.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BOUNDARY-STRUCT-TYPE-P TYPE)  analysis/core.lisp [See above]
@@ -831,9 +860,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%REGISTER-DERIVED-IN-CRISP-TYPES NEW-TYPE-NAME BASE-TYPE)  types/hierarchy.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (HAS-ANCESTOR-PATH? FROM-TYPE TO-TYPE VISITED)  types/hierarchy.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (HAS-ANCESTOR-PATH? FROM-TYPE TO-TYPE VISITED)  types/hierarchy.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%194-SUMMARY-KEY NAME)  analysis/core.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%194-NOTE KIND NAME LOCATION &OPTIONAL NESTED)  analysis/control.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%194-BARRIER-REFUSAL NAME-STR SCOPE-WORD LOCATION)  analysis/control.lisp [See above]
@@ -1609,6 +1636,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%COUNT-ACTIVE-CONTRIBUTIONS PD-TYPE SYM ACTIVE-SET &OPTIONAL RECORD-INFO)  autodiff.lisp [See above]
 - - - - - - - - - (%CRISP-FUNCTION-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - (%HAS-TENSOR-DIFF-PARAM-P ENV)  autodiff.lisp [See above]
+- - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - (%REGISTER-HOF-ENTRY NAME TYPE-DESC PARAMS FN-PARAM-IDX FN-PARAM-SYM FLOAT-PARAM-SYMS CLEAN-BODY N-FLOAT-PARAMS N-RETURN)  analysis/core.lisp [See above]
 - - - - - - - - - (%REGISTER-STANDARD-DIFFERENTIABLE-ENTRY NAME TYPE-DESC N-FLOAT-PARAMS N-RETURN &KEY OPTIMISTIC-P)  analysis/core.lisp
 - - - - - - - - - (%PRE-REGISTER-DIFFERENTIABLE-FNS FORMS &OPTIONAL RECORD-INFO)  analysis/core.lisp [RECURSION]
@@ -1696,6 +1724,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
                                                  (ACTIVE-HARDWARE-PROFILE)))  hardware-profile.lisp
 - - - - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp [See above]
 - - - - - - - - - (%SPV-KERNEL-REGISTER-DEMAND KERNEL-NAME)  mma.lisp [See above]
+- - - - - - (%LINK-BITCODE-FILE MODULE PATH) :CRISP.MAIN  main.lisp
 - - - - - - (%EMIT-TARGET-OUTPUT TARGET-BACKEND MODULE FILEPATH DEBUG-P) :CRISP.MAIN  main.lisp
 - - - - - - - (%OUTPUT-BASE-NAME FILEPATH) :CRISP.MAIN  main.lisp
 - - - - - - - (COMPILE-TO-SPIRV MODULE OUTPUT-PATH &KEY DEBUG-P)  compiler.lisp
@@ -1748,6 +1777,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - (%PTX-CACHE-OP KIND INTENT PREFETCH READONLY LANES SUFFIX)  compiler.lisp [See above]
 - - - - - - - - - - (%PTX-POLICY-WRAP POLICY-P BODY)  compiler.lisp [See above]
 - - - - - - - - (RESOLVE-TOOL-EXECUTABLE TOOL-BASE)  compiler.lisp
+- - - - - - - - - (CRISP-INSTALL-ROOT)  compiler.lisp
 - - - - - - - - (RUN-TOOL-COMMAND ARGS &KEY (LOG-PREFIX ))  compiler.lisp
 - - - - - - - - (%LL-USES-FP16-ATOMIC-FADD-P LL-PATH)  compiler.lisp
 - - - - - - - - (%175-LL-USES-FLOAT-ATOMIC-MINMAX-P LL-PATH)  compiler.lisp
@@ -1889,12 +1919,14 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (GENERATE-LOCATION-MAP FORMS)  analysis/core.lisp [See above]
 - - - (COMPILE-MODULE FORMS MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [See above]
 - - - (LINK-FOREIGN-BITCODE MODULE BC-FILES) :CRISP.MAIN  main.lisp
+- - - - (%LINK-BITCODE-FILE MODULE PATH) :CRISP.MAIN  main.lisp [See above]
 - - - (%EMIT-TARGET-OUTPUT TARGET-BACKEND MODULE FILEPATH DEBUG-P) :CRISP.MAIN  main.lisp [See above]
 - - - (PRINT-COMPILER-ERROR C FILENAME) :CRISP.MAIN  main.lisp
 - - - (%GENERATE-FILE-METADATA FILEPATH GENERATED-OUTPUTS CAPTURED-FORMS) :CRISP.MAIN  main.lisp [See above]
 - - - (%RUN-HOISTERS HOIST-TARGETS METACRISP-FILES) :CRISP.MAIN  main.lisp
 - - - - (INVOKE-HOISTER HOIST-ID METACRISP-FILE) :CRISP.MAIN  main.lisp
 - - - - - (GET-HOISTER-BINARY-PATH HOIST-ID) :CRISP.MAIN  main.lisp
+- - - - - - (CRISP-INSTALL-ROOT)  compiler.lisp [See above]
 
 - (%089-CHECK-DISPATCH-KEY K-DEF KEY EXPECTED-HEAD)  metadata-val.lisp
 
@@ -2954,17 +2986,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (ANALYZE-%MAKE-CT-ARRAY EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
-- - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp
-- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - (EXCLUDED-TEMPLATE-BASE-TYPE-P BASE-TYPE)  types/validation.lisp [See above]
-- - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [See above]
-- - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
-- - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [RECURSION]
-- - - (%TYPE-SPEC-EQUAL-P T1 T2)  types/validation.lisp
-- - - - (%TYPE-SPEC-EQUAL-P T1 T2)  types/validation.lisp [RECURSION]
-- - - - (%TYPE-ATOM-EQUAL-P A B)  types/validation.lisp
-- - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
 
 - (ANALYZE-%PAIR-OK-P-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
@@ -3062,6 +3084,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
 - - - - (GET-PROMOTED-TYPE TYPE-A-NAME TYPE-B-NAME)  type-checker.lisp
 - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
 - - - - - (RESOLVE-DOMINANCE TYPE-A TYPE-B)  types/hierarchy.lisp
 - - - - - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp [See above]
 - - - - - - (FIND-COMMON-PROMOTED-TYPE TYPE-A TYPE-B)  types/hierarchy.lisp
@@ -3174,15 +3197,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
 - - - - (%FN-NAME-IS-GRAD-P NAME)  autodiff.lisp [See above]
 - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - (TYPES-COMPATIBLE-P ARG-TYPE PARAM-TYPE)  type-checker.lisp
-- - - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
-- - - - - (%CT-QUALIFIED-ARG-FITS-BARE-PARAM-P ARG-TYPE PARAM-TYPE)  types/hierarchy.lisp
-- - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - (%STRUCT-HAS-REQUIRED-CT-MEMBER-P STRUCT-NAME)  types/hierarchy.lisp
-- - - - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
-- - - - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp [See above]
-- - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - (TYPES-COMPATIBLE-P ARG-TYPE PARAM-TYPE)  type-checker.lisp [See above]
 
 - (ANALYZE-ATOMIC-SUB!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - (%ANALYZE-ATOMIC-RMW-EXPRESSION OP EXPR ENV CONTEXT LOCATION &KEY NO-DELTA)  analysis/ops.lisp [See above]
@@ -3701,6 +3716,16 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (ANALYZE-NESTED-DEF-FUNCTION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
 - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [See above]
 
+- (ANALYZE-NOT-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%219-TRUTH-OPERAND EXPR ENV CONTEXT LOCATION WHAT)  analysis/ops.lisp
+- - - (%REQUIRE-ARITY EXPR WANT OP-STRING LOCATION)  analysis/ops.lisp
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (%219-REFUSE-FLOAT-CONDITION NODE WHAT LOCATION)  analysis/ops.lisp
+- - - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+
 - (ANALYZE-OUTER-DIMENSIONS-EXPRESSION EXPR ENV CONTEXT LOCATION)  mma.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
@@ -3836,12 +3861,15 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (ANALYZE-IF-EXPRESSION-IMPL EXPR ENV CONTEXT LOCATION &KEY ENFORCE-CONSTANT)  analysis/control.lisp
 - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - - (TRY-CONSTANT-FOLD NODE)  analysis/ops.lisp [See above]
+- - - (%219-REFUSE-FLOAT-CONDITION NODE WHAT LOCATION)  analysis/ops.lisp [See above]
 - - - (CALCULATE-UNIFORMITY-STATE NODE ENV)  analysis/core.lisp [See above]
 - - - (%194-LEVEL U)  analysis/core.lisp [See above]
 - - - (%194-MEET A B)  analysis/core.lisp [See above]
 - - - (%IF-MISSING-ELSE-IS-FALSE-P EXPR THEN-NODE)  analysis/control.lisp
 - - - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 - - - - (GET-PROMOTED-TYPE TYPE-A-NAME TYPE-B-NAME)  type-checker.lisp [See above]
+- - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 - - - (ENSURE-BRANCH-COMPATIBILITY THEN-NODE ELSE-NODE LOCATION)  analysis/control.lisp [See above]
 
 - (ANALYZE-STORE-FRAGMENT EXPR ENV CONTEXT LOCATION)  mma.lisp
@@ -3867,6 +3895,11 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 - - (TYPE-EQUAL-P T1 T2)  types/validation.lisp
 - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
+- - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - (TYPES-ASSIGNABLE-P SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp
+- - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
+- - - (%CT-QUALIFIED-ARG-FITS-BARE-PARAM-P ARG-TYPE PARAM-TYPE)  types/hierarchy.lisp [See above]
+- - - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp [See above]
 - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
 - - (NUMERIC-TYPE-CATEGORY TYPE-NAME)  analysis/structs.lisp
 - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
@@ -3923,6 +3956,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%TS-CANONICALIZE-TENSOR-TYPE RAW-TYPE)  analysis/control.lisp [See above]
 - - (%EXPAND-TILE-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp [See above]
 
+- (ANALYZE-TO-BOOL-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%219-TRUTH-OPERAND EXPR ENV CONTEXT LOCATION WHAT)  analysis/ops.lisp [See above]
+- - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+
 - (ANALYZE-TO-Q-NARROW EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - (%QINT-NARROW-NODE TARGET ACC MULTIPLIER OP LOCATION)  analysis/ops.lisp
 - - - (%QINT-FLOAT-OPERAND NODE WHAT OP LOCATION)  analysis/ops.lisp
@@ -3960,6 +3997,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%SHUFFLE-CHECK-NOT-DIVERGENT OP-NAME LOCATION)  analysis/control.lisp [See above]
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - (CREATE-IMPLICIT-CAST NODE TARGET-TYPE LOCATION)  analysis/ops.lisp [See above]
 - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 
 - (ANALYZE-TO-WORKGROUP-UNIFORM EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
@@ -4131,7 +4170,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (CREATE-NUMERIC-HIERARCHY TYPE-NAMES)  types/hierarchy.lisp
 
 - (DEF-BINARY-MATH-ANALYZER NAME NODE-CONSTRUCTOR OP-STRING)  analysis/ops.lisp
-- - (%REQUIRE-ARITY EXPR WANT OP-STRING LOCATION)  analysis/ops.lisp
+- - (%REQUIRE-ARITY EXPR WANT OP-STRING LOCATION)  analysis/ops.lisp [See above]
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 
@@ -4410,11 +4449,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (STORE-TILE TILE DEST GRID-LIST &REST KEY-ARGS)  macros.lisp
 
 - (TEMPLATE-INSTANTIATION FORM)  templates.lisp
-
-- (TYPES-ASSIGNABLE-P SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp
-- - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
-- - (%CT-QUALIFIED-ARG-FITS-BARE-PARAM-P ARG-TYPE PARAM-TYPE)  types/hierarchy.lisp [See above]
-- - (IS-SUBSTITUTABLE-FOR? SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp [See above]
 
 - (VALIDATE-01-ALIASES METADATA-PATH)  metadata.lisp
 - - (VALIDATE-METADATA-DEF-TYPE METADATA-PATH TYPE-NAME TARGET-TYPE)  metadata.lisp

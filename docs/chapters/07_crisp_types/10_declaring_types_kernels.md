@@ -41,7 +41,6 @@ There are four different cases where this happens:
  - records directly passed at kernel boundary. 
  - debug communication channel
  - scratch memory
- - user defined "implicit" Storage Handles
 
  Crisp lets you put Storage Handles directly into the kernel parameter list, 
  but in practice the hoisting code will often need to set MULTIPLE arguments: 
@@ -54,8 +53,6 @@ for the debug data channel data pointer and size, etc.
 
 If the kernel or any of the functions it calls invoke `make-scratch-XXXX`, then then kernel
 will accept additional arguments for the scratch memory Storage Handle. 
-
-Similarly, every invocation of `make-implicit-XXXX` adds at least two implicit args to the kernel.
 
 
 

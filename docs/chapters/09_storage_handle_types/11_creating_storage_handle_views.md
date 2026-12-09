@@ -1,20 +1,18 @@
 # Creating Storage Handle Views ✅
 
 
-Kernels cannot dynamically allocate memory. Crisp has four different ways
+Kernels cannot dynamically allocate memory. Crisp has three different ways
 of working with and around this limitation:
 
 - vector literals.  Small stack-based vectors that use registers ( `:private` addres space)
 - reinterpret view. Re-use existing storage.
-- `def-const-vec`. Read-only vector in the `:constant` address space. 
-- Side Channels: "scratch" and "implicit" storage handle views.
+- Side Channels: "scratch" storage handle views.
 
 These four approaches are quite different from one another, and each has advantages
 and disadvantages. And some work well together (like declaring a vector literal or constant vec, and then reinterpreting it as a `cell` or `matrix`).
 
 We'll discuss [vector literals](#vector-literals-val0-val1-val2--valn) and 
-[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and
-introduce [def-const-vec](#def-const-vec) and [Side Channels](#side-channel-storage-handles) later.
+[reinterpret view](#reinterpret-storage---make-xxxx) in the next two sections, and [Side Channels](#side-channel-storage-handles) later.
 
 
 

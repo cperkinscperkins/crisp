@@ -1,0 +1,21 @@
+;; VERIFY-AUTODIFF: x=3.0 atol=1e-3 expect.x=6.0
+;;
+;; Endeavour 219, D-219-4: bools in a differentiable kernel.  The comparison and the `not` that produce
+;; `big` / `small` give zero gradient to x; the float paths they choose between still differentiate.
+;;
+;;     big   = (> x 2.0)       true at x = 3, and the finite-difference step cannot flip it
+;;     small = (not big)       false
+;;     z = (if big (* x x) 0.0) + (if small x 0.0) = x^2   ->  dz/dx = 2x = 6
+
+(def-type in-ish  (cell float :address-space :global))
+(def-type out-ish (cell float :address-space :global))
+
+(def-kernel bool_branch_diff (x &out z)
+  (declare #'(in-ish &out out-ish))
+  (let ((v (~ x)))
+    (let ((big (> v 2.0)))
+      (declare (type big bool))
+      (let ((small (not big)))
+        (declare (type small bool))
+        (set! (~ z) (+ (if big (* v v) 0.0)
+                       (if small v 0.0)))))))

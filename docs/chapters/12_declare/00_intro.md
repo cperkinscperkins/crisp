@@ -16,36 +16,21 @@ For template usage, see the subequent section.
 
 | Name          | Example                     | Fun | Let | Description |
 |---------------|-----------------------------|-----| ----|-------------|
-| `type`        | `(type someVar int)`        | Yes | Yes | type of parameter or variable. See below for variadic example. |
-| `return-type` | `(return-type long)`        | Yes | No  | return type of a function. see below for multiple return values |
-| arrow form    | `#'(int int => float)`      | Yes | No  | declare the entire function signature in one expression |
-| `type-signature-of` | `(type-signature-of #'addInts)` | Yes | No | reuse type signature of another function as own | 
-| `use`         | `(use +image-mask+)`        | Yes | Yes | the context requires some constant storage vector / tensor |
-| `inline`      | `(inline)`                  | Yes | No  | asks that the compiler inline this function. |
-| `register`    | `(register <var0> <var1> ...)` | Yes | Yes | mark this var or parameter to be kept in register. Note that this cannot be guaranteed.|
-| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `global_size` requirements back to hoisting code |
-| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel `workgroup_size` requirements back to hoisting code |
-| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Yes | No | communicate kernel enqueue requirements back to hoisting code |
-| `uniform`     | `(uniform someVar)`         | Yes | Yes | declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is not. |
-| `constexpr`   | `(constexpr someVar)`       | Yes | Yes | delares that some param or variable must be compile time calculable. Compiler will error if it is not |
-| `to-uniform`  | `(to-uniform someVar)`      | No  | Yes | tells the compiler to MAKE the newly defined variable uniform across the entire workgroup. This is non-trivial. See [to-uniform](#to-uniform-) |
-| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | tells the compiler that this function is forward-only and should not be differentiated. Will not be compiled when the `-differentiate` flag is used. |
-| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
-| `max-registers` | `(max-registers 64)`        | Yes | No | On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
-|`warn-max-registers` | `(warn-max-registers 64)` | Yes | No | On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
-| `no-sroa` | `(no-sroa someVar)` |             | Yes | No | The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
+| `type`        | `(type someVar int)`        | Yes | Yes | ✅ type of parameter or variable. See below for variadic example. |
+| `return-type` | `(return-type long)`        | Yes | No  | ✅ return type of a function. see below for multiple return values |
+| arrow form    | `#'(int int => float)`      | Yes | No  | ✅ declare the entire function signature in one expression |
+| `global-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `global_size` requirements back to hoisting code |
+| `local-size` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel `workgroup_size` requirements back to hoisting code |
+| `num-groups` | see [Hoisting](#hoisting-and-enqueing-a-kernel)| Kernel Only | No | ✅ communicate kernel enqueue requirements back to hoisting code |
+| `uniform`     | `(uniform someVar)`         | Yes | Yes | ✅ declares that some param or variable must be uniform across the workgroup.  Compiler will error if it is PROVABLY divergent, otherwise just accepted as a promise from the end user. |
+| `forward-only` | see [Auto-Differentiation](#auto-differentiation-ad)| Yes | No | ✅ tells the compiler that this function is forward-only and should not be differentiated. Will not have a backward version produced when the `-differentiate` flag is used. |
+| `reduction-vjp` | `(reduction-vjp argmax-local-vjp)` | Yes | No | ✅ on the combiner of a dependent multi-variable reduction: names the local VJP that makes the reduction differentiable -- (own state, result, result adjoint) => own adjoint. See [Dependent Reductions](#2-dependent-reductions). |
+| `max-registers` | `(max-registers 64)`        | Kernel Only | No | ✅ On a kernel only. Limits the registers per thread: on PTX ptxas must fit the kernel and spills what does not fit. Also warns when the compiler's estimate exceeds it. See [max-registers](#max-registers--warn-max-registers-). |
+|`warn-max-registers` | `(warn-max-registers 64)` | Kernel Only | No | ✅ On a kernel only. Warns when the compiler's register estimate exceeds the budget, and changes nothing else. See [max-registers](#max-registers--warn-max-registers-). |
+| `no-sroa` | `(no-sroa someVar)` |         Kernel Only | No | ✅ The variable named (typicall a Storage Handle) will not be automatically expanded into its SROA components at the kernel boundary, but is instead brought over as a single constant memory struct. This can lower register usage, but is only available for storage handles that do NOT use mutable strides or offsets. | 
 
 
-<!--
-The following are under consideration and have yet to be fully defined:
 
-- inline
-- not-inline
-- (critical varName 100)  // how critical is this to NOT spill. 100== never 0== ok sure.
-  the problem here is that unless we have FULL control these are promises that can't
-  be kept.  just use 'register' in the interim. 
-
--->
 
 <!--
 This is a type function. It can be used in any position  a type could.  

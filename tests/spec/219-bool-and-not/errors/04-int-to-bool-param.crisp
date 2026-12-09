@@ -1,0 +1,19 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "expects a bool"
+;;
+;; Endeavour 219, D-219-3: int -> bool is NOT implicit outside a condition.  Passing an int where a bool
+;; parameter is declared is a type error; the message should suggest `(to-bool x)` or a comparison.
+;; Positive control: `(pick (to-bool n))` and `(pick (!= n 0))` both compile.
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-function pick (b)
+  (declare #'(bool => int))
+  (if b 10 20))
+
+(def-kernel k_arg (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((n (~ xs 2)))
+    (set! (~ out 0) (pick n))))

@@ -1066,8 +1066,10 @@
          *record-param-field-adjs*
          (gethash v *record-param-field-adjs*))
      (%handle-constructor-backward v expr emit-fn local-adj-fn adjoint-map))
+   ;; Endeavour 219 (D-219-4): (not x) is (= x 0), piecewise constant like the comparisons; "!=" is
+   ;; Crisp's not-equal (the list only had CL's "/=", so (!= a b) was "Function != is not differentiable").
    ((and (consp expr) (symbolp (car expr))
-         (member (symbol-name (car expr)) '("<" ">" "<=" ">=" "=" "/=") :test #'string=))
+         (member (symbol-name (car expr)) '("<" ">" "<=" ">=" "=" "/=" "!=" "NOT") :test #'string=))
      nil)
    ;; Endeavor 124 (AD issues) A1: value-producing if / if+ / when[+] / unless[+]
    ;; and value-producing let. These bind a compound expression to V; the seed
@@ -4159,8 +4161,8 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
         ((member name '("DIE" "R-T-ASSERT" "R-T-ASSERT-0" "R-T-OUTPUT" "R-T-OUTPUT-0" "%193-LOG-MESSAGE")
                  :test #'string=)
           nil)
-        ;; comparisons: 0 gradient — nothing propagates.
-        ((member name '("<" ">" "<=" ">=" "=" "/=") :test #'string-equal) nil)
+        ;; comparisons: 0 gradient — nothing propagates.  Endeavour 219: NOT and Crisp's "!=" too.
+        ((member name '("<" ">" "<=" ">=" "=" "/=" "!=" "NOT") :test #'string-equal) nil)
         ;; conditionals: the branches propagate, the CONDITION does not.
         ((member name '("IF" "IF+") :test #'string-equal)
           (union (%active-scalar-vars (caddr expr) env)

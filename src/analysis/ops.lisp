@@ -181,7 +181,8 @@
            :source-location location))
        (let ((promoted-left (if (equal left-type promoted-type) left-node (create-implicit-cast left-node promoted-type location)))
              (promoted-right (if (equal right-type promoted-type) right-node (create-implicit-cast right-node promoted-type location))))
-         (,node-constructor :type 'int :left-arg promoted-left :right-arg promoted-right :source-location location)))))
+         ;; Endeavour 219: a comparison is a bool (still i32 0/1 in codegen; bool widens to int).
+         (,node-constructor :type 'bool :left-arg promoted-left :right-arg promoted-right :source-location location)))))
 
 (defun try-constant-fold (node)
   "Attempts to reduce a semantic node to a semantic-literal if possible."
@@ -190,7 +191,7 @@
      (let ((l (try-constant-fold (semantic-lt-left-arg node)))
            (r (try-constant-fold (semantic-lt-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (< (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-lt-source-location node))
            node)))
@@ -198,7 +199,7 @@
      (let ((l (try-constant-fold (semantic-gt-left-arg node)))
            (r (try-constant-fold (semantic-gt-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (> (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-gt-source-location node))
            node)))
@@ -206,7 +207,7 @@
      (let ((l (try-constant-fold (semantic-le-left-arg node)))
            (r (try-constant-fold (semantic-le-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (<= (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-le-source-location node))
            node)))
@@ -214,7 +215,7 @@
      (let ((l (try-constant-fold (semantic-ge-left-arg node)))
            (r (try-constant-fold (semantic-ge-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (>= (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-ge-source-location node))
            node)))
@@ -222,7 +223,7 @@
      (let ((l (try-constant-fold (semantic-eq-left-arg node)))
            (r (try-constant-fold (semantic-eq-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (= (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-eq-source-location node))
            node)))
@@ -230,7 +231,7 @@
      (let ((l (try-constant-fold (semantic-neq-left-arg node)))
            (r (try-constant-fold (semantic-neq-right-arg node))))
        (if (and (typep l 'semantic-literal) (typep r 'semantic-literal))
-           (make-semantic-literal :value-type 'int
+           (make-semantic-literal :value-type 'bool
                                   :value (if (/= (semantic-literal-value l) (semantic-literal-value r)) 1 0)
                                   :source-location (semantic-neq-source-location node))
            node)))
@@ -1443,6 +1444,66 @@ set!  analyzer's behavior in analysis/structs.lisp."
                         :signature (first (gethash '%193-log-message *function-table*))
                         :source-location location)))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 219 -- bool, true / false, not and to-bool
+;;;; See tests/spec/219-bool-and-not/bool-and-not.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %219-refuse-float-condition (node what location)
+  "Endeavour 219 (D-219-2, BUG 164): a float is not a condition.  Errors when NODE's type is a float
+   category; WHAT names the form for the message (\"if\", \"not\", ...)."
+  (let* ((ty (get-single-value-type node))
+         (ct (and (symbolp ty) (gethash (resolve-type-alias ty) *crisp-types*))))
+    (when (and ct (eq (crisp-type-category ct) :float))
+      (log:debug "219: refusing float ~a as the condition of ~a" ty what)
+      (error 'crisp-compiler-error
+             :message (format nil "A ~(~a~) is not a condition (in ~a).  Crisp reads only a bool or an integer as true/false; write the comparison you mean, e.g. (> x 0.0) or (!= x 0.0)."
+                              ty what)
+             :source-location location))))
+
+(defun %219-truth-operand (expr env context location what)
+  "Endeavour 219: analyzes the single operand of (WHAT x) -- not / to-bool -- as a truth value: a bool
+   or an integer.  A literal NIL is false.  Returns (values node type)."
+  (%require-arity expr 1 what location)
+  (let* ((form (if (null (second expr)) 'false (second expr)))
+         (node (analyze-expression form env context (append location '(1))))
+         (ty (get-single-value-type node)))
+    (%219-refuse-float-condition node what location)
+    (let ((ct (and (symbolp ty) (gethash (resolve-type-alias ty) *crisp-types*))))
+      (unless (and ct (member (crisp-type-category ct) '(:signed-int :unsigned-int)))
+        (error 'crisp-type-error
+               :message (format nil "~a takes a bool or an integer; got ~a." what ty)
+               :source-location location)))
+    (values node ty)))
+
+(defun analyze-not-expression (expr env context location)
+  "Endeavour 219: (not x) -- x is a bool or an integer read as nonzero-is-true; the result is a bool.
+   It IS (= x 0) (D-219-4), reusing the comparison's node, codegen and zero gradient."
+  (multiple-value-bind (node ty) (%219-truth-operand expr env context location "not")
+    (log:debug "219: (not ~s) of type ~a analyzed as (= x 0)" (second expr) ty)
+    (make-semantic-eq :type 'bool :left-arg node
+                      :right-arg (make-semantic-literal :value-type ty :value 0 :source-location location)
+                      :source-location location)))
+
+(defun analyze-to-bool-expression (expr env context location)
+  "Endeavour 219 (D-219-3): (to-bool x) -- the explicit int -> bool conversion, (!= x 0) typed bool.
+   A float is refused like a float condition: write the comparison."
+  (multiple-value-bind (node ty) (%219-truth-operand expr env context location "to-bool")
+    (if (%bool-type-p ty)
+        node
+        (progn
+          (log:debug "219: (to-bool ~s) of type ~a analyzed as (!= x 0)" (second expr) ty)
+          (make-semantic-neq :type 'bool :left-arg node
+                             :right-arg (make-semantic-literal :value-type ty :value 0 :source-location location)
+                             :source-location location)))))
+
+(defun register-bool-analyzers ()
+  "Endeavour 219: registers NOT (CL:NOT -- :crisp-language imports it from CL) and TO-BOOL.
+   Called at the end of register-ops-analyzers."
+  (setf (gethash 'not *expression-analyzers*) 'analyze-not-expression)
+  (setf (gethash 'to-bool *expression-analyzers*) 'analyze-to-bool-expression)
+  (log:debug "219: registered not / to-bool analyzers"))
+
 (defun register-ops-analyzers ()
   "Registers all expression analyzer functions.
 Redefined for 082-atomics to add atomic RMW op analyzers.
@@ -1593,7 +1654,9 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
   (setf (gethash 'die *expression-analyzers*) #'analyze-die-expression)
   (setf (gethash '%193-log-message *expression-analyzers*) #'analyze-log-message-expression)
   ;; Endeavour 195: atomic-load / atomic-store!.
-  (register-195-atomic-access-analyzers))
+  (register-195-atomic-access-analyzers)
+  ;; Endeavour 219: not / to-bool.
+  (register-bool-analyzers))
 
 
 ;;;; ===========================================================================

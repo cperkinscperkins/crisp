@@ -124,6 +124,19 @@
                              (let ((arg-type (get-single-value-type node)))
                                (log:debug "STRUCT-CTOR ~a member ~a: arg-type=~a expected=~a"
                                           type-name (first member) arg-type expected-type)
+                               ;; Endeavour 219: a bool (e.g. a comparison, which was an int before 219)
+                               ;; widens into an int / uint / long / ulong member -- cast it, as the
+                               ;; derivation graph allows.  Every other mismatch stays exactly as strict.
+                               (when (and (not (type-equal-p arg-type expected-type))
+                                          (%bool-type-p arg-type)
+                                          (symbolp expected-type)
+                                          (types-assignable-p arg-type expected-type))
+                                 (log:debug "219: STRUCT-CTOR ~a member ~a: bool widened to ~a"
+                                            type-name (first member) expected-type)
+                                 (setf node (make-semantic-value-cast
+                                             :type expected-type :arg node
+                                             :source-location (append location (list (+ 2 i))))
+                                       arg-type expected-type))
                                ;; Type check with branded type promotion
                                (unless (type-equal-p arg-type expected-type)
                                  (let ((brand-def (is-brand-type-p expected-type)))

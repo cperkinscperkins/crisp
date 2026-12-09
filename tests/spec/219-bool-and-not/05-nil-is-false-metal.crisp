@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 2 3 103 0
+;;
+;; Endeavour 219 / BUG 165: `nil` in runtime code is `false`.  It used to crash the compiler with an SBCL
+;; type error.  Macros are why it must be accepted: a compile-time switch computed to NIL on the Lisp
+;; side lands in the expansion as a literal nil.
+;;
+;; xs is pre-filled 0 1 2 3, so d = 3:
+;;     out[0] = (if nil 1 2)               -> 2
+;;     out[1] = (with-bias nil d)          -> 3     expands to (+ d (if nil 100 0))
+;;     out[2] = (with-bias true d)         -> 103
+;;     out[3] = b = nil, declared bool     -> 0
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(defmacro with-bias (enabled x)
+  `(+ ,x (if ,enabled 100 0)))
+
+(def-kernel nil_runtime (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((d (~ xs 3))
+        (b nil))
+    (declare (type b bool))
+    (set! (~ out 0) (if nil 1 2))
+    (set! (~ out 1) (with-bias nil d))
+    (set! (~ out 2) (with-bias true d))
+    (set! (~ out 3) (if b 1 0))))

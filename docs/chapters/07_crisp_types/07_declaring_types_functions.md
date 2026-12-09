@@ -60,7 +60,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(&key :birds int :fish int :zombies int => NIL))
 
   (if (is-set? birds)    ;; <-- use is-set? to check if a variable is set or not.
-  ...)
+  ...))
 
 (def-function addSome (x &optional y)
   (declare (return-type NIL) (type x y int))
@@ -68,7 +68,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(int &optional int => NIL))
 
   (when (is-set? y)    ;; <-- is-set? to check 
-  ...)
+  ...))
 
 ; default values do not appear in type signature
 (def-function addSome (x &optional (y 30))
@@ -84,6 +84,7 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
   (declare #'(float => nil))   ; nil is return type
   ; OR
   (declare #'(float))          ; no need for return type
+  ...)
 
 ;; J - &out -- write-only-vectors
 (def-grid-function vector-add (A B &out C)

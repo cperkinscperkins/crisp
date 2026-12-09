@@ -39,28 +39,6 @@ Though there is no equivalent of `soa-vector` for records.
 - In contrast, kernels with records directly on the parameter boundary CAN be auto differentiated,
   though that would be unusual.
 
-<!-- IMPLEMENTATION NOTE
-  So make-XXXX for records is capturing register identities, not values.
-  This should work fine for 
-    - kernel arguments
-    - function arguments that originated as kernel arguments.
-    - memory (:global, :local etc)
 
-  But we have to be careful with temporaries, especially things that might 
-  be modelled with alloca:
-
-  (let ((someStruct (make-some-struct :x 10 :y 20))
-        (someValue  10)
-        (someRecord (make-some-record :vx someValue :vss someStruct)))
-      (return someRecord))   
-
-  If a record-of-a-struct "explodes-and-flattens" it to registers, that should be fine.
-  But otherwise the code above could have an implicit "use-after-free" or incorrect
-  reuse of    :vss someStruct   
-
-  Therefore record-of-struct "explodes-and-flattens" the struct to registers.  
--->
-
-> Implementation Note: consider changing `make-` to `marshall-` for `def-record`.
 
 

@@ -2,6 +2,8 @@
 
 `(op-popcount uint) => uint`
 
+<!-- NOTE:  THIS IS IMPLMEMENTED AS 'popcount' now, not 'op-popcount'.  DECIDE -->
+
 `op-popcount` counts the number of set bits in a binary integer.
 ```
 (op-popcount 3) -> (op-popcount  #b00000011) -> 2

@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 1 0 1 0
+;;
+;; Endeavour 219: the literals `true` and `false`, and a `let` declared `bool`.
+;;
+;;     out[0] = (if true 1 0)                     -> 1
+;;     out[1] = (if false 1 0)                    -> 0
+;;     out[2] = b = (< a d), declared bool        -> 1   (xs is pre-filled 0 1 2 3: 0 < 3)
+;;     out[3] = f = false, declared bool          -> 0
+;;
+;; out[2] and out[3] read their values from the buffer path so the test is not entirely constant-folded.
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel bool_literals (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((a (~ xs 0)) (d (~ xs 3)))
+    (let ((b (< a d))
+          (f false))
+      (declare (type b bool) (type f bool))
+      (set! (~ out 0) (if true 1 0))
+      (set! (~ out 1) (if false 1 0))
+      (set! (~ out 2) (if b 1 0))
+      (set! (~ out 3) (if f 1 0)))))

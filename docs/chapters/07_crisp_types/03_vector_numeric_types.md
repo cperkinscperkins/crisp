@@ -35,7 +35,7 @@ A simple way to make the type clear is use a type literal suffix on the first el
   ...)
 ```
 
-#### Dereferencing 📝
+#### Dereferencing ✅
 The subelements can be dereferences with the `x~`, `y~`, `z~` and `w~` functions, 
 and those can be used for `set!` as well.
 
@@ -45,17 +45,5 @@ and those can be used for `set!` as well.
     (set! (w~ my-svec) six)) ;; last element is now '6' instead of '8'
 ```
 
-#### Swizzles 📝
-Furthermore, Crisp supports "swizzles" (like `xyyy~`)
 
-```
-(let ((my-svec ##(5 6 7 9))
-      (all-six          (yyyy~ my-svec))
-      (tail-part      #(0 0)))
-  (declare (type my-svec short4) (type tail-part short2))
-  (set! (xy~ tail-part) (zw~ my-svec))
-  ; OR
-  (set! tail-part (zw~ my-svec))
-   ...  )
-```
 
