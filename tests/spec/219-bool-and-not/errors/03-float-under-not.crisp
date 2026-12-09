@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "write the comparison you mean"
+;;
+;; Endeavour 219, D-219-2: `not` takes a condition, so it refuses a float under the same rule as `if`.
+;; Positive control: `(not (!= v 0.0))` compiles.
+
+(def-type fvec-t (vector float :address-space :global :align :compact))
+(def-type ivec-t (vector int   :address-space :global :align :compact))
+
+(def-kernel k_neg (xs &out out)
+  (declare #'(fvec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((v (~ xs 0)))
+    (set! (~ out 0) (if (not v) 1 0))))

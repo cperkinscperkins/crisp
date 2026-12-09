@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "T is the template type name"
+;;
+;; Endeavour 219 / BUG 165 plan (2026-11-18): runtime `nil` is accepted as false, but `t` is refused.
+;; In Crisp, `T` names the template type, so the message points the author to `true`.
+;; Positive control: the same kernel with `true` in place of `t` compiles (01-bool-literals-metal).
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel k_lit (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (set! (~ out 0) (if t (~ xs 1) 0)))

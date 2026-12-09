@@ -12529,14 +12529,6 @@ do to maximize compilation performance.
 
 
 
-#### Compile API
-
-To compile kernels from a running program -- strings in, binaries and launch facts out -- use
-the [Compile API](#compile-api).  It keeps compiler processes warm between compiles.
-
-
-
-
 #### multiple .crisp files
 
 `$ crisp-compile.exe library.crisp app.crisp`
@@ -12549,6 +12541,12 @@ are ALWAYS order sensitive, multi-pass or single-pass.
 #### .bc files for FFI linking
 
 Also `--link-bitcode=` flag. 
+
+#### Compile API
+
+To compile kernels from a running program -- strings in, binaries and launch facts out -- use
+the [Compile API](#compile-api).  It keeps compiler processes warm between compiles.
+
 
 
 

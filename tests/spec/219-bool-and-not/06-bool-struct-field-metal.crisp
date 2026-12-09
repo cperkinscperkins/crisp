@@ -1,0 +1,37 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 5 0 1 0
+;;
+;; Endeavour 219: a `bool` field in a def-struct (4 bytes, D-219-1), built from a comparison and from a
+;; literal, then read back through the accessor and passed to a bool parameter.
+;;
+;; xs is pre-filled 0 1 2 3:
+;;     g1 = (make-Gate :on (< a d) :weight 5)   a=0 d=3  -> on = true
+;;     g2 = (make-Gate :on false   :weight 7)
+;;     out[0] = (gated g1)          -> 5
+;;     out[1] = (gated g2)          -> 0
+;;     out[2] = (Gate-on g1)        -> 1    (bool widens to int)
+;;     out[3] = (Gate-on g2)        -> 0
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-struct Gate
+  (on bool)
+  (weight int))
+
+(def-function gated (g)
+  (declare #'(Gate => int))
+  (if (Gate-on g) (Gate-weight g) 0))
+
+(def-kernel bool_struct_field (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((a (~ xs 0)) (d (~ xs 3)))
+    (let ((g1 (make-Gate :on (< a d) :weight 5))
+          (g2 (make-Gate :on false :weight 7)))
+      (set! (~ out 0) (gated g1))
+      (set! (~ out 1) (gated g2))
+      (set! (~ out 2) (Gate-on g1))
+      (set! (~ out 3) (Gate-on g2)))))

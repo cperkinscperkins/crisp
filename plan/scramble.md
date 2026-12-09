@@ -46,10 +46,10 @@ NEXT  (housekeeping-oct)
 - [x] MMA benchmarking of new quantized ints and microfloat bloacks
 - - PLAN ??
 - - HouseKeeping
-- - - [ ] make a future-directions.md.  Or maybe rename topology.md
-- - - [ ] move all the "after 1.0" sections out of ideal_001.md into future-directions.md
-- - - [ ] go through idea_001.csv/.md and audit the markings. Remove when not relevant. Update.
-- - - [ ] rerun extract script.
+- - - [x] make a future-directions.md.  Or maybe rename topology.md
+- - - [x] move all the "after 1.0" sections out of ideal_001.md into future-directions.md
+- - - [x] go through idea_001.csv/.md and audit the markings. Remove when not relevant. Update.
+- - - [x] rerun extract script.
 - - [ ] bool support
 - - - [ ] bool needs to be a real type.  Works in let now, but not as arg or return type.
 - - - [ ] Add true / false literals, as well as "not" form .

@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 1 0
+;;
+;; Endeavour 219: `and` / `or` over typed bools, used as values.  When both operands are bool the
+;; result is a bool, stored here through the implicit bool -> int widening.
+;;
+;; xs is pre-filled 0 1 2 3; p = (< a b) = true, q = (> c d) = false:
+;;     out[0] = (and p q)             -> 0
+;;     out[1] = (or  p q)             -> 1
+;;     out[2] = (and p (not q))       -> 1
+;;     out[3] = (or  q (not p))       -> 0
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel bool_and_or (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((a (~ xs 0)) (b (~ xs 1)) (c (~ xs 2)) (d (~ xs 3)))
+    (let ((p (< a b))
+          (q (> c d)))
+      (declare (type p bool) (type q bool))
+      (set! (~ out 0) (and p q))
+      (set! (~ out 1) (or p q))
+      (set! (~ out 2) (and p (not q)))
+      (set! (~ out 3) (or q (not p))))))

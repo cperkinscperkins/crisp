@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 0 1 1
+;;
+;; Endeavour 219: `(not x)`.  It accepts a bool or an int (read as nonzero-is-true) and always returns
+;; a bool: it means (== x 0), whichever type its argument has (D-219-4).
+;;
+;; xs is pre-filled 0 1 2 3, so a=0 b=1 c=2 d=3:
+;;     out[0] = (if (not (< a b)) 1 0)       not of a comparison (true)   -> 0
+;;     out[1] = (if (not c) 1 0)             not of a nonzero int        -> 0
+;;     out[2] = (if (not a) 1 0)             not of a zero int           -> 1
+;;     out[3] = (not (> a b))                not used as a VALUE; bool widens to int  -> 1
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel not_forms (xs &out out)
+  (declare #'(ivec-t &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((a (~ xs 0)) (b (~ xs 1)) (c (~ xs 2)))
+    (set! (~ out 0) (if (not (< a b)) 1 0))
+    (set! (~ out 1) (if (not c) 1 0))
+    (set! (~ out 2) (if (not a) 1 0))
+    (set! (~ out 3) (not (> a b)))))

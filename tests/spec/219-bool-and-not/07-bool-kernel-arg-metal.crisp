@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 1 0 1 11
+;;
+;; Endeavour 219: a `bool` KERNEL argument.  At the ABI it is a 4-byte int (D-219-1: OpenCL C forbids
+;; bool kernel params, and 4 bytes matches the struct field), and the kernel entry normalizes it to 0/1
+;; (D-219-5), so a caller passing any nonzero int still gets exactly `true`.
+;;
+;; The generated launchers set a scalar argument at index i to i + 42, so `flag` (index 0) arrives as 42.
+;; Before 219 the launchers declared it a 1-byte C `bool`, which does not match a 4-byte kernel parameter.
+;;     out[0] = (if flag 1 0)        -> 1
+;;     out[1] = (if (not flag) 1 0)  -> 0
+;;     out[2] = (to-int flag)        -> 1     NOT 42: the entry normalized it
+;;     out[3] = (+ flag 10)          -> 11    implicit widening, also normalized
+
+(def-type ivec-t (vector int :address-space :global :align :compact))
+
+(def-kernel bool_kernel_arg (flag &out out)
+  (declare #'(bool &out ivec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (set! (~ out 0) (if flag 1 0))
+  (set! (~ out 1) (if (not flag) 1 0))
+  (set! (~ out 2) (to-int flag))
+  (set! (~ out 3) (+ flag 10)))
