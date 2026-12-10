@@ -223,9 +223,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - (%INSTANTIATE-TEMPLATE-IF-NEEDED BASE-TYPE TEMPLATE-ARGS MANGLED-NAME)  types/validation.lisp
 - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM FORM LOCATION VISITOR-FN)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM-BASE FORM LOCATION VISITOR-FN)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - (%PROCESS-DECLAIM FORM)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM FORM LOCATION VISITOR-FN)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - (%208-REWRITE-BLOCK-KERNEL FORM)  mma.lisp
 - - - - - - - - - - - - - - - - - - - - - (%208-PARSE-SCALE-LAYOUTS NAME PARAMS BODY)  mma.lisp
 - - - - - - - - - - - - - - - - - - - - - - (%208-PARAM-NAMES PARAMS)  mma.lisp
@@ -254,6 +251,16 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - (%208-SYM= X NAME)  mma.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - (%208-BLOCK-STEP INFO)  mma.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - (%208-RW-LIST LIST TILES)  mma.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - (%220-INSTANTIATE-DECLARED-HANDLE-TYPES FORM)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - (%220-STORAGE-HANDLE-SPEC-P SPEC)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - (%220-TEMPLATED-ALIAS-APPLICATION-P SPEC)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - (%220-TEMPLATE-ALIAS-APPLICATION-P SPEC)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - (%220-TEMPLATE-ALIAS-APPLICATION-P SPEC)  environment.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - (%220-CHECK-TEMPLATE-ALIAS-ARITY SPEC FORM)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM-BASE FORM LOCATION VISITOR-FN)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - (%PROCESS-DECLAIM FORM)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM FORM LOCATION VISITOR-FN)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - (COMPILE-DEF-FUNCTION FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - (REGISTER-FUNCTION-SIGNATURE FORM LOCATION)  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - (%REFUSE-OPERATOR-DEFINITION FORM LOCATION)  environment.lisp
@@ -1553,6 +1560,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - (%TREE-HAS-FUNCALL-P TREE TARGET-SYM)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - (%REGISTER-HOF-ENTRY NAME TYPE-DESC PARAMS FN-PARAM-IDX FN-PARAM-SYM FLOAT-PARAM-SYMS CLEAN-BODY N-FLOAT-PARAMS N-RETURN)  analysis/core.lisp
 - - - - - - - - - - - - - - (PARSE-TYPE-SPECIFIER SPEC)  environment.lisp [RECURSION]
+- - - - - - - - - - - - - - (%220-EXPAND-TEMPLATE-ALIAS-APPLICATION SPEC)  environment.lisp
 - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
 - - - - - - - - - - - - - - (BRAND-ACTIVE-P BRAND-DEF)  types/brand.lisp [See above]
 - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
@@ -1593,6 +1601,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - (%HP-UNQUOTE V)  hardware-profile.lisp
 - - - - - - - - - - - (%HP-PARSE-SIZE V)  hardware-profile.lisp
 - - - - - - - - - - - (%HP-3-POS-INTS-P X)  hardware-profile.lisp
+- - - - - - - (%220-REGISTER-BUILTIN-HANDLE-ALIASES)  compiler.lisp
 - - - - - - (INITIALIZE-DEBUG-CONTEXT MODULE DI-BUILDER FILEPATH) :CRISP.MAIN  main.lisp
 - - - - - - (%COMPILE-FILES-SINGLE-PASS FILES MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT) :CRISP.MAIN  main.lisp
 - - - - - - - (%193-WITH-READ-FILE (PATH) &BODY BODY)  reader.lisp
@@ -1712,6 +1721,13 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - (%PHYSICAL-ARRAY-SPLIT TYPE-SPEC)  metadata-val.lisp [See above]
 - - - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp
 - - - - - - - - - - - (%HOST-VISIBLE-TYPE TYPE-SPEC)  metadata.lisp
+- - - - - - - - - - - - (%220-NAME-TEMPLATE-ALIAS-APPLICATIONS SPEC)  metadata.lisp
+- - - - - - - - - - - - - (%220-TEMPLATE-ALIAS-APPLICATION-P SPEC)  environment.lisp [See above]
+- - - - - - - - - - - - - (%220-EXPAND-SPECIALIZATIONS SPEC)  metadata.lisp
+- - - - - - - - - - - - - - (%220-TEMPLATE-ALIAS-APPLICATION-P SPEC)  environment.lisp [See above]
+- - - - - - - - - - - - - - (%220-EXPAND-SPECIALIZATIONS SPEC)  metadata.lisp [RECURSION]
+- - - - - - - - - - - - - - (%220-EXPAND-TEMPLATE-ALIAS-APPLICATION SPEC)  environment.lisp [See above]
+- - - - - - - - - - - - - (%220-SPECIALIZATION-NAME SPEC)  metadata.lisp
 - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
 - - - - - - - - - - (%HP-SCRATCH-ELEM-BYTES ELEM-TYPE)  hardware-profile.lisp
 - - - - - - - - (%HP-REPORT-SHARED-MEMORY KERNEL-NAME PROFILE)  hardware-profile.lisp
@@ -1813,6 +1829,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
 - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - (%220-TEMPLATE-ALIAS-APPLICATION-P SPEC)  environment.lisp [See above]
+- - - - - - - - - (%220-NAME-TEMPLATE-ALIAS-APPLICATIONS SPEC)  metadata.lisp [See above]
 - - - - - - - - (%BWD-FIXUP-DECLARED-TYPES BWD-K-NAME)  metadata.lisp
 - - - - - - - - - (%BWD-RESOLVE-TYPE TYPE-SPEC &OPTIONAL NEW-ACCESS)  metadata.lisp
 - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
@@ -1820,6 +1838,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp [See above]
 - - - - - - - - - (PRINT-WITHOUT-PACKAGES OBJ STREAM)  metadata.lisp
 - - - - - - - - - (%HOST-VISIBLE-TYPE TYPE-SPEC)  metadata.lisp [See above]
+- - - - - - - - - (%220-EXPAND-SPECIALIZATIONS SPEC)  metadata.lisp [See above]
 - - - - - - - - (SERIALIZE-STRUCTS STREAM STRUCTS-HASH)  metadata.lisp
 - - - - - - - - - (%SERIALIZE-RECORDS STREAM STRUCTS-HASH)  metadata.lisp
 - - - - - - - - - - (SORT-STRUCTS-BY-DEPENDENCY STRUCT-NAMES)  metadata.lisp
@@ -4532,6 +4551,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
                                                               TARGETS-P))  metadata-val.lisp [See above]
 
 - (VALIDATE-14-PHYSICAL-SIGNATURE PATHS)  metadata.lisp
+
+- (VALIDATE-220-HANDLE-TYPES-RESOLVABLE METADATA-PATH)  metadata-val.lisp
 
 - (VALIDATE-ADDITION-CHAIN-RULE IR-PATH)  metadata-val.lisp
 - - (VALIDATE-GENERIC-GRAD-SIGNATURE IR-PATH FORWARD-NAME EXPECTED-COMMAS)  metadata-val.lisp

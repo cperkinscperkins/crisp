@@ -1,8 +1,8 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-09T05:28:44.347526Z
+Generated on 2026-12-10T06:05:48.890322Z
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
 ### DEFUN `%MMTS-ACCUMULATOR-MAP-TARGET`
 - **Args**: `(REDUCTION-BODY C-TILE)`
@@ -1472,7 +1472,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\core.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\core.lisp`
 
 ### DEFVAR `*IN-LANE-DIVERGENT*`
 
@@ -1943,10 +1943,38 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
+### DEFUN `%220-TEMPLATED-ALIAS-APPLICATION-P`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  T if SPEC is an application of a TEMPLATED def-type alias -- one registered with  >    template parameters, e.g. (in-vec float :compact).  A list headed by a plain alias, such as the  >    function type (bar => bar), is not.
+
+
+---
+### DEFUN `%220-STORAGE-HANDLE-SPEC-P`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  T if SPEC is a storage-handle type written out -- a list headed by CELL, VECTOR,  >    MATRIX or TENSOR -- or an application of a TEMPLATED def-type alias, e.g. (in-vec float :compact)  >    (%220-templated-alias-application-p).  Plain aliases are left to the analyzer.
+
+
+---
+### DEFUN `%220-CHECK-TEMPLATE-ALIAS-ARITY`
+- **Args**: `(SPEC FORM)`
+
+  > Endeavour 220.  Refuse SPEC, an application of a templated def-type alias inside FORM (a def-kernel or  >    def-function), when it gives fewer arguments than the alias has template parameters -- e.g.  >    (in-vec float) for (in-vec ELEMENT-TYPE ALIGN).  Without this the expansion died inside PAIRLIS with  >    'The lists of keys and data are of unequal length'.  The message shows the full shape, and the legal  >    aligns when a parameter is named ALIGN (the built-ins).  Parameter lists carrying lambda keywords  >    (&optional ..) are left alone.
+
+
+---
+### DEFUN `%220-INSTANTIATE-DECLARED-HANDLE-TYPES`
+- **Args**: `(FORM)`
+
+  > Endeavour 220.  Before the def-kernel / def-function FORM is visited, run valid-type-p on every  >    storage-handle type its declarations name (%220-storage-handle-spec-p), so the handle's record -- with  >    its accessor functions, e.g. length__tensor_float_1_global_compact_last -- is instantiated now, at  >    top-level time, exactly as a def-type form instantiates it.  Without this, a type that reached a kernel  >    only inline or through a template application left those accessors declared but never defined.  >    An application of a templated alias with too few arguments is refused first  >    (%220-check-template-alias-arity).  Otherwise best effort: a type that fails here is left for the  >    analyzer, which reports it properly.
+
+
+---
 ### DEFUN `VISIT-TOPLEVEL-FORM`
 - **Args**: `(FORM LOCATION VISITOR-FN)`
 
-  > Endeavour 208 wrapper: a def-function form passes through %208-rewrite-block-kernel (scale-layout  >    declarations; block scratch tiles) before both passes see it; then the original walker.
+  > Endeavour 208 wrapper: a def-function form passes through %208-rewrite-block-kernel (scale-layout  >    declarations; block scratch tiles) before both passes see it; then the original walker.  >   >    Endeavour 220: the storage-handle types declared by a def-kernel form (before it expands and explodes  >    its handles into scalars) or a def-function form are instantiated first  >    (%220-instantiate-declared-handle-types), as a def-type form would instantiate them.
 
 
 ---
@@ -2396,7 +2424,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\ops.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\ops.lisp`
 
 ### DEFUN `%NARY-FOLD-LEFT`
 - **Args**: `(EXPR)`
@@ -3728,7 +3756,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
 
 ### DEFUN `GET-ARRAY-ELEMENT-TYPE`
 - **Args**: `(TYPE)`
@@ -4107,7 +4135,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\anf-transform.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\anf-transform.lisp`
 
 ### DEFVAR `*ANF-COUNTER*`
 
@@ -4304,7 +4332,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\api.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\api.lisp`
 
 ### DEFVAR `*API-TEMP-ROOT*`
 
@@ -4623,7 +4651,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\autodiff.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\autodiff.lisp`
 
 ### DEFUN `%VJP-VIA-TILE-BODY-MAP`
 - **Args**: `(FORM)`
@@ -6305,7 +6333,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
 
 ### DEFUN `%COOP-LENGTH`
 - **Args**: `(BUILDER MODULE MAT-VAL ELEM-LLVM ROWS COLS USE)`
@@ -8448,7 +8476,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
 
 ### DEFPARAMETER `*CACHED-INT32-TYPE*`
 
@@ -8519,7 +8547,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\compiler.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\compiler.lisp`
 
 ### DEFVAR `*GRID-FUNCTIONS*`
 
@@ -9085,13 +9113,25 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
+### DEFPARAMETER `*220-BUILTIN-HANDLE-ALIASES-SOURCE*`
+
+  > Endeavour 220.  The built-in in-XXXX / out-XXXX storage-handle aliases, as Crisp source.  Read in the  >    :crisp-language package and evaluated, they register exactly what the same forms in a user's file  >    would -- so a user's own (def-type in-vec ...) simply replaces one for that compile.
+
+
+---
+### DEFUN `%220-REGISTER-BUILTIN-HANDLE-ALIASES`
+
+  > Endeavour 220.  Register the built-in in-vec / out-vec / in-mat / out-mat / in-cell / out-cell  >    templated aliases (*220-builtin-handle-aliases-source*).  initialize-compiler clears both alias  >    tables, so this runs after every clear.
+
+
+---
 ### DEFUN `INITIALIZE-COMPILER`
 - **Args**: `(&KEY (LOG-LEVEL OFF) (RUNTIME-CHECKS NIL) (DIFFERENTIATE NIL)
               (MATH-PRECISION IEEE) (FORCE-MATH-PRECISION NIL)
               (DENORMAL-HANDLING PRESERVE) (HARDWARE-PROFILE NIL)
               (LOGGING-OUTPUT NIL) (LOGGING-SIZE NIL))`
 
-  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).
+  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).  >    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.
 
 
 ---
@@ -9155,7 +9195,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\enums.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\enums.lisp`
 
 ### DEFMACRO `DEF-ENUMERATION`
 - **Args**: `(NAME &REST SPECS)`
@@ -9168,7 +9208,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 - **Args**: `(X)`
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\environment.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\environment.lisp`
 
 ### DEFUN `PARSE-FUNCTION-DECLARATIONS`
 - **Args**: `(PARAMS DECLARATIONS)`
@@ -9309,6 +9349,20 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
+### DEFUN `%220-EXPAND-TEMPLATE-ALIAS-APPLICATION`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  The expansion of SPEC, an application of a (templated) def-type such as  >    (in-vec float :compact): the alias body with its template parameters replaced by the leading  >    arguments, and any further arguments (extra keys, e.g. :cache :streaming) appended.  The same  >    expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp.
+
+
+---
+### DEFUN `%220-TEMPLATE-ALIAS-APPLICATION-P`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  T if SPEC is an application of a def-type alias, e.g. (in-vec float :compact) or  >    (my-cell :address-space :local): a list headed by a non-keyword symbol registered in  >    *crisp-template-aliases*.  Storage-handle constructors (vector, cell ..) and struct types are not  >    aliases, so they never match.
+
+
+---
 ### DEFUN `PARSE-TYPE-SPECIFIER`
 - **Args**: `(SPEC)`
 
@@ -9351,7 +9405,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\errors.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\errors.lisp`
 
 ### DEFPARAMETER `*UNSUPPORTED-FORM-HINTS*`
 
@@ -9366,7 +9420,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\globals.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\globals.lisp`
 
 ### DEFVAR `*REGISTER-TILE-ELEMS*`
 
@@ -9470,7 +9524,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hardware-profile.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hardware-profile.lisp`
 
 ### DEFPARAMETER `*HARDWARE-PROFILE-SCHEMA*`
 
@@ -9621,7 +9675,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-cuda\main.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-cuda\main.lisp`
 
 ### DEFVAR `*MMA-SWIZZLE-DESCRIBES*`
 
@@ -10205,9 +10259,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-cuda\package.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-cuda\package.lisp`
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-l0\main.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-l0\main.lisp`
 
 ### DEFVAR `*L0-SELECTED-REGISTERS-PER-THREAD*`
 
@@ -10703,9 +10757,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist-l0\package.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist-l0\package.lisp`
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\codegen-base.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\codegen-base.lisp`
 
 ### DEFUN `CRISP-TYPE-TO-CPP-TYPE`
 - **Args**: `(CRISP-TYPE)`
@@ -10896,7 +10950,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\common.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\common.lisp`
 
 ### DEFUN `PARSE-METACRISP-FILE`
 - **Args**: `(FILEPATH)`
@@ -10980,9 +11034,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\package.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\package.lisp`
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\hoist\source-mode.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\hoist\source-mode.lisp`
 
 ### DEFVAR `*HOIST-KERNEL-SOURCE-MODE*`
 
@@ -11102,7 +11156,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\llvm-bindings.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\llvm-bindings.lisp`
 
 ### DEFUN `LLVM-BFLOAT-TYPE`
 
@@ -11263,7 +11317,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 ### DEFCONSTANT `+LLVM-FAST-MATH-ALL+`
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\macros.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\macros.lisp`
 
 ### DEFMACRO `LET`
 - **Args**: `(BINDINGS &BODY BODY)`
@@ -12112,7 +12166,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\main.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\main.lisp`
 
 ### DEFUN `PRINT-COMPILER-ERROR`
 - **Args**: `(C FILENAME)`
@@ -12280,7 +12334,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\mangling.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\mangling.lisp`
 
 ### DEFVAR `*TEMPLATE-ARITY-LOOKUP-FN*`
 
@@ -12362,7 +12416,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\metadata-val.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\metadata-val.lisp`
 
 ### DEFMACRO `DEFINE-FORWARD-ONLY-VALIDATOR`
 - **Args**: `(NAME ARGS &BODY BODY)`
@@ -13011,7 +13065,14 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\metadata.lisp`
+### DEFUN `VALIDATE-220-HANDLE-TYPES-RESOLVABLE`
+- **Args**: `(METADATA-PATH)`
+
+  > Endeavour 220 spec validator.  METADATA-PATH is a .metacrisp path, or a list of them (one per kernel).  >    Every storage-handle parameter (one carrying :address-space) of every kernel must have a :type that a  >    metacrisp reader can resolve: following alias NAMES through the :aliases block must end in a list  >    headed by VECTOR, MATRIX, CELL or TENSOR.  An unexpanded specialization such as (in-vec float :compact)  >    fails -- that is the pre-220 bug.  Also fails if no storage-handle parameter was checked at all.
+
+
+---
+## File: `C:\Users\cperk\Documents\crisp-man\src\metadata.lisp`
 
 ### DEFUN `%MODULE-USES-CLUSTER-REACH-P`
 
@@ -13042,6 +13103,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 ### DEFUN `COLLECT-KERNEL-DEPENDENCIES`
 - **Args**: `(KERNEL-NAMES)`
 
+  > Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their  >    declared parameter types reach, for the .metacrisp.  >   >    Endeavour 220: after the original walk, every specialization of a templated alias in a declared  >    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the  >    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is  >    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+
+
 ---
 ### DEFUN `SORT-STRUCTS-BY-DEPENDENCY`
 - **Args**: `(STRUCT-NAMES)`
@@ -13061,15 +13125,39 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
+### DEFUN `%220-SPECIALIZATION-NAME`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  The implicit name of the specialization SPEC: the alias name and every argument  >    (flattened) joined by underscores, in the alias's package -- (in-vec float :compact) =>  >    IN-VEC_FLOAT_COMPACT, (in-vec float :compact :cache (:streaming :prefetch 256)) =>  >    IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs.
+
+
+---
+### DEFUN `%220-EXPAND-SPECIALIZATIONS`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  SPEC with every specialization of a def-type alias replaced, recursively, by its full  >    expansion (%220-expand-template-alias-application) -- no names.  (out-vec float :compact) =>  >    (vector float :align :compact :address-space :global).  Used for alias TARGETS in the .metacrisp.
+
+
+---
+### DEFUN `%220-NAME-TEMPLATE-ALIAS-APPLICATIONS`
+- **Args**: `(SPEC)`
+
+  > Endeavour 220.  SPEC with every specialization of a def-type alias replaced by a NAMED plain alias,  >    e.g. (in-vec float :compact) => IN-VEC_FLOAT_COMPACT, registered in *crisp-type-aliases* /  >    *crisp-template-aliases* exactly as a plain def-type would be, with its FULL expansion as the target  >    (%220-expand-specializations).  Used for a parameter's :type in the .metacrisp.  >    Idempotent: a name already registered with the same expansion is reused; a clash with a DIFFERENT  >    expansion (a user alias that happens to carry the generated name) gets a numeric suffix.
+
+
+---
 ### DEFUN `%HOST-VISIBLE-TYPE`
 - **Args**: `(TYPE-SPEC)`
 
-  > TYPE-SPEC with every derived NUMERIC type replaced by its primitive.  A hoist reads metadata alone  >    and has no type registry, so `(vector q-c ..)` reached the generated C++ as an undeclared `q_c`  >    (endeavour 202).  The primitive is the true host ABI.  Derived STRUCT types are left alone: their  >    name is what the host's struct lookup wants.
+  > TYPE-SPEC with every derived NUMERIC type replaced by its primitive.  A hoist reads metadata alone  >    and has no type registry, so `(vector q-c ..)` reached the generated C++ as an undeclared `q_c`  >    (endeavour 202).  The primitive is the true host ABI.  Derived STRUCT types are left alone: their  >    name is what the host's struct lookup wants.  >    Endeavour 220: first, every specialization of a templated alias, e.g. (in-vec float :compact), is  >    replaced by its implicit NAME (%220-name-template-alias-applications): a metacrisp reader resolves  >    alias names only.
 
 
 ---
 ### DEFUN `SERIALIZE-ALIASES`
 - **Args**: `(STREAM ALIASES-HASH)`
+
+  > Writes the .metacrisp (:aliases ..) section: one (def-type NAME TARGET) per alias in ALIASES-HASH,  >    sorted by name, TARGET in its host-visible form (%host-visible-type).  >   >    Endeavour 220: TARGET is written with every specialization of a templated alias fully expanded  >    (%220-expand-specializations), never as a name -- the L0 hoist emits a C++ typedef for an alias whose  >    target is a symbol, which is right for (def-type iii int) and wrong for a storage handle.
+
 
 ---
 ### DEFUN `%SERIALIZE-RECORDS`
@@ -13193,7 +13281,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\mma.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\mma.lisp`
 
 ### DEFUN `%MAP-ELEMENTS-FN-NAME`
 - **Args**: `(FN-FORM)`
@@ -15243,9 +15331,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\package.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\package.lisp`
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\parameters.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\parameters.lisp`
 
 ### DEFSTRUCT `PARAMETER-DEF`
 
@@ -15253,7 +15341,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\reader.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\reader.lisp`
 
 ### DEFVAR `*193-READ-FILE*`
 
@@ -15292,7 +15380,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\semantic.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\semantic.lisp`
 
 ### DEFSTRUCT `CRISP-TYPE`
 
@@ -15687,7 +15775,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\session.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\session.lisp`
 
 ### DEFSTRUCT `COMPILER-SESSION`
 
@@ -15713,9 +15801,9 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\specials.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\specials.lisp`
 
-## File: `c:\Users\cperk\Documents\crisp-man\src\struct-definitions.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\struct-definitions.lisp`
 
 ### DEFSTRUCT `CRISP-STRUCT-DEFINITION`
 
@@ -15741,7 +15829,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\structs.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\structs.lisp`
 
 ### DEFUN `%STRUCT-NATIVE-ALIGNMENT`
 - **Args**: `(STRUCT-NAME)`
@@ -15860,7 +15948,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\templates.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\templates.lisp`
 
 ### DEFVAR `*PARTIAL-TEMPLATE-INSTANTIATIONS*`
 
@@ -16035,7 +16123,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\type-checker.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\type-checker.lisp`
 
 ### DEFUN `GET-PROMOTED-TYPE`
 - **Args**: `(TYPE-A-NAME TYPE-B-NAME)`
@@ -16072,7 +16160,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\types\brand.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\types\brand.lisp`
 
 ### DEFVAR `*BRAND-INSTANCE-CACHE*`
 
@@ -16168,12 +16256,12 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\types\definitions.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\types\definitions.lisp`
 
 ### DEFSTRUCT `ENUMERATION-DEF`
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\types\hierarchy.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\types\hierarchy.lisp`
 
 ### DEFVAR `*TYPE-DERIVATION-GRAPH*`
 
@@ -16411,7 +16499,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\types\registry.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\types\registry.lisp`
 
 ### DEFUN `%ARCH-SUPPORTS-CLUSTERS-P`
 - **Args**: `(ARCH)`
@@ -16658,7 +16746,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\types\validation.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\types\validation.lisp`
 
 ### DEFUN `EXCLUDED-TEMPLATE-BASE-TYPE-P`
 - **Args**: `(BASE-TYPE)`
@@ -16900,7 +16988,7 @@ Generated on 2026-12-09T05:28:44.347526Z
 
 
 ---
-## File: `c:\Users\cperk\Documents\crisp-man\src\utils.lisp`
+## File: `C:\Users\cperk\Documents\crisp-man\src\utils.lisp`
 
 ### DEFMACRO `LET-D`
 - **Args**: `(BINDINGS &BODY BODY)`

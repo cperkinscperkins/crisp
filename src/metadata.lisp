@@ -81,6 +81,13 @@
 ;;; ---------------------
 
 (defun collect-kernel-dependencies (kernel-names)
+  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
+   declared parameter types reach, for the .metacrisp.
+
+   Endeavour 220: after the original walk, every specialization of a templated alias in a declared
+   parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
+   name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases."
   (let ((used-aliases (make-hash-table :test 'eq))
         (used-structs (make-hash-table :test 'eq))
         (seen-types (make-hash-table :test 'equal))
@@ -142,6 +149,22 @@
                                         (not (string-equal (symbol-name mangled) "STORAGE"))
                                         (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled))))
                                    (push mangled work-list))))))))))
+    ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
+    (labels ((visit (spec)
+               (cond
+                 ((%220-template-alias-application-p spec)
+                  (let ((name (%220-name-template-alias-applications spec)))
+                    (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
+                    (setf (gethash name used-aliases) t)))
+                 ((consp spec) (mapc #'visit spec)))))
+      (dolist (k-name kernel-names)
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (visit (if (consp param-pair) (cdr param-pair) param-pair)))
+              (dolist (sig (gethash k-name *function-table*))
+                (dolist (param-def (function-signature-parameters sig))
+                  (visit (parameter-def-type param-def))))))))
     (values used-aliases used-structs)))
 
 (defun sort-structs-by-dependency (struct-names)
@@ -220,6 +243,61 @@
     (prin1 obj stream)))
 
 ;;;; ----------------------------------------------------------------------
+;;;; Endeavour 220 -- named specializations of templated aliases in the .metacrisp
+;;;; See tests/spec/220-in-out-xxxx/in-out-xxxx.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %220-specialization-name (spec)
+  "Endeavour 220.  The implicit name of the specialization SPEC: the alias name and every argument
+   (flattened) joined by underscores, in the alias's package -- (in-vec float :compact) =>
+   IN-VEC_FLOAT_COMPACT, (in-vec float :compact :cache (:streaming :prefetch 256)) =>
+   IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs."
+  (let ((parts nil))
+    (labels ((walk (x)
+               (cond ((consp x) (mapc #'walk x))
+                     ((null x) (push "NIL" parts))
+                     ((symbolp x) (push (symbol-name x) parts))
+                     ((stringp x) (push x parts))
+                     (t (push (princ-to-string x) parts)))))
+      (walk (rest spec)))
+    (intern (format nil "~a~{_~a~}" (symbol-name (first spec)) (nreverse parts))
+            (or (symbol-package (first spec)) (find-package :crisp-language)))))
+
+(defun %220-expand-specializations (spec)
+  "Endeavour 220.  SPEC with every specialization of a def-type alias replaced, recursively, by its full
+   expansion (%220-expand-template-alias-application) -- no names.  (out-vec float :compact) =>
+   (vector float :align :compact :address-space :global).  Used for alias TARGETS in the .metacrisp."
+  (cond ((%220-template-alias-application-p spec)
+         (%220-expand-specializations (%220-expand-template-alias-application spec)))
+        ((consp spec) (mapcar #'%220-expand-specializations spec))
+        (t spec)))
+
+(defun %220-name-template-alias-applications (spec)
+  "Endeavour 220.  SPEC with every specialization of a def-type alias replaced by a NAMED plain alias,
+   e.g. (in-vec float :compact) => IN-VEC_FLOAT_COMPACT, registered in *crisp-type-aliases* /
+   *crisp-template-aliases* exactly as a plain def-type would be, with its FULL expansion as the target
+   (%220-expand-specializations).  Used for a parameter's :type in the .metacrisp.
+   Idempotent: a name already registered with the same expansion is reused; a clash with a DIFFERENT
+   expansion (a user alias that happens to carry the generated name) gets a numeric suffix."
+  (cond
+    ((%220-template-alias-application-p spec)
+     (let* ((expanded (%220-expand-specializations spec))
+            (base     (%220-specialization-name spec))
+            (name     base))
+       (loop for n from 2
+             for existing = (gethash name *crisp-type-aliases*)
+             while (and existing (not (equal existing expanded)))
+             do (log:warn "220: alias name ~a is taken by a different type ~s; trying a suffix" name existing)
+                (setf name (intern (format nil "~a_~d" (symbol-name base) n) (symbol-package base))))
+       (unless (gethash name *crisp-type-aliases*)
+         (log:debug "220: naming specialization ~s as ~a = ~s" spec name expanded)
+         (setf (gethash name *crisp-type-aliases*) expanded)
+         (setf (gethash name *crisp-template-aliases*) (cons nil expanded)))
+       name))
+    ((consp spec) (mapcar #'%220-name-template-alias-applications spec))
+    (t spec)))
+
+;;;; ----------------------------------------------------------------------
 ;;;; Endeavour 202 -- a derived numeric type is its primitive in metadata
 ;;;; See tests/spec/202-derived-through-handles/derived-through-handles.md.
 ;;;; ----------------------------------------------------------------------
@@ -228,7 +306,11 @@
   "TYPE-SPEC with every derived NUMERIC type replaced by its primitive.  A hoist reads metadata alone
    and has no type registry, so `(vector q-c ..)` reached the generated C++ as an undeclared `q_c`
    (endeavour 202).  The primitive is the true host ABI.  Derived STRUCT types are left alone: their
-   name is what the host's struct lookup wants."
+   name is what the host's struct lookup wants.
+   Endeavour 220: first, every specialization of a templated alias, e.g. (in-vec float :compact), is
+   replaced by its implicit NAME (%220-name-template-alias-applications): a metacrisp reader resolves
+   alias names only."
+  (setf type-spec (%220-name-template-alias-applications type-spec))
   (cond ((consp type-spec) (mapcar #'%host-visible-type type-spec))
         ((and type-spec (symbolp type-spec) (not (keywordp type-spec))
               (not (eq (get-type-base type-spec) type-spec)))
@@ -240,13 +322,19 @@
         (t type-spec)))
 
 (defun serialize-aliases (stream aliases-hash)
+  "Writes the .metacrisp (:aliases ..) section: one (def-type NAME TARGET) per alias in ALIASES-HASH,
+   sorted by name, TARGET in its host-visible form (%host-visible-type).
+
+   Endeavour 220: TARGET is written with every specialization of a templated alias fully expanded
+   (%220-expand-specializations), never as a name -- the L0 hoist emits a C++ typedef for an alias whose
+   target is a symbol, which is right for (def-type iii int) and wrong for a storage handle."
   (format stream "(:aliases~%")
   (let ((aliases (alexandria:hash-table-keys aliases-hash)))
     (setf aliases (sort aliases #'string< :key #'symbol-name))
     (dolist (alias aliases)
       (let ((target (gethash alias *crisp-type-aliases*)))
         (format stream "  (def-type ~a " (strip-package-qualifiers alias))
-        (print-without-packages (%host-visible-type target) stream)
+        (print-without-packages (%host-visible-type (%220-expand-specializations target)) stream)
         (format stream ")~%"))))
   (format stream "  )~%~%"))
 

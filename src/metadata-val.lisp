@@ -2579,3 +2579,48 @@ Checks:
                              (mapcar (lambda (e) (getf e :name)) decl))
                   (setf ok nil))))))))
     ok))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 220 -- spec validator: every handle :type resolves through :aliases
+;;;; See tests/spec/220-in-out-xxxx/in-out-xxxx.md.
+;;;; ----------------------------------------------------------------------
+
+(defun validate-220-handle-types-resolvable (metadata-path)
+  "Endeavour 220 spec validator.  METADATA-PATH is a .metacrisp path, or a list of them (one per kernel).
+   Every storage-handle parameter (one carrying :address-space) of every kernel must have a :type that a
+   metacrisp reader can resolve: following alias NAMES through the :aliases block must end in a list
+   headed by VECTOR, MATRIX, CELL or TENSOR.  An unexpanded specialization such as (in-vec float :compact)
+   fails -- that is the pre-220 bug.  Also fails if no storage-handle parameter was checked at all."
+  (let ((paths (if (listp metadata-path) metadata-path (list metadata-path)))
+        (ok t)
+        (checked 0))
+    (dolist (p paths)
+      (let* ((forms   (let ((*package* (find-package :crisp-language))) (uiop:read-file-forms p)))
+             (aliases (loop for d in (rest (find :aliases forms :key #'car))
+                            when (and (consp d) (string-equal (symbol-name (first d)) "DEF-TYPE"))
+                              collect (cons (symbol-name (second d)) (third d))))
+             (kernels (rest (find :kernels forms :key #'car))))
+        (flet ((resolve (type)
+                 (loop repeat 32
+                       while (and (symbolp type) type (not (keywordp type))
+                                  (assoc (symbol-name type) aliases :test #'string-equal))
+                       do (setf type (cdr (assoc (symbol-name type) aliases :test #'string-equal))))
+                 type))
+          (dolist (k kernels)
+            (dolist (decl (getf k :declared-signature))
+              (when (getf decl :address-space)
+                (incf checked)
+                (let* ((type (getf decl :type))
+                       (r    (resolve type)))
+                  (if (and (consp r) (symbolp (first r))
+                           (member (symbol-name (first r)) '("VECTOR" "MATRIX" "CELL" "TENSOR")
+                                   :test #'string-equal))
+                      (log:info "220 validator: ~a ~a: ~s resolves to ~s" (getf k :name) (getf decl :name) type r)
+                      (progn
+                        (log:error "220 validator: ~a ~a: :type ~s does not resolve through :aliases (got ~s)"
+                                   (getf k :name) (getf decl :name) type r)
+                        (setf ok nil))))))))))
+    (when (zerop checked)
+      (log:error "220 validator: no storage-handle parameter found in ~a" metadata-path)
+      (setf ok nil))
+    ok))

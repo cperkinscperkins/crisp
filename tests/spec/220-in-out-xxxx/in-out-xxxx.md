@@ -109,19 +109,24 @@ What was found and fixed along the way
 Status (2026-12-09)
 -------------------
 
-- Implementation: overlays/crisp-compiler-overlay.lisp, "Endeavour 220" blocks.  Several functions were
-  appended more than once as the work went; ONLY THE LAST COPY of each is live:
-  %220-name-template-alias-applications, collect-kernel-dependencies, visit-toplevel-form,
-  %220-instantiate-declared-handle-types, %220-check-template-alias-arity, %220-storage-handle-spec-p,
-  *220-builtin-handle-aliases-source*.  Each block's comment names its src file and fold notes.
+- Implementation: FOLDED into src/ on 2026-12-09 (put_temp_files_here/220-fold/fold.py; the overlay is
+  empty again, its header lists what went where).  New helpers in environment, metadata, compiler,
+  metadata-val and analysis/core; serialize-aliases and visit-toplevel-form replaced; the three capture
+  wrappers merged into %host-visible-type, collect-kernel-dependencies and initialize-compiler; and
+  parse-type-specifier's template-alias branch now calls %220-expand-template-alias-application instead of
+  keeping its own copy of the expansion.  Proof: a 2483-job IR corpus and a 282-job CUDA-hoist corpus,
+  byte-identical before and after (bar one before-side "Access is denied" temp-file flake), and the
+  suites below on the folded build.
 - The pre-instantiation hook touches ONLY written-out handles (cell / vector / matrix / tensor) and
   applications of TEMPLATED aliases.  Its first cut also took applications of plain aliases, so
   026/errors/05-06's #'(bar => bar) with (def-type bar bar) overflowed the stack inside valid-type-p
   before the analyzer could say "Recursive type alias detected" (and crashed the E2E and negative runs).
-- Suites (final build): unit 392/392; E2E 1888/1888; negative 516/516; 220 under --differentiate 9/9.
+- Suites (folded build): unit 392/392; E2E 1888/1888; negative 516/516.  220 under --differentiate 9/9
+  (pre-fold; the corpus's --differentiate jobs are identical across the fold).
 - Not yet: CUDA launchers on metal (compile-only specs SKIP locally without nvcc; CI / a pod).
 - Specs 01-08 + errors/01: forward pass 9/9, --differentiate 9/9 (VERIFY-AUTODIFF on L0 for 02 and 03).
   L0 launchers run on the local Intel GPU; CUDA launchers are compile-only and SKIP without nvcc.
 - ci-stop.txt advanced to 220-in-out-xxxx.
 - Docs: ideal_001 section -> ✅ (plus the missing &out in its example), writing-crisp.md bullet, chapters
-  regenerated.  reference.md / call graph / globals: regenerate at the fold.
+  regenerated.  reference.md, call_graph.md and the globals matrices regenerated at the fold;
+  specials.lisp regenerated (proclaims *220-builtin-handle-aliases-source*).

@@ -570,6 +570,40 @@
             (register-template name template-params nil new-def-form signature-list)
             t))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 220 -- expanding an application of a templated def-type alias
+;;;; See tests/spec/220-in-out-xxxx/in-out-xxxx.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %220-expand-template-alias-application (spec)
+  "Endeavour 220.  The expansion of SPEC, an application of a (templated) def-type such as
+   (in-vec float :compact): the alias body with its template parameters replaced by the leading
+   arguments, and any further arguments (extra keys, e.g. :cache :streaming) appended.  The same
+   expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp."
+  (let* ((alias-def     (gethash (first spec) *crisp-template-aliases*))
+         (params        (car alias-def))
+         (body-spec     (cdr alias-def))
+         (args          (rest spec))
+         (required-args (subseq args 0 (min (length args) (length params))))
+         (rest-args     (subseq args (length required-args)))
+         (expanded      (sublis (pairlis params required-args) body-spec)))
+    (cond ((and rest-args (consp expanded)) (append expanded rest-args))
+          (rest-args (cons expanded rest-args))
+          (t expanded))))
+
+(defun %220-template-alias-application-p (spec)
+  "Endeavour 220.  T if SPEC is an application of a def-type alias, e.g. (in-vec float :compact) or
+   (my-cell :address-space :local): a list headed by a non-keyword symbol registered in
+   *crisp-template-aliases*.  Storage-handle constructors (vector, cell ..) and struct types are not
+   aliases, so they never match."
+  (and (consp spec)
+       (symbolp (first spec))
+       (first spec)
+       (not (keywordp (first spec)))
+       (nth-value 1 (gethash (first spec) *crisp-template-aliases*))
+       t))
+
+
 ;; --- #'(...) Syntax Parsers ---
 
 
@@ -600,22 +634,9 @@
 
    ;; 0.1 Template Aliases (e.g. (in-cell int))
    ((and (listp spec) (symbolp (first spec)) (gethash (first spec) *crisp-template-aliases*))
-     (let* ((alias-name (first spec))
-               (args (rest spec))
-               (alias-def (gethash alias-name *crisp-template-aliases*))
-               (params (car alias-def))
-               (body-spec (cdr alias-def))
-               (arity (length params))
-               (required-args (subseq args 0 (min (length args) arity)))
-               (rest-args (subseq args (length required-args)))
-               (substitutions (pairlis params required-args)))
-       (let ((expanded (sublis substitutions body-spec)))
-         (let ((final-spec (if (and rest-args (consp expanded))
-                                  (append expanded rest-args)
-                                  (if rest-args
-                                      (cons expanded rest-args)
-                                      expanded))))
-           (parse-type-specifier final-spec)))))
+     ;; Endeavour 220: the expansion lives in %220-expand-template-alias-application (the .metacrisp
+     ;; writer needs it unparsed); this branch used to carry its own copy.
+     (parse-type-specifier (%220-expand-template-alias-application spec)))
 
    ;; 0.15 Brand Type Application: (brand-name var-ref)
    ((and (listp spec)
