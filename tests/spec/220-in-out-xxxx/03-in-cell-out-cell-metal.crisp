@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-compile-only
+;; HOIST-EXPECT: BUFFER y: 7
+;; VERIFY-AUTODIFF: x=3.0 atol=1e-3 expect.x=6.0
+;;
+;; ENDEAVOUR 220 -- the built-in in-cell / out-cell: (cell T :address-space :global).  A cell takes
+;; no align, so these take only the element type.
+;;
+;; The harness zeroes the input cell, so y = 0*0 + 7 = 7.  Autodiff: dy/dx = 2x = 6 at x = 3.
+
+(def-kernel builtin_cell_sq (x &out y)
+  (declare #'((in-cell float) &out (out-cell float) => nil)
+           (global-size :set-to 1))
+  (set! (~ y) (+ (* (~ x) (~ x)) 7.0f)))

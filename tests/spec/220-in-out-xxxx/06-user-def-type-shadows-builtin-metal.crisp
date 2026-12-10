@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER c: 10 11 12 13
+;;
+;; ENDEAVOUR 220 -- a file's own (def-type in-vec ...) replaces the built-in for that compile.
+;;
+;; Many existing kernels define their own in-vec / out-vec / in-cell / out-cell, usually as plain
+;; (non-templated) aliases used bare.  def-type overwrites, so they keep working unchanged.  Here in-vec
+;; is the file's own plain long vector, while out-vec is still the built-in template.
+;;
+;; The harness fills a with 0 1 2 3, so c = 10 11 12 13.
+
+(def-type in-vec (vector long :address-space :global :align :compact))
+
+(def-kernel shadowed_vec (a &out c)
+  (declare #'(in-vec &out (out-vec long :compact) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (+ (~ a i) 10))))

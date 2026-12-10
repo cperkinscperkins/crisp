@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER c: 0 1 4 9
+;;
+;; ENDEAVOUR 220 -- found while testing the built-ins; older than 220.
+;;
+;; A storage-handle type that reaches a kernel only INLINE (or through a template application such as
+;; (in-vec float :compact)) never had its record accessors instantiated: that happened only as a side
+;; effect of a def-type form.  loop-vector-stride needs the vector's length, so the module IMPORTED
+;; length__tensor_float_1_global_compact_last without defining it, and the launcher's zeKernelCreate
+;; failed with ZE_RESULT_ERROR_INVALID_KERNEL_NAME.  No def-type anywhere in this file.
+;;
+;; The harness fills a with 0 1 2 3, so c = 0 1 4 9.
+
+(def-kernel inline_vec_sq (a &out c)
+  (declare #'((vector float :align :compact :address-space :global)
+              &out (vector float :align :compact :address-space :global) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (* (~ a i) (~ a i)))))

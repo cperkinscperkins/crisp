@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-compile-only
+;; HOIST-EXPECT: BUFFER c: 0 2 4 6
+;;
+;; ENDEAVOUR 220 -- a USER-templated def-type at the kernel boundary (no built-ins involved).
+;;
+;; (my-vec float :compact) is a specialization of a templated alias.  The compiler names it
+;; MY-VEC_FLOAT_COMPACT, writes that alias into the .metacrisp, and uses the name as the parameter's
+;; :type -- so every metacrisp reader (the L0 and CUDA launchers, the Python API), which resolve alias
+;; NAMES only, can see it.  Before 220 the generated launcher set up no kernel arguments at all, and
+;; still compiled and exited 0.
+;;
+;; The harness fills a and b with 0 1 2 3, so c = 0 2 4 6.
+
+(<T A>
+  (def-type my-vec (vector T :align A :address-space :global)))
+
+(def-kernel tmpl_vec_add (a b &out c)
+  (declare #'((my-vec float :compact) (my-vec float :compact) &out (my-vec float :compact) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (+ (~ a i) (~ b i)))))

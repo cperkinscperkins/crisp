@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-compile-only
+;; HOIST-EXPECT: BUFFER c: 0 1 4 9
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 atol=5e-3 expect.a=6.0 output-vec=4
+;;
+;; ENDEAVOUR 220 -- the built-in in-vec / out-vec.  No def-type in this file.
+;;
+;; (in-vec T A) and (out-vec T A) are (vector T :align A :address-space :global).  They are the same
+;; type: in / out is for the reader.  Read-only loads are still inferred from the &out position.
+;;
+;; The harness fills a with 0 1 2 3, so c = 0 1 4 9.  Autodiff: c[i] = a[i]^2, so with a = 1 2 3 4 the
+;; gradient at a[2] is 2 * 3 = 6.
+
+(def-kernel builtin_vec_sq (a &out c)
+  (declare #'((in-vec float :compact) &out (out-vec float :compact) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (* (~ a i) (~ a i)))))

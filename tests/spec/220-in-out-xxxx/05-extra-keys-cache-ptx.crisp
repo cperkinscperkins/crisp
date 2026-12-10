@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx --ir-target-arch=sm_90] : validate-ptx-cache-streaming-loads
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;;
+;; ENDEAVOUR 220 -- keys after the template arguments are appended to the expanded type, so
+;; (in-vec float :compact :cache :streaming) is (vector float :align :compact :address-space :global
+;; :cache :streaming).  This is 192/01-streaming-loads-ptx written with the built-ins: every load of
+;; a and b is ld.global.cs[.nc], and the store to c (no :cache) carries no hint.
+
+(def-kernel builtin_cache_stream_loads (a b &out c)
+  (declare #'((in-vec float :compact :cache :streaming) (in-vec float :compact :cache :streaming)
+              &out (out-vec float :compact) => nil)
+           (global-size :derive-from a :strategy :strided))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (+ (~ a i) (~ b i)))))

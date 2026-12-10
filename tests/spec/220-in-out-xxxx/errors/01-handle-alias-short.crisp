@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is missing template arguments"
+;; CHECK-FAIL-FLAGS: --ir-target=spv
+;;
+;; ENDEAVOUR 220 -- (in-vec float) leaves out the align.  The built-in takes two template arguments, the
+;; element type and the align, and a kernel parameter must name its align.  The message names both and
+;; shows the full spelling, (in-vec float :compact), which 02-in-vec-out-vec-metal compiles.  Before 220
+;; the expansion died inside PAIRLIS: "The lists of keys and data are of unequal length".
+;;
+;; Named neutrally on purpose -- CHECK-FAIL matches against the kernel name and the filename too.
+
+(def-kernel probe_short (a &out c)
+  (declare #'((in-vec float) &out (out-vec float :compact) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (~ a i))))
