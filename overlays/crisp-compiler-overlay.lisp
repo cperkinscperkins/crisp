@@ -357,32 +357,6 @@
     (intern (format nil "~a~{_~a~}" (symbol-name (first spec)) (nreverse parts))
             (or (symbol-package (first spec)) (find-package :crisp-language)))))
 
-;; src/metadata.lisp
-(defun %220-name-template-alias-applications (spec)
-  "Endeavour 220.  SPEC with every specialization of a def-type alias replaced by a NAMED plain alias.
-   Each specialization is expanded (%220-expand-template-alias-application), its expansion named in
-   turn (an alias body may itself use a specialization, e.g. (out-vec T :compact)), and the result
-   registered in *crisp-type-aliases* / *crisp-template-aliases* exactly as a plain def-type would be.
-   Idempotent: a name already registered with the same expansion is reused; a clash with a DIFFERENT
-   expansion (a user alias that happens to carry the generated name) gets a numeric suffix."
-  (cond
-    ((%220-template-alias-application-p spec)
-     (let* ((expanded (%220-name-template-alias-applications
-                       (%220-expand-template-alias-application spec)))
-            (base     (%220-specialization-name spec))
-            (name     base))
-       (loop for n from 2
-             for existing = (gethash name *crisp-type-aliases*)
-             while (and existing (not (equal existing expanded)))
-             do (log:warn "220: alias name ~a is taken by a different type ~s; trying a suffix" name existing)
-                (setf name (intern (format nil "~a_~d" (symbol-name base) n) (symbol-package base))))
-       (unless (gethash name *crisp-type-aliases*)
-         (log:debug "220: naming specialization ~s as ~a = ~s" spec name expanded)
-         (setf (gethash name *crisp-type-aliases*) expanded)
-         (setf (gethash name *crisp-template-aliases*) (cons nil expanded)))
-       name))
-    ((consp spec) (mapcar #'%220-name-template-alias-applications spec))
-    (t spec)))
 
 ;; src/metadata.lisp  (at the fold: put the naming call at the top of %host-visible-type itself)
 (defvar *220-orig-host-visible-type* (fdefinition '%host-visible-type)
@@ -403,43 +377,6 @@
 (defvar *220-orig-collect-kernel-dependencies* (fdefinition 'collect-kernel-dependencies)
   "Endeavour 220.  The original collect-kernel-dependencies, wrapped below.")
 
-(defun collect-kernel-dependencies (kernel-names)
-  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
-   declared parameter types reach, for the .metacrisp.
-
-   Endeavour 220: after the original walk, a second walk over the declared types and the targets of
-   every alias found names each specialization of a templated alias (%220-name-template-alias-applications)
-   and marks those names -- and the aliases their expansions reach -- as used, so :aliases carries the
-   whole chain from the parameter's :type down to a vector / matrix / cell / tensor."
-  (multiple-value-bind (used-aliases used-structs)
-      (funcall *220-orig-collect-kernel-dependencies* kernel-names)
-    (let ((seen (make-hash-table :test 'equal))
-          (seeds (alexandria:hash-table-keys used-aliases)))
-      (labels ((visit (spec)
-                 (unless (gethash spec seen)
-                   (setf (gethash spec seen) t)
-                   (cond
-                     ((%220-template-alias-application-p spec)
-                      (let ((name (%220-name-template-alias-applications spec)))
-                        (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
-                        (setf (gethash name used-aliases) t)
-                        (visit (gethash name *crisp-type-aliases*))))
-                     ((consp spec) (mapc #'visit spec))
-                     ((and spec (symbolp spec) (not (keywordp spec))
-                           (gethash spec *crisp-type-aliases*))
-                      (setf (gethash spec used-aliases) t)
-                      (visit (gethash spec *crisp-type-aliases*)))))))
-        (dolist (k-name kernel-names)
-          (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
-            (if declared-types
-                (dolist (param-pair declared-types)
-                  (visit (if (consp param-pair) (cdr param-pair) param-pair)))
-                (dolist (sig (gethash k-name *function-table*))
-                  (dolist (param-def (function-signature-parameters sig))
-                    (visit (parameter-def-type param-def)))))))
-        (dolist (alias seeds)
-          (visit (gethash alias *crisp-type-aliases*)))))
-    (values used-aliases used-structs)))
 
 ;; src/compiler.lisp  (NEW.  At the fold, initialize-compiler calls it right after initialize-templates.)
 (defparameter *220-builtin-handle-aliases-source*
@@ -618,51 +555,8 @@
         (format stream ")~%"))))
   (format stream "  )~%~%"))
 
-;; src/analysis/core.lisp
-(defun %220-storage-handle-spec-p (spec)
-  "Endeavour 220.  T if SPEC is a storage-handle type written out -- a list headed by CELL, VECTOR,
-   MATRIX or TENSOR -- or an application of a def-type alias, e.g. (in-vec float :compact)."
-  (and (consp spec)
-       (symbolp (first spec))
-       (first spec)
-       (or (member (symbol-name (first spec)) '("CELL" "VECTOR" "MATRIX" "TENSOR") :test #'string-equal)
-           (%220-template-alias-application-p spec))
-       t))
 
-;; src/analysis/core.lisp
-(defun %220-instantiate-declared-handle-types (form)
-  "Endeavour 220.  Before the def-function FORM is visited, run valid-type-p on every storage-handle type
-   its declarations name (%220-storage-handle-spec-p), so the handle's record -- with its accessor
-   functions, e.g. length__tensor_float_1_global_compact_last -- is instantiated now, at top-level time,
-   exactly as a def-type form instantiates it.  Without this, a type that reached a kernel only inline or
-   through a template application left those accessors declared but never defined.
-   Best effort: a type that fails here is left for the analyzer, which reports it properly."
-  (let ((seen nil))
-    (labels ((walk (x)
-               (when (consp x)
-                 (if (%220-storage-handle-spec-p x)
-                     (unless (member x seen :test #'equal)
-                       (push x seen)
-                       (handler-case
-                           (log:debug "220: pre-instantiating ~s for ~a -> ~a" x (second form) (valid-type-p x))
-                         (error (e)
-                           (log:debug "220: pre-instantiation of ~s for ~a declined: ~a" x (second form) e))))
-                     (mapc #'walk x)))))
-      (dolist (sub (cdddr form))
-        (when (and (consp sub) (symbolp (first sub)) (string-equal (symbol-name (first sub)) "DECLARE"))
-          (mapc #'walk (rest sub)))))))
 
-;; src/analysis/core.lisp
-(defun visit-toplevel-form (form location visitor-fn)
-  "Endeavour 208 wrapper: a def-function form passes through %208-rewrite-block-kernel (scale-layout
-   declarations; block scratch tiles) before both passes see it; then the original walker.
-
-   Endeavour 220: a def-function form's declared storage-handle types are instantiated first
-   (%220-instantiate-declared-handle-types), as a def-type form would instantiate them."
-  (let ((form (if (and (consp form) (eq (car form) 'def-function)) (%208-rewrite-block-kernel form) form)))
-    (when (and (consp form) (eq (car form) 'def-function))
-      (%220-instantiate-declared-handle-types form))
-    (visit-toplevel-form-base form location visitor-fn)))
 
 
 ;; src/analysis/core.lisp  (Endeavour 220, third cut: supersedes the visit-toplevel-form above.  def-kernel
@@ -683,31 +577,6 @@
     (visit-toplevel-form-base form location visitor-fn)))
 
 
-;; src/analysis/core.lisp  (Endeavour 220, fourth cut: supersedes the copy above, which called valid-type-p
-;;                          INSIDE log:debug's arguments -- log4cl evaluates those only when debug logging is
-;;                          on, so the instantiation silently happened only under --log-level=debug.)
-(defun %220-instantiate-declared-handle-types (form)
-  "Endeavour 220.  Before the def-kernel / def-function FORM is visited, run valid-type-p on every
-   storage-handle type its declarations name (%220-storage-handle-spec-p), so the handle's record -- with
-   its accessor functions, e.g. length__tensor_float_1_global_compact_last -- is instantiated now, at
-   top-level time, exactly as a def-type form instantiates it.  Without this, a type that reached a kernel
-   only inline or through a template application left those accessors declared but never defined.
-   Best effort: a type that fails here is left for the analyzer, which reports it properly."
-  (let ((seen nil))
-    (labels ((walk (x)
-               (when (consp x)
-                 (if (%220-storage-handle-spec-p x)
-                     (unless (member x seen :test #'equal)
-                       (push x seen)
-                       (handler-case
-                           (let ((valid (valid-type-p x)))
-                             (log:debug "220: pre-instantiated ~s for ~a -> ~a" x (second form) valid))
-                         (error (e)
-                           (log:debug "220: pre-instantiation of ~s for ~a declined: ~a" x (second form) e))))
-                     (mapc #'walk x)))))
-      (dolist (sub (cdddr form))
-        (when (and (consp sub) (symbolp (first sub)) (string-equal (symbol-name (first sub)) "DECLARE"))
-          (mapc #'walk (rest sub)))))))
 
 
 ;; src/compiler.lisp  (Endeavour 220: supersedes the defparameter above.  The template parameters are named
@@ -725,22 +594,6 @@
    :crisp-language package and evaluated, they register exactly what the same forms in a user's file
    would -- so a user's own (def-type in-vec ...) simply replaces one for that compile.")
 
-;; src/analysis/core.lisp
-(defun %220-check-template-alias-arity (spec form)
-  "Endeavour 220.  Refuse SPEC, an application of a templated def-type alias inside FORM (a def-kernel or
-   def-function), when it gives fewer arguments than the alias has template parameters -- e.g.
-   (in-vec float) for (in-vec ELEMENT-TYPE ALIGN).  Without this the expansion died inside PAIRLIS with
-   'The lists of keys and data are of unequal length'.  Parameter lists carrying lambda keywords
-   (&optional ..) are left alone."
-  (let* ((params (car (gethash (first spec) *crisp-template-aliases*)))
-         (given  (length (rest spec))))
-    (when (and params
-               (notany (lambda (p) (and (symbolp p) (char= #\& (char (symbol-name p) 0)))) params)
-               (< given (length params)))
-      (error 'crisp-compiler-error
-             :message (format nil "In ~(~a~): the type ~(~s~) is missing template arguments.  ~(~a~) takes ~d (~{~(~a~)~^ ~}), but ~d ~:*~[were~;was~:;were~] given -- e.g. (~(~a~) float :compact) for a vector or matrix, (~(~a~) float) for a cell."
-                              (second form) spec (first spec) (length params) params given
-                              (first spec) (first spec))))))
 
 ;; src/analysis/core.lisp  (Endeavour 220, fifth cut: supersedes the copy above; adds the arity check.)
 (defun %220-instantiate-declared-handle-types (form)
@@ -771,44 +624,8 @@
           (mapc #'walk (rest sub)))))))
 
 
-;; src/analysis/core.lisp  (Endeavour 220: supersedes the copy above -- :crisp.compiler shadows CHAR, so it
-;;                          must be cl:char.)
-(defun %220-check-template-alias-arity (spec form)
-  "Endeavour 220.  Refuse SPEC, an application of a templated def-type alias inside FORM (a def-kernel or
-   def-function), when it gives fewer arguments than the alias has template parameters -- e.g.
-   (in-vec float) for (in-vec ELEMENT-TYPE ALIGN).  Without this the expansion died inside PAIRLIS with
-   'The lists of keys and data are of unequal length'.  Parameter lists carrying lambda keywords
-   (&optional ..) are left alone."
-  (let* ((params (car (gethash (first spec) *crisp-template-aliases*)))
-         (given  (length (rest spec))))
-    (when (and params
-               (notany (lambda (p) (and (symbolp p) (cl:char= #\& (cl:char (symbol-name p) 0)))) params)
-               (< given (length params)))
-      (error 'crisp-compiler-error
-             :message (format nil "In ~(~a~): the type ~(~s~) is missing template arguments.  ~(~a~) takes ~d (~{~(~a~)~^ ~}), but ~d ~:*~[were~;was~:;were~] given -- e.g. (~(~a~) float :compact) for a vector or matrix, (~(~a~) float) for a cell."
-                              (second form) spec (first spec) (length params) params given
-                              (first spec) (first spec))))))
 
 
-;; src/analysis/core.lisp  (Endeavour 220: supersedes the copy above -- clearer message; the error reporter
-;;                          adds the final period itself.)
-(defun %220-check-template-alias-arity (spec form)
-  "Endeavour 220.  Refuse SPEC, an application of a templated def-type alias inside FORM (a def-kernel or
-   def-function), when it gives fewer arguments than the alias has template parameters -- e.g.
-   (in-vec float) for (in-vec ELEMENT-TYPE ALIGN).  Without this the expansion died inside PAIRLIS with
-   'The lists of keys and data are of unequal length'.  The message shows the full shape, and the legal
-   aligns when a parameter is named ALIGN (the built-ins).  Parameter lists carrying lambda keywords
-   (&optional ..) are left alone."
-  (let* ((params  (car (gethash (first spec) *crisp-template-aliases*)))
-         (given   (length (rest spec)))
-         (align-p (find "ALIGN" params :key (lambda (p) (and (symbolp p) (symbol-name p))) :test #'equal)))
-    (when (and params
-               (notany (lambda (p) (and (symbolp p) (cl:char= #\& (cl:char (symbol-name p) 0)))) params)
-               (< given (length params)))
-      (error 'crisp-compiler-error
-             :message (format nil "In ~(~a~): the type ~(~s~) is missing template arguments: ~(~a~) takes ~d, (~(~a~)~{ ~(~a~)~}), but ~d ~:*~[were~;was~:;were~] given~@[.  The align is one of :compact, :strided or :compact-offset~]"
-                              (second form) spec (first spec) (length params) (first spec) params given
-                              align-p)))))
 
 
 ;; src/analysis/core.lisp  (Endeavour 220: supersedes the copy above -- prints the type without a package
