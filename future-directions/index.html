@@ -1,0 +1,1754 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="for GPU kernel development.">
+      
+      
+        <meta name="author" content="Chris Perkins">
+      
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Future Directions - Crisp - High Performance GPU Programming</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Nunito+Sans:300,300i,400,400i,700,700i%7CCaslon:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Nunito Sans";--md-code-font:"Caslon"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#future-directions" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Crisp - High Performance GPU Programming" class="md-header__button md-logo" aria-label="Crisp - High Performance GPU Programming" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Crisp - High Performance GPU Programming
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Future Directions
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Crisp - High Performance GPU Programming" class="md-nav__button md-logo" aria-label="Crisp - High Performance GPU Programming" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Crisp - High Performance GPU Programming
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Welcome
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ideal_001/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language Specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="future-directions">Future Directions<a class="headerlink" href="#future-directions" title="Permanent link">&para;</a></h1>
+<p>The original Crisp design had some features and ideas that did not make the cut for inclusion
+into the 1.0 version. They are recorded here. Some of them will appear in later versions of Crisp,
+and others can be held up as examples of my idiocy or serve as warnings to fools entertaining the folly
+of designing their own programming language. As if the world needs another. </p>
+<h2 id="constants-and-constant-vectors-storage-handles">constants and constant vectors / Storage Handles<a class="headerlink" href="#constants-and-constant-vectors-storage-handles" title="Permanent link">&para;</a></h2>
+<p>Crisp has <code>defmacro</code> support and direct literals, which serve it well for compile-time operations and definitions.</p>
+<p>With those, Crisp already has compile-time Common Lisp execution.  There is a speculative design for compile-time Crisp execution, but it has been deferred, and may be dropped.</p>
+<p>Note also, that when these forms are brought into Crisp, they might be redesigned such that Common Lisp forms are expected in the body expressions, as opposed to Crisp. </p>
+<h3 id="def-const">def-const 📝<a class="headerlink" href="#def-const" title="Permanent link">&para;</a></h3>
+<p><code>def-const</code> is used to define an immutable expression in global file scope that the compiler will inject in place whereever it encounters it. The Lisp practice is that <code>def-const</code> expressions have a <code>+</code> sign on either side.</p>
+<p>In CRISP <code>def-const</code> can only be used for scalar values. It cannot be used for constant vectors (see <code>def-const-vec</code> in the next section). 
+Due to inference, <code>def-const</code> expressions do not typically need type information declared, it is optional.</p>
+<div class="highlight"><pre><span></span><code>(def-const +PI+ 3.141592654)       ; type will be inferred
+;OR
+(def-const +PI+ 3.141592654 float) ; type is explicit
+;OR
+(def-const +PI+ 3.141592654)
+(declare (type +PI+ float))        ; type is explicit
+
+;; -- circle-area --
+(def-function circle-area (r)
+   (declare #'(float =&gt; float))
+  (* r r +PI+))
+</code></pre></div>
+<h3 id="def-const-vec">def-const-vec 📝<a class="headerlink" href="#def-const-vec" title="Permanent link">&para;</a></h3>
+<p>Memory in the constant address space is read only and it must be 
+initialized BEFORE the kernel that wishes to use it is called. 
+The host can obviously set that up and pass it as an argument to 
+the kernel. Or a .crisp file can declare and initialize them on its 
+own and the compiler will take care of it. </p>
+<p>The <code>def-const-vec</code> takes two arguments: 
+- a name for the vector 
+- a progn which returns the initialized vector.  Think of it as just a function that does not accept arguments.</p>
+<p><code>def-const-vec</code> may return only one value. It cannot return multiple const-vecs.</p>
+<p><code>def-const-vec</code> will usually not require a <code>declare</code> with a type signature.  The compiler should be able to
+infer it in nearly all cases. </p>
+<p>If you want the vector to be responsive to some other calculations, have the host initialize it and pass it to the kernel as a regular argument instead.</p>
+<h4 id="declare-use-in-kernels">Declare Use In Kernels<a class="headerlink" href="#declare-use-in-kernels" title="Permanent link">&para;</a></h4>
+<p>If anything wants to read from that vec during the execution of some kernel,
+that kernel needs to add a <code>(use &lt;const-vec-name&gt;)</code> to its <code>declare</code> directive. 
+Then it, or functions it calls, can simply refer to the const-vec, like one would a global variable.  </p>
+<h4 id="works-with-soa">Works with SoA<a class="headerlink" href="#works-with-soa" title="Permanent link">&para;</a></h4>
+<p>Returning a <code>soa-vector</code> from <code>def-const-vec</code> is fully supported. </p>
+<h4 id="make-vector-make-soa-vector">make-vector / make-soa-vector<a class="headerlink" href="#make-vector-make-soa-vector" title="Permanent link">&para;</a></h4>
+<p><div class="highlight"><pre><span></span><code>(make-vector vectorType size)
+(make-soa-vector soaVectorType size)
+</code></pre></div>
+In the context of <code>def-const-vec</code> there are two additional overrides available. <code>make-vector</code>
+and <code>make-soa-vector</code>.  Both take the appropriate vector type, which allows you to define
+element type, layout, etc and a size. </p>
+<h4 id="constant-vec-using-other-constant-vec">Constant Vec Using Other Constant Vec<a class="headerlink" href="#constant-vec-using-other-constant-vec" title="Permanent link">&para;</a></h4>
+<p>When preparing masks, sometimes the construction of one mask depends on another. So long
+as all this is predeterminable at compile time, CRISP can support it.</p>
+<p>The <code>(declare (use +xxx+))</code> declaration can be put inside a <code>def-const-vec</code> to allow it to 
+refer to an earlier <code>def-const-vec</code> .  The requirement is that the named const vec in the <code>use</code>
+clause MUST have been defined earlier in the translation unit. </p>
+<h4 id="type-function">Type Function<a class="headerlink" href="#type-function" title="Permanent link">&para;</a></h4>
+<p>CRISP also has two type functions for <code>:constant</code> vectors returned by <code>const-vec</code>
+<code>(const-vec &lt;element-type&gt; &lt;align&gt; &amp;optional length)</code> 
+and
+<code>(const-soa-vec &lt;element-type&gt; &lt;align&gt; &amp;optional length)</code></p>
+<div class="highlight"><pre><span></span><code>(def-type image-mask-t (const-vec uchar :compact))
+(def-const-vec +image-mask-32+ 
+  (let ((image-mask-vec (make-vector image-mask-t 32)))
+    (dotimes (x 32)
+      (set! (~ image-mask-vec x) x))
+    (return image-mask-vec)))
+
+(def-const-vec +image-mask-8+
+  (declare (use +image-mask-32+))
+  (let ((small-image-mask-vec (make-vector image-mask-t 8))
+        (small-view  (make-vector small-image-mask-vec 2))
+        (big-view    (make-vector +image-mask-32+ 2)))
+    (dotimes (x 4)
+      (copy-vec :from big-view :to small-view)
+      (inc! (offset~ small-view) 2)
+      (inc! (offset~ big-view) 8))
+    (return small-image-mask-vec)))
+
+;; -- my_image_kernel --
+(def-kernel my_image_kernel ()
+  (declare (use +image-mask-8+))
+  ;; this kernel and the functions it calls can 
+  ;; refer directly to +image-mask-8+
+  ;; Better, the kernel can pass it as an argument
+  ;; to those other functions.  
+  (do-something-magical +image-mask-8+))
+
+  ;; note that my_image_kernel did NOT declare that it used +image-mask-32+. 
+  ;; Normally, that would mean that vec would not be prepared when the kernel is loaded
+  ;; but due to the 'use' from +image-mask-8+ it will be.  So the code from BOTH def-const-vec 
+  ;; will execute before my_image_kernel is loaded.
+  ;; But, loaded or not, my_image_kernel cannot access +image-mask-32+ because it did
+  ;; not declare use for it. 
+</code></pre></div>
+<h4 id="reinterpet-for-other-storage-handle-types">reinterpet for other Storage Handle types<a class="headerlink" href="#reinterpet-for-other-storage-handle-types" title="Permanent link">&para;</a></h4>
+<p><code>def-constant-vec</code> sets up vectors or soa vectors only. If you need some other Storage Handle type
+(like <code>matrix</code>) then the appropriate <code>make-XXXX</code> function to reinterpreset it.</p>
+<h2 id="identity-tensor-kronecker-delta-tensor">Identity Tensor  - Kronecker delta tensor<a class="headerlink" href="#identity-tensor-kronecker-delta-tensor" title="Permanent link">&para;</a></h2>
+<h4 id="identity-tensor">identity-tensor<a class="headerlink" href="#identity-tensor" title="Permanent link">&para;</a></h4>
+<p>This is a specialization of the tensor, but is not a true tensor in that does NOT require
+any vector data.  It is immutable. It is a Kronecker delta tensor. Every component is 0, except those
+where all the indeces are equal, which are 1.</p>
+<div class="highlight"><pre><span></span><code>(identity-tensor-type &amp;optional rank)
+(make-identity-tensor rank)
+(is-identity-tensor? someTensorView) ;; can be called on any tensor
+</code></pre></div>
+<h2 id="make-implicit-xxxx">make-implicit-XXXX<a class="headerlink" href="#make-implicit-xxxx" title="Permanent link">&para;</a></h2>
+<h4 id="make-implicit-xxxx_1">make-implicit-XXXX 📝<a class="headerlink" href="#make-implicit-xxxx_1" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>(make-implicit-cell &lt;ID&gt; cellType &amp;key name msg)
+(make-implicit-vector &lt;ID&gt; vectorType &amp;key name msg)
+(make-implicit-matrix &lt;ID&gt; matrixType &amp;key name msg)
+(make-implicit-tensor &lt;ID&gt; tensorType &amp;key name msg)
+</code></pre></div>
+<p>Do you think the Crisp scratch memory or logging systems are cool, but you could do better?
+Knock yourself out, deviant!  The <code>make-implicit-XXXX</code> allows you to Side Channel any Storage Handle for any 
+purpose.  The <code>&lt;vectorType&gt;</code> et al must be complete, but it doesn't otherwise need to capture any particular
+size requirement.</p>
+<p>The <code>&lt;ID&gt;</code> are tracked. If the Crisp compiler sees two <code>make-implicit-XXXX</code> invocations with the same
+<code>&lt;ID&gt;</code> for a given Storage Handle type, it will assume they are the same and only side channel enqueue one thing.</p>
+<p>In the example below, this function, if called by a kernel, would cause two additional float array pointer to 
+be hoisted, plus a pointer to a unsigned long array.  </p>
+<div class="highlight"><pre><span></span><code>(def-type float-vec (vector float :align :compact :address-space :global))
+(def-type ulong-vec (vector ulong :align :compact :address-space :global))
+
+;; -- calc-final-result --
+(def-grid-function calc-final-result (x y &amp;out A)
+  (declare #( ulong unlong &amp;out float-vec =&gt; nil))
+  (let ((gamma-1 (make-implicit-vector :gamma-1 float-vec :msg "Gamma Squad should provide these"))
+        (gamma-2 (make-implicit-vector :gamma-2 float-vec))
+        (haversine-3 (make-implicit-vector :haversine ulong-vec  :name "haversine")))
+      ...))
+</code></pre></div>
+<p>Note that there is a matching <code>marshall-implicit-XXXX</code> for marshalling these. It is comparable to <code>marshall-scratch-XXXX</code>.</p>
+<h2 id="device-vector-swizzles">Device Vector Swizzles.<a class="headerlink" href="#device-vector-swizzles" title="Permanent link">&para;</a></h2>
+<p>Device Vectors use the <code>##(...)</code> notation ( <code>##(x y z w)</code> ) and they ARE part of Crisp 1.0</p>
+<p>But Swizzles have not yet been realized. They are low priority:</p>
+<h4 id="swizzles">Swizzles 📝<a class="headerlink" href="#swizzles" title="Permanent link">&para;</a></h4>
+<p>Furthermore, Crisp supports "swizzles" (like <code>xyyy~</code>)</p>
+<div class="highlight"><pre><span></span><code>(let ((my-svec ##(5 6 7 9))
+      (all-six          (yyyy~ my-svec))
+      (tail-part      ##(0 0)))
+  (declare (type my-svec short4) (type tail-part short2))
+  (set! (xy~ tail-part) (zw~ my-svec))
+  ; OR
+  (set! tail-part (zw~ my-svec))
+   ...  )
+</code></pre></div>
+<h2 id="first-order-function-advanced-type-declarations">First Order Function Advanced Type Declarations<a class="headerlink" href="#first-order-function-advanced-type-declarations" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>(type-signature-of #'someFunction)</code> can get the type signature of a function</li>
+<li><code>(return-type-of #'someFunction)</code> can get the return type of a function. </li>
+</ul>
+<h2 id="mabye-type">Mabye Type<a class="headerlink" href="#mabye-type" title="Permanent link">&para;</a></h2>
+<h3 id="maybe-type">Maybe Type 📝<a class="headerlink" href="#maybe-type" title="Permanent link">&para;</a></h3>
+<p>GPU Kernels do not support exceptions. Many operations that would be segfaults on a CPU 
+(like reading past the bounds of allocated memory) are simply ignored by GPU kernels.<br />
+These can make error handling challenging, negatively impacting both correctness and performance.
+Crisp provides a "maybe" type which gives developers a simple way to define and handle error states. 
+The maybe type automatically interoperates with the electable kernel logging mechanism, 
+helping both correctness and debugability.</p>
+<h4 id="maybe-and-result">maybe and result 📝<a class="headerlink" href="#maybe-and-result" title="Permanent link">&para;</a></h4>
+<p><code>maybe</code> is a type expression that can wrap other types.<br />
+<code>maybe</code> means that if it has no error, the function will return a value of that type.</p>
+<p>The compiler handles the unwrapping of the <code>maybe</code> tuple for you, 
+so the code that encounters the <code>maybe</code> remains clean. 
+In reality, the function will return a tuple with :OK in the first position 
+and the successful value(s) in the subsequent one(s). 
+If there is an error, :Err will be in the first position no value.
+But this is an implementation detail.</p>
+<p><code>result</code> is a special form that takes as its first argumment either
+the keyword :OK or :Err.  When :OK, then the subsequent args match the type
+of the maybe expression and are the return value(s).<br />
+When :Err then you can pass a message string as second argument and that may appear
+in the log if compiled with <code>--logging-output</code>. Otherwise it will
+be compiled away. There is no performance penalty for any :Err message
+or message handling without <code>--logging-output</code>.</p>
+<p>In the example below, we have a function divides numbers safely. 
+It uses <code>maybe</code> in the type signature and <code>result</code> to return the 
+result or error.</p>
+<div class="highlight"><pre><span></span><code>(with-template-type (T)
+
+  ;; -- div-safe --
+  (def-function div-safe (dividend divisor)
+    (declare #'(T T =&gt; (maybe T)))
+    (if (= divisor 0)
+      (result :Err "division by zero")
+     (result :OK (/ dividend divisor)))))
+</code></pre></div>
+<h4 id="let-maybe">let-maybe 📝<a class="headerlink" href="#let-maybe" title="Permanent link">&para;</a></h4>
+<p><code>let-maybe</code> is a binding environment that makes working with <code>maybe</code> types much easier.<br />
+<div class="highlight"><pre><span></span><code>; Example 1
+
+;; -- math-1 --
+(def-function math-1 (a b)
+  (declare #(long long =&gt; long))
+ (let-maybe ((m1 (div-safe 10 a))
+             (m2 (div-safe 20 b)))
+          (+ m1 m2)
+    :Err
+       0))
+
+; Example 2
+
+;; -- math-2 --
+(def-function math-2 (a b)
+  (declare #(long long =&gt; (maybe long)))
+ (let-maybe ((m1 (div-safe 10 a))
+             (m2 (div-safe 20 b)))
+          (+ m1 m2)))
+</code></pre></div>
+Examining the above, if neither <code>a</code> or <code>b</code> are 0, then the results of the two divisions are added together and the sum is the value returned by both functions.</p>
+<p>In Example 1, if <code>a</code> is 0, then <code>div-safe</code> will return <code>(result :Err)</code>  and the <code>let-maybe</code> will then return the expression that follows <code>:Err</code> . 
+But in Example 2, where there is no <code>:Err</code> clause,  the <code>let-maybe</code> would return the <code>result</code> it got from <code>div-safe</code>.
+And, aligned with that, note the return type of <code>math-1</code> is <code>long</code> whereas in <code>math-2</code> it is <code>(maybe long)</code>.
+In both Examples, we will NOT evaluate the second binding (assigning <code>m2</code> to <code>(div-safe 20 b)</code>). The <code>let-maybe</code> exits as soon as it encounters a <code>(result :Err)</code></p>
+<p>When using <code>let-maybe</code>, while you are on the "happy path" of the bindings and the main body of the progn your code can be assured that no error was encountered.</p>
+<p><code>let-maybe</code> has only one <code>:Err</code> escape for all of its bindings. If you need more, consider using <code>or-else</code> around an individual assignment. See below.</p>
+<h5 id="compare-to-let">compare to <code>let</code><a class="headerlink" href="#compare-to-let" title="Permanent link">&para;</a></h5>
+<p>Below we use <code>let</code> instead of <code>let-maybe</code>.  Note that this will NOT compile. This is because, unlike <code>let-maybe</code>, 
+the regular <code>let</code> doesn't guard and unwrap the maybe values.
+The <code>#'+</code> operator only accepts numbers, it does not accept <code>maybe</code> types, and thus the expression <code>(+ m1 m2)</code> fails.</p>
+<p>Note that if we want to use <code>let</code>, we can by leveraging the <code>or-else</code> construct (see below) which safely
+guard and unwrap a single <code>maybe</code> type. </p>
+<div class="highlight"><pre><span></span><code>; this won't compile
+
+;; -- math-3 --
+(def-function math-3 (a b)
+  (declare #(long long =&gt; (maybe long)))
+ (let ((m1 (div-safe 10 a))
+       (m2 (div-safe 20 b)))
+    (+ m1 m2)))
+</code></pre></div>
+<h4 id="a-note-about-thread-divergence">a note about thread divergence<a class="headerlink" href="#a-note-about-thread-divergence" title="Permanent link">&para;</a></h4>
+<p>In the examples above (<code>div-safe, math1, math-2</code>) there are divergences being introduced into the flow of the kernel execution.</p>
+<p>Remember that GPU kernel code is executed simultaneously by tens or even hundreds of threads sharing a single program counter. 
+If any thread or group of threads needs to branch off onto a path that the others aren't taking, it results in a stall where some threads are 
+simply waiting while the others finish that operation. </p>
+<p>Note first the explicit divergence in <code>div-safe</code>.   It  branches with <code>if</code> and then both branches return a <code>result</code>.  This
+is a good example, because the branch is short and resolves again quickly.  Take care that when returning <code>maybe</code> values
+that you don't introduce long branches, because if even one thread diverges, the entire warp stalls and waits.
+Division by zero is not safe, so the use of <code>if</code> is mandatory. But consider using <code>select-if</code> in some cases. It
+keeps threads synchronized (even though it fully calculates both consequent and alternate expressions). </p>
+<p>The second divergence is an implicit one. In both <code>math-1</code> and <code>math-2</code>, if a <code>(result :Err)</code> is encountered, then
+that thread ceases executing the remainder of the function. It will wait until the other threads finish and then
+they continue together. But note that while it is true that threads that encounter errors stall, they are NOT performing
+extra work, nor are many different branches spider webbing away from the point of error. Instead the use of <code>maybe</code>
+and <code>let-maybe</code> result in the minimal amount of stall and divergence. </p>
+<h5 id="multiple-return-values">multiple return values<a class="headerlink" href="#multiple-return-values" title="Permanent link">&para;</a></h5>
+<p><code>maybe</code> and <code>result</code> support multiple return values. For example:  <code>(maybe int myVecType)</code>  <code>(result :OK someInt someVec)</code></p>
+<h4 id="guard-or-else">Guard: or-else 📝<a class="headerlink" href="#guard-or-else" title="Permanent link">&para;</a></h4>
+<p><code>or-else</code> is a macro that takes a maybe and returns either 
+its success value(s) or some other value(s) of the same type.</p>
+<p>This is very useful for guaranteeing that even in the face of errors
+that a function can consistently operate with SOMETHING and is not
+forced to return 'maybe' simply because one of its sub-functions uses it.
+ It does not prevent the <code>maybe</code> from being logged. </p>
+<div class="highlight"><pre><span></span><code>;; -- some-math-ops --
+(def-function some-math-ops (a b)
+  (declare #'(float float =&gt; float))
+  (let ((m (or-else (div-safe a b) 1))  ;&lt;-- if there is an :Err, m will be '1'
+        (n (+ a b)))
+     (* m n)))
+</code></pre></div>
+<h2 id="type-functions-and-constraints">Type Functions and Constraints.<a class="headerlink" href="#type-functions-and-constraints" title="Permanent link">&para;</a></h2>
+<p>Crisp has support for built-in type functions ( <code>is-numeric?</code> <code>is-integer?</code> etc) and
+constraining templates with them.  But the ability for user define type constraint functions is
+not yet realized.</p>
+<h3 id="def-constraint">def-constraint 📝<a class="headerlink" href="#def-constraint" title="Permanent link">&para;</a></h3>
+<p>Constraint functions are not regular functions. They are limited to where they can
+be invoked and must be fully evaluable at compile time. All constraint functions 
+have the same signature and do not need to declare it. Every constraint function
+takes a single type as an argument and returns a boolean. </p>
+<p>They cannot perform other actions, like generating specializations or defining new types etc.
+If it is C++ SFINAE-like support you seek, check out <code>defmacro</code> and the
+section on "Conditional Compilation". </p>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code>(def-constraint has-energy? (T)
+  (type-has-prop? T 'energy))
+
+
+(def-constraint is-comparable? (T)
+  (and (has-overload? #'&lt; #(T T =&gt; bool))
+       (has-overload? #'&gt; #(T T =&gt; bool))))
+</code></pre></div>
+<p>Constraint functions are primarily used in conjuction with <code>with-template-type</code>.<br />
+See the sub-section on "type constraints" above.</p>
+<p>Crisp has some functions that can help you define your own type constraints:</p>
+<h4 id="type-has-prop">type-has-prop?<a class="headerlink" href="#type-has-prop" title="Permanent link">&para;</a></h4>
+<p><code>(type-has-prop? someType propName)</code></p>
+<p>evaluates to T/nil if something of someType has a member with that name, accessible
+with <code>(&lt;propName&gt;~ obj)</code>
+e.g.  <code>(type-has-prop? T 'length)</code> </p>
+<h4 id="has-overload">has-overload?<a class="headerlink" href="#has-overload" title="Permanent link">&para;</a></h4>
+<p><code>(has-overload? someF someSignature)</code></p>
+<p>evaluates to T/nil if a particular function has an overload of the provided signature.</p>
+<p>e.g. <code>(has-overload? #'+ #(float float =&gt; float))</code></p>
+<h4 id="is-substitutable-for">is-substitutable-for?<a class="headerlink" href="#is-substitutable-for" title="Permanent link">&para;</a></h4>
+<p><code>(is-substitutable-for? substT baseT)</code></p>
+<p>The <code>is-XXXX?</code> types constraint functions are exact. If using derived types, 
+flexibility might be desired. <code>is-substitutable-for?</code> returns True if the type <code>substT</code> 
+can be substituted for the type <code>baseT</code>. The substitution follows the <code>:subst</code> key 
+when derived types are used.</p>
+<div class="highlight"><pre><span></span><code>(def-struct point ...)
+(def-derived-type coordinate point :subst :pass-derived)
+
+(is-substitutable-for? coordinate point) ;  =&gt; True ( because :pass-derived)
+(is-substitutable-for? point coordinate) ;  =&gt; False.
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th><code>:subst</code></th>
+<th><code>(is-substitutable-for? derived-T original-T)</code></th>
+<th><code>(is-substitutable-for? original-T derived-T)</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>:no</code></td>
+<td><code>nil</code></td>
+<td><code>nil</code></td>
+</tr>
+<tr>
+<td><code>:equal</code></td>
+<td><code>T</code></td>
+<td><code>T</code></td>
+</tr>
+<tr>
+<td><code>:pass-derived</code></td>
+<td><code>T</code></td>
+<td><code>nil</code></td>
+</tr>
+<tr>
+<td><code>:pass-orig</code></td>
+<td><code>nil</code></td>
+<td><code>T</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="continuation-kernels">Continuation Kernels<a class="headerlink" href="#continuation-kernels" title="Permanent link">&para;</a></h2>
+<h3 id="continuation-kernels_1">Continuation Kernels 📝<a class="headerlink" href="#continuation-kernels_1" title="Permanent link">&para;</a></h3>
+<p>A common practice in GPU kernel coding is begin with with one kernel, that perhaps uses a certain
+distribution of local and global work sizes, and then to complete that calculation with second kernel, 
+that is typically enqueued with a set of local and global work sizes tailored to it. </p>
+<p>This occurs because there is no way to marshall which workgroups execute in which order, and there are
+no "global barriers" with which to enforce it. Atomics can be used as ersatz barriers, but overuse often leads to unused GPU cFapacity and stalled threads. The "last man standing" strategy (see <code>when-is-last-workgroup</code>)
+is an example of working around these limitations. </p>
+<p>When an algorithm has clearly defined stages, and those stages might benefit from a separate enqueue, then 
+Crisp has two choices: <code>def-orchestration</code> and "continuation kernels". </p>
+<p><code>def-orchestration</code> is simple to use and lets you easily configure hoisting code for launching
+kernels sequentially and moving data between them, or launching them isolated in parallel, or even
+doing data interleaving with overlapping kernel-invocation/memory-copies. See the <a href="#hoisting-and-def-orchestration">Hoisting and def-orchestration</a> section for more.</p>
+<p>While <code>def-orchestration</code> provides a general framework for sequencing kernels, continuation kernels 
+offer a unique advantage in specific scenarios: compile-time capture.  This superpower allows
+ a macro using <code>let-kernel</code> to capture a function arg at compile time, which means
+that BOTH kernel stages can use some same common worker function without having to "pass" that across the
+host-device barrier. </p>
+<h4 id="let-kernel"><code>let-kernel</code> 📝<a class="headerlink" href="#let-kernel" title="Permanent link">&para;</a></h4>
+<p><code>let-kernel</code> is a binding special form similar to <code>labels</code> in Common Lisp. It defines a new kernel
+function.  You can invoke that kernel in the "last place" of some other kernel.  No operations should
+be performed AFTER a continuation kernel is invoked. The compiler will warn you if you do.</p>
+<p><code>let-kernel</code> can be used anywhere a <code>let</code> binding could, but its primary and safest use is for 
+defining a continuation kernel inside a <code>def-kernel</code>.  To ensure a clear execution model, the 
+compiler requires that the declarative invocation of the continuation kernel must be the <strong>final expression</strong>
+in its scope.  A warning will be issued if any code follows this invocation. 
+This is typicallly done with <code>launch-kernel</code> (see below).</p>
+<p>The launch-kernel directive used to specify the continuation is not executed by the initial kernel; it compiles to a NOP. Its purpose is purely declarative: it signals to the hoisting code generator which kernel to launch next.<br />
+The hoisting code that the Crisp generates will demonstrate loading and enqueueing the first kernel,
+waiting on it complete, and then enqueing the second one, typically sharing memory args between them.</p>
+<p>If using <code>let-kernel</code> it is a good practice to <code>declare</code> the desired local and global work sizes so the
+hoisting code will be optimal.</p>
+<h4 id="variable-capture">Variable Capture<a class="headerlink" href="#variable-capture" title="Permanent link">&para;</a></h4>
+<p>It is important to note that <code>let-kernel</code> does not create a lexical closure. Any variables from the 
+surrounding scope that are used inside the <code>let-kernel</code> body must have their values known at compile time. 
+This allows the compiler to "bake in" or inline these values (such as a constant identity value or a known <code>#'someFunction</code>) directly into the new kernel's definition.</p>
+<p>If a value is only known at runtime (for example, a variable passed as an argument to the outer kernel), 
+it cannot be captured. Instead, it must be passed as an explicit argument to the continuation kernel itself.</p>
+<h5 id="kernel-name"><code>kernel-name</code> 📝<a class="headerlink" href="#kernel-name" title="Permanent link">&para;</a></h5>
+<p><code>(declare (kernel-name "some_name"))</code> </p>
+<p>The <code>let-kernel</code> binding will determine the name of the kernel that is generated. But if you need to
+name it relative to some other function argument, <code>declare</code> a <code>kernel-name</code>.  </p>
+<p>If this declaration is missing, the kernel will take the name of the binding itself. </p>
+<p>Regardless of the method, remember that kernel names have to obey C identifier naming rules.</p>
+<h5 id="launch-kernel"><code>launch-kernel</code> 📝<a class="headerlink" href="#launch-kernel" title="Permanent link">&para;</a></h5>
+<p><code>(launch-kenrnel (continue-later A C ) :copyback (A C))</code></p>
+<p>It is not possible to invoke any kernel function from any other. But <code>launch-kernel</code> CAN 
+appear in your code with a kernel invocation.  It should appear as the <strong>final expression</strong>
+of your kernel execution.</p>
+<p>The compiler will simply NOP out the actual <code>launch-kernel</code> invocation from the calling kernel.
+It does nothing and doesn't effect the compilation of the kernel in which it appears.</p>
+<p>But the hoisting code that is generated WILL respect it, and will hoist that target invocation
+after your own kernel.</p>
+<p>It supports an optional <code>:copyback</code> key which can be used to list the arguments that should be 
+copied back to the host when the continuation kernel is done. Only paramters to the continuation 
+kernel itself OR the original kernel can be named in the copyback list. </p>
+<p>example
+<div class="highlight"><pre><span></span><code>; define two kernels, one launches the other.
+(def-kernel something-else (V) ...)
+
+(def-kernel first-this (A B &amp;out C))
+   ... ;; do something
+   (launch-kernel (something-else C)))
+</code></pre></div></p>
+<p><code>launch-kernel</code> is also how "continuation kernel" invocations are specified
+and realized. Additionally, it can appear in a <code>def-orchestration</code> context (see below).</p>
+<h4 id="continuation-kernel-example">Continuation Kernel Example<a class="headerlink" href="#continuation-kernel-example" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>;; -- two_stage_operation --
+(def-kernel two_stage_operation (A B C)
+    (declare #(my-v-t my-v-t my-v-t =&gt; nil)
+             (local-size :derive-from B :msg "two_stage_operation local work size should be the same as the length of B")
+             (global-size :set-to (+ (length~ A) (length~ B) (length~ C)) :msg "two_stage_operation global work size
+             should be big enough for all three vector arguments"))
+    (let-kernel ((continue-later (a &amp;out c)
+                  (declare (kernel-name "last_stage_op")
+                          #(my-v-t my-v-t =&gt; nil)
+                          (local-size :derive-from A :msg "last_stage_op requires a local work size at least as long as A")
+                          (global-size :derive-from C :msg  "be sure to set global workd size big enough to accomodate C"))
+                    ;; perform operations in continuation kernel
+                      ... ))
+        ;; do operations for first stage
+        ...
+        ;; this isn't a real invocation.  It just demonstrates to the hoisting code
+        ;; HOW this function expects the continuation kernel to be called
+        (launch-kernel (continue-later A C) :copyback (B C))))
+</code></pre></div>
+<h2 id="declare-forms"><code>declare</code> forms<a class="headerlink" href="#declare-forms" title="Permanent link">&para;</a></h2>
+<p>These are <code>declare</code> forms that are planned for the future.</p>
+<table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Example</th>
+<th>Fun</th>
+<th>Let</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type-signature-of</code></td>
+<td><code>(type-signature-of #'addInts)</code></td>
+<td>Yes</td>
+<td>No</td>
+<td>📝 reuse type signature of another function as own</td>
+</tr>
+<tr>
+<td><code>use</code></td>
+<td><code>(use +image-mask+)</code></td>
+<td>Yes</td>
+<td>Yes</td>
+<td>📝 the context requires some constant storage vector / tensor</td>
+</tr>
+<tr>
+<td><code>not-inline</code></td>
+<td><code>(not-inline)</code></td>
+<td>Yes</td>
+<td>No</td>
+<td>📝 asks that the compiler NOT inline this function.</td>
+</tr>
+<tr>
+<td><code>inline</code></td>
+<td><code>(inline)</code></td>
+<td>Yes</td>
+<td>No</td>
+<td>📝 asks that the compiler inline this function.</td>
+</tr>
+</tbody>
+</table>
+<h4 id="kernel-name_1">kernel-name 📝<a class="headerlink" href="#kernel-name_1" title="Permanent link">&para;</a></h4>
+<p><code>(declare (kernel-name "some_name_${T}"))</code>
+Used in <code>let-kernel</code> to name a continuation kernel.  See <a href="#continuation-kernels">Continuation Kernels</a></p>
+<h4 id="single-task">single-task 📝<a class="headerlink" href="#single-task" title="Permanent link">&para;</a></h4>
+<p><code>(declare (single-task))</code></p>
+<p>Communicates back to the hoisting code that this kernel should be run on only one thread. Used in <code>def-kernel</code></p>
+<h4 id="entrypoint">entrypoint 📝<a class="headerlink" href="#entrypoint" title="Permanent link">&para;</a></h4>
+<p><code>(declare (entrypoint))</code></p>
+<p>For library writers. See the <a href="#entrypoint-1">entrypoint</a> section</p>
+<h4 id="warp-convergent-workgroup-convergent">warp-convergent / workgroup-convergent. 📝<a class="headerlink" href="#warp-convergent-workgroup-convergent" title="Permanent link">&para;</a></h4>
+<p>For authors using <code>defmacro</code>. 
+Tells the compiler this progn CANNOT be called in a divergent branch. See <a href="#declare-warp-convergent-and-declare-workgroup-convergent">the dedicated section</a> on this topic.</p>
+<h4 id="constexpr">(constexpr <varName>) 📝<a class="headerlink" href="#constexpr" title="Permanent link">&para;</a></h4>
+<p><code>(declare (constexpr someVar))</code></p>
+<p>The compiler will check that <code>someVar</code> is compile-time calculable, and emit an error if it is not.</p>
+<p>NOTE: this one is likely to be dropped.</p>
+<h3 id="single-task_1">Single Task 📝<a class="headerlink" href="#single-task_1" title="Permanent link">&para;</a></h3>
+<p>A single task kernel is a kernel that runs on exactly one thread. While it is simple to understand be warned that it is not
+necessarily performant. If you have only one single task kernel running, the majority of your GPU power idles untapped. 
+When scheduling a single task kernel, look for opportunities to run it while other work is being done.</p>
+<p><code>single-task</code> 
+Put the symbol <code>single-task</code> into the <code>(declare ...)</code> of the kernel. When it sees this, the compiler will surround
+the main body of the kernel with a check to ensure it is run by only one thread.  And the hoisting code that
+is generated will set the global work size (thread count) to be 1.  </p>
+<div class="highlight"><pre><span></span><code>;; -- do_little --
+(def-kernel do_little (#| some args |#)
+  (declare single-task)
+  #| some work |#
+)
+</code></pre></div>
+<div class="highlight"><pre><span></span><code>// example OpenCL hoisting code
+ clEnqueeuNDRangeKernel( someCommandQueue, doLittleKernel, 
+                          1 /* work_dim */,
+                          0 /* global_work_offset */,
+                          1 /* global_work_size -- just ONE thread */,
+                          1 /* local_work_size */,
+                          eventCount, waitList, &amp;someEvent); 
+</code></pre></div>
+<!-- NOTE: what might be a better "real" example for single-task? -->
+
+<p>The following are under consideration and have yet to be fully defined:</p>
+<ul>
+<li>inline</li>
+<li>not-inline</li>
+<li>(critical varName 100)  // how critical is this to NOT spill. 100== never 0== ok sure.
+  the problem here is that unless we have FULL control these are promises that can't
+  be kept.  just use 'register' in the interim. </li>
+</ul>
+<h2 id="kernel-strategy-declarations">kernel strategy declarations<a class="headerlink" href="#kernel-strategy-declarations" title="Permanent link">&para;</a></h2>
+<p>In addition to <code>global-size</code>, <code>occupancy-target</code> and several others, the following declarations
+may be coming to Crisp in the future. </p>
+<h4 id="check-thread-bounds">check-thread-bounds 📝<a class="headerlink" href="#check-thread-bounds" title="Permanent link">&para;</a></h4>
+<p>By itself, the <code>global-size</code> expressions above doesn't result in any change to the 
+the way the kernel compiles or runs. It is mostly for communicating intent to the host which 
+will be hoisting the kernel. But it DOES interoperate with the <code>check-thread-bounds</code> predicate.</p>
+<p><div class="highlight"><pre><span></span><code>(check-thread-bounds i)
+(check-thread-bounds x y)
+(check-thread-bounds x y z)
+</code></pre></div>
+<code>check-thread-bounds</code> returns T if the provided index value(s) is less than the value specified by the <code>global_work_size</code> when the kernel was enqueued. This makes it very useful for bounds checking, especially if the <code>global_work_size</code> 
+has been "rounded up" to a multiple of the workgroup size by the host.</p>
+<div class="highlight"><pre><span></span><code>;; -- lighten_image --
+(def-kernel lighten_image (image-data width height)
+   (declare (type image-data (vector uchar :address-space :global))
+            (type width height ulong)
+            (global-size :derive-from ( width height) :strategy :one-thread-per)) ; &lt;-- this sets the upper bound for check-thread-bounds 
+  (let ((image-matrix (make-tensor image-data width height)))
+    (in-each-thread (x y)
+      (when (check-thread-bounds x y) 
+        (inc! (~ matrix x y) 30)))))
+</code></pre></div>
+<h4 id="check-wg-bounds">check-wg-bounds 📝<a class="headerlink" href="#check-wg-bounds" title="Permanent link">&para;</a></h4>
+<p>Like <code>check-thread-bounds</code> but influenced by the <code>local_work_size</code> enqueue value and meant to be used on workgroup indeces.</p>
+<h4 id="declaring-local-size-global-size-in-sub-functions">declaring local-size / global-size in sub functions.<a class="headerlink" href="#declaring-local-size-global-size-in-sub-functions" title="Permanent link">&para;</a></h4>
+<p>The declarations of the local or global size preference is optional, though highly recommended. It can be done
+in the scope of a <code>def-kernel</code> or in the scope of a <code>def-function</code>.  The compiler will look at the call chain for any kernel to see what values it should request in the hoisting code for global and local sizes.<br />
+If there are competing declarations in the kernel and different sub functions then the compiler will emit a warning informing you. When there are conflicts the hoisting code will recommend that the GREATEST of the competing sizes
+be used. </p>
+<h4 id="check-async-hazards">check-async-hazards 📝<a class="headerlink" href="#check-async-hazards" title="Permanent link">&para;</a></h4>
+<p>If present, the scope is checked to see if there is illegal access of memory between an async <code>(request-)</code> and the matching <code>(await-request )</code>
+A compile error is emitted if forbidden access is detected.</p>
+<h2 id="when-is-macros">when-is ...  macros<a class="headerlink" href="#when-is-macros" title="Permanent link">&para;</a></h2>
+<p>Crisp 1.0 has <code>when-thread-is</code> and other similar macros. But there are some variants that are speculative and have been deferred.</p>
+<h3 id="when-is-last-warp-when-is-last-thread">when-is-last-warp / when-is-last-thread 📝<a class="headerlink" href="#when-is-last-warp-when-is-last-thread" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(when-is-last-warp (lane-id) ...)
+(when-is-last-thread (local-id) ...) ; &lt;-- available in 0,1,2,3 arity
+</code></pre></div>
+That "last man standing" pattern is also availabe for the last warp in a workgroup,
+or the last thread in a workgroup. These use a local <code>atomic-dec!</code> so they have less
+stall. See <code>when-is-last-workgroup</code> for an explanation. </p>
+<p>For the last thread or warp in the last workgroup, simply compose the two constructs:
+<div class="highlight"><pre><span></span><code>(when-is-last-workgroup ()
+  (when-is-last-thread ()
+   ...))
+</code></pre></div></p>
+<h2 id="low-level-routines-bit-packing">Low Level Routines (Bit packing)<a class="headerlink" href="#low-level-routines-bit-packing" title="Permanent link">&para;</a></h2>
+<h2 id="hardware-bit-packing-unpacking">Hardware Bit Packing / Unpacking 📝<a class="headerlink" href="#hardware-bit-packing-unpacking" title="Permanent link">&para;</a></h2>
+<p>Modern GPU hardware has built-in intrinsic functions which can quickly pack and unpack values out
+of bitfields, sometimes with a loss of accuracy. If you expect to read or store these values
+from a vector or tensor exactly once then the best practice would be use Crisp derived types and 
+custom getter/setter functions. See the example for <code>op-pack-11</code> below.</p>
+<h3 id="op-pack-11-op-unpack-11"><code>op-pack-11</code> / <code>op-unpack-11</code> 📝<a class="headerlink" href="#op-pack-11-op-unpack-11" title="Permanent link">&para;</a></h3>
+<p>Take three floats and store them in 32 bits by converting two of them to 11 bit floats and the third
+to a 10 bit float.  Unpacking them to normal 4-byte floats for operations</p>
+<div class="highlight"><pre><span></span><code>(op-pack-11 float-1 float-2 float-3) =&gt; uint
+(op-unpack-11 uint) =&gt; float-1 float-2 float-3
+</code></pre></div>
+<h4 id="best-practice">Best Practice<a class="headerlink" href="#best-practice" title="Permanent link">&para;</a></h4>
+<p>Rather than passing a vector of <code>uint</code> around, use <code>def-derived-type</code> to
+define your own type and do the packing in the setters and getters.</p>
+<div class="highlight"><pre><span></span><code>(def-derived-type my-HSL-vec (vector uint :align :compact) :subst :no)
+
+(def-function ~ (vec index)
+   (declare #'(my-HSL-vec uint =&gt; float float float))
+   (op-unpack-11 (~ vec index)))
+
+
+(def-setter ~ (vec index f1 f2 f3)
+   (declare #'(my-HSL-vec uint float float float =&gt; nil))
+   (set! (~ vec index) (op-pack-11 f1 f2 f3))))
+
+
+(def-kernel distort (hsl-scene)
+  (declare (type hsl-scene my-HSL-vec))
+  (loop-vector-stride hsl-scene (i)
+    (let ((hue sat light (~ hsl-scene i)))
+      ;; note - can someone tell me what this does? I bet it's not good.
+      ;; but, hey, it's coalesced access. So who cares? 
+      (inc! hue .3)
+      (dec! sat .2)
+      (inc! light .1)
+      (set! (~ hsl-scene i) hue sat light))))
+</code></pre></div>
+<h3 id="op-pack-half-2x16-op-unpack-half-2x16"><code>op-pack-half-2x16</code> / <code>op-unpack-half-2x16</code> 📝<a class="headerlink" href="#op-pack-half-2x16-op-unpack-half-2x16" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(op-pack-half-2x16 float float) =&gt; uint
+(op-unpack-half-2x16 uint) =&gt; float float
+</code></pre></div>
+- What it does: Packs two 32-bit floats into two 16-bit floats (half precision) inside a single <code>uint</code>.
+- Use case: Storing UV coordinates, normals, or colors where 32-bit precision is overkill but 8-bit is too low. This is probably the most widely used packing op after 8-bit color.</p>
+<p>Obviously, if you are using <code>half</code> you don't need this, you can just bit-shift and cast.</p>
+<h3 id="op-pack-unorm-4x8-op-unpack-unorm-4x8"><code>op-pack-unorm-4x8</code> / <code>op-unpack-unorm-4x8</code> 📝<a class="headerlink" href="#op-pack-unorm-4x8-op-unpack-unorm-4x8" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(op-pack-unorm-4x8 float float float float) =&gt; uint
+(op-unpack-unorm-4x8 uint) =&gt; float float float float
+</code></pre></div>
+- What it does: Packs four 32-bit floats (clamped to 0.0-1.0 range) into four 8-bit unsigned integers inside a single <code>uint</code>.
+- Use case: Standard RGBA8 color data. This handles the float-to-int conversion and packing in one fast hardware instruction.</p>
+<h3 id="op-pack-snorm-4x8-op-unpack-snorm-4x8"><code>op-pack-snorm-4x8</code> / <code>op-unpack-snorm-4x8</code> 📝<a class="headerlink" href="#op-pack-snorm-4x8-op-unpack-snorm-4x8" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(op-pack-snorm-4x8 float float float float) =&gt; uint
+(op-unpack-snorm-4x8 uint) =&gt; float float float float
+</code></pre></div>
+- What it does: Same as above, but for SIGNED normalized values (-1.0 to 1.0).
+- Use case: Storing normals (nx, ny, nz) or vectors in 8-bit precision.</p>
+<h3 id="op-pack-unorm-2x16-op-unpack-unorm-2x16"><code>op-pack-unorm-2x16</code> / <code>op-unpack-unorm-2x16</code> 📝<a class="headerlink" href="#op-pack-unorm-2x16-op-unpack-unorm-2x16" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(op-pack-unorm-2x16 float float) =&gt; uint
+(op-unpack-unorm-2x16 uint) =&gt; float float
+</code></pre></div>
+- What it does: Takes two 32-bit floats (0.0-1.0), converts them to 16-bit unsigned integers, and packs them into one 32 bit <code>uint</code>
+- Use case: High-precision texture coordinates or depth values.</p>
+<h3 id="op-pack-double-2x32-op-unpack-double-2x32"><code>op-pack-double-2x32</code> / <code>op-unpack-double-2x32</code> 📝<a class="headerlink" href="#op-pack-double-2x32-op-unpack-double-2x32" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(op-pack-double-2x32 uint uint) =&gt; double
+(op-unpack-double-2x32 double) =&gt; uint uint
+</code></pre></div>
+- What it does: Packs two 32-bit unsigned integers into a single 64-bit double.
+- Use case: Mostly for passing 64-bit data through pipelines that might be restricted to 32-bit registers, or bit-casting.</p>
+<!--
+
+These are used fairly common in shaders, but there is usually no hardware level unpacker for them.
+
+Plus, the "shared exponent" thing makes them more akin to the microfloat-blocks.  
+
+If we wanted to provide unpacking, we'd have to do it ourselves, likely with no hardware acceleration.
+
+For that reason, I'm keeping this out of the spec until later.
+
+### `op-pack-rgb-9e5` (Shared Exponent)  Pack only.
+- What it does: Packs three floats into a 32-bit integer using a shared 5-bit exponent for all three channels.
+- Use case: HDR lighting/color. It has no sign bit (positive only) but handles large dynamic ranges better than standard fixed-point. It is often an alternative to the `11-11-10` format of `op-pack-11`
+
+
+-->
+
+<h2 id="branching-select-if">Branching: select-if<a class="headerlink" href="#branching-select-if" title="Permanent link">&para;</a></h2>
+<p>Deferred from 1.0.  Speculative</p>
+<h3 id="predicated-selection">Predicated Selection 📝<a class="headerlink" href="#predicated-selection" title="Permanent link">&para;</a></h3>
+<p>Because the cost of branch divergence is so high, it is often just preferable to evaluate BOTH the consequent and alternative and
+select the correct one in response to a predicate. That what <code>select-if</code> is for. Use it with simple values for <code>&lt;expr-A&gt;</code> and <code>&lt;expr-B&gt;</code> 
+and you'll be fine. </p>
+<p><code>(let ((v (select-if &lt;predicate-expr&gt; &lt;expr-A&gt; &lt;expr-B&gt;))))  ; BOTH expr-A and expr-B will be evaluated/executed.</code></p>
+<p>This does NOT have shortcut evaluation like in C++.  Recommend that <code>&lt;expr-A&gt;</code> and <code>&lt;expr-B&gt;</code> be simple.</p>
+<p>There is no uniform <code>+</code> or <code>*</code> variant for <code>select-if</code>.</p>
+<h2 id="higher-order-functions">Higher Order Functions<a class="headerlink" href="#higher-order-functions" title="Permanent link">&para;</a></h2>
+<h3 id="lambda-no-curry-yes">Lambda No, Curry Yes 📝<a class="headerlink" href="#lambda-no-curry-yes" title="Permanent link">&para;</a></h3>
+<p>Because the GPU has only one callstack per warp (not one per thread), lambda functions are 
+not supported. This is because they enable lexical closures (capturing variables from their surrounding scope),
+ which would add significant complexity to the kernel's memory model and is 
+ difficult to map efficiently to GPU hardware.<br />
+The Common Lisp <code>labels</code> macro is similarly not supported for this same reason.</p>
+<h4 id="curry"><code>curry</code> 📝<a class="headerlink" href="#curry" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>(curry #'someFunction &lt;uniform-arg0&gt; ...)
+</code></pre></div>
+<p>But a limited form of "currying" IS available.<br />
+The <code>curry</code> form takes a function of N arguments as its first arg, followed by M uniform args where 
+M &lt;= N. It returns a new function that accepts (N-M) arguments and can be passed to other HOF functions.</p>
+<p>By "uniform" we mean that the argument binding values that are accepted by the <code>curry</code> form MUST
+be uniform across the entire workgroup.  Thus, they either must originate in the kernel parameter list,
+be declared <code>uniform</code>, forced to be uniform with <code>to-uniform</code>, etc. If crossing function calls, the compiler
+will check up through the call chain to make sure that it can verify that these captures to <code>curry</code> are, in fact,
+uniform. This particular compiler check will 
+be deferred for library functions marked as <code>entrypoint</code> BUT the requirement remains and will be enforced
+when the call-chain ends up underneath a kernel.  This requirement is so capturing them doesn't introduce divergence or the complexities of capturing thread-local state</p>
+<p>The example in the next section shows <code>curry</code> in action.</p>
+<!--
+Implementation Notes
+for transpilation, create a new uniquely named inline C function that takes each capture as an arg, PLUS the expected arg
+and use that instead of original 
+-->
+
+<h4 id="compose"><code>compose</code> 📝<a class="headerlink" href="#compose" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>(compose #'secondFunction #'firstFunction) =&gt; #'combinedFunction
+</code></pre></div>
+<p><code>compose</code> combines to functions. For <code>firstFunction</code> whose type is <code>#'(T =&gt; U)</code> 
+and <code>secondFunction</code> whose type is <code>#'(U =&gt; Z)</code>  a new function is returned that 
+performs both, first calling  <code>firstFunction</code>, then followed by <code>secondFunction</code> on its output. It's type is <code>#'(T =&gt; Z)</code>.
+In C++ parlance the resulting function performs <code>secondFunction(firstFunction(x))</code> . </p>
+<p>In the example below, we wish to use the <code>filter</code> function which takes a predicate that maps <code>T</code> to <code>bool</code>.  (ie  <code>#'(T =&gt; bool)</code> )
+But we want to use <code>lookup</code>, which takes TWO arguments, not one.   We can use the <code>curry</code> form
+to create a new function <code>lookup-ref</code> .  But we want to filter if the reference is even,
+so we use <code>compose</code> to combine the lookup with the check for even number.</p>
+<div class="highlight"><pre><span></span><code>(def-function lookup (someVec i)
+   (~ someVec i))
+
+(def-kernel cross_table (inputVec referenceVec &amp;out outputVec matchCount)
+  (declare #'((in-vec long) (in-vec long) &amp;out (out-vec long) (cell ulong) =&gt; nil))
+  (let ((lookup-ref (curry #'lookup referenceVec))
+        (lookup-even? (compose #'is-even? lookup-ref))
+        (count (filter inputVec lookup-even? outputVec)))
+    (set-result! matchCount count)))
+</code></pre></div>
+<h4 id="ident"><code>ident</code> 📝<a class="headerlink" href="#ident" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>(ident x) =&gt; f where f(anything) =&gt; x
+</code></pre></div>
+<p>Given a value <code>x</code>, the <code>ident</code> function returns another function that, given any value
+returns the original <code>x</code>. </p>
+<p>Note: This obeys the Compile Time Resolution rule. The compiler treats <code>(ident x)</code> 
+not as a dynamic function pointer, but as a direct reference to the variable <code>x</code> 
+inside the target scope. It is fully inlined and zero-overhead.</p>
+<h2 id="gpu-bulitins">GPU BULITINS<a class="headerlink" href="#gpu-bulitins" title="Permanent link">&para;</a></h2>
+<p>Deferred from 1.0 release. Likely going to be dropped. </p>
+<p>| <code>get-global-id-abs</code> | <code>ulong3</code> | Absolute thread index: <code>get-global-id</code> + <code>get-global-offset</code>. |
+| <code>get-global-id-abs n</code> | <code>ulong</code> | Scalar absolute thread index for compile-time dimension <code>n</code>. |
+| <code>get-global-offset</code> | <code>ulong3</code> | The starting offset of the grid in 3 dimensions. |
+| <code>get-global-offset n</code> | <code>ulong</code> | Scalar global offset for compile-time dimension <code>n</code>. |</p>
+<h2 id="defmacro-helpers"><code>defmacro</code> helpers<a class="headerlink" href="#defmacro-helpers" title="Permanent link">&para;</a></h2>
+<h3 id="target-has-device-has">target-has / device-has 📝<a class="headerlink" href="#target-has-device-has" title="Permanent link">&para;</a></h3>
+<h4 id="target-has-prop-optional-mightbool"><code>(target-has &lt;prop&gt; &amp;optional might:bool)</code><a class="headerlink" href="#target-has-prop-optional-mightbool" title="Permanent link">&para;</a></h4>
+<p><code>(target-has :fp64 T)</code></p>
+<p><code>target-has</code> is a compile time ONLY macro that accepts a single keyword symbol for some
+property. If the current compilation target definitively supports that property, it is T. 
+If the compilation target definitively does NOT support it, it is nil.  But if the compilation
+target is flexible (like SPIR-V) where it might or might not be supported,  then if the third
+<code>might</code> argument is provided it evalutes to that.  In that case, were <code>might</code> not provided, it would be a compilation error.</p>
+<h4 id="device-has-fp64"><code>(device-has :fp64)</code><a class="headerlink" href="#device-has-fp64" title="Permanent link">&para;</a></h4>
+<p><code>device-has</code> acts like <code>target-has</code> at compile time. If the target definitively supports
+the capability (or not) then the expression evalutes similarly.  But in the event the
+answer is not definitive at compile time, then the expression is replace by a runtime check.
+At runtime it will detect the property and evaluate accordingly. </p>
+<p>In the event that some future exotic feature is neither compile time nor runtime determinable, the compiler
+will error. </p>
+<div class="highlight"><pre><span></span><code>Implementation Notes: for SPIR-V, device-has will require specialization constants, which means
+coordination with the hoisting code.
+</code></pre></div>
+<h4 id="get-struct-members"><code>get-struct-members</code> ⚠️<a class="headerlink" href="#get-struct-members" title="Permanent link">&para;</a></h4>
+<p><code>(get-struct-members 'point) =&gt; '(x y)</code></p>
+<p>This is a low-level introspection macro useful for writing other macros (such as <code>with-struct-accessors</code>)
+For some named struct type it returns a list of property name symbols. </p>
+<p>Example (Reminder: this is all compile-time evaluated code from a macro, not runtime code in any Crisp top level execution context)
+<div class="highlight"><pre><span></span><code>(let ((member-count (length (get-struct-members 'my-struct))))
+  ...)
+;; OR
+(when (member 'energy (get-struct-members 'particle-struct))
+  ...)
+</code></pre></div></p>
+<h4 id="get-struct-types"><code>get-struct-types</code> ⚠️<a class="headerlink" href="#get-struct-types" title="Permanent link">&para;</a></h4>
+<p><code>(get-struct-types 'point) =&gt; '(float float)</code></p>
+<p>Another low-level introspection macro. For the named struct it returns a list of type expressions.</p>
+<h4 id="get-c-t-length"><code>get-c-t-length</code> 📝<a class="headerlink" href="#get-c-t-length" title="Permanent link">&para;</a></h4>
+<p><code>(get-c-t-length &lt;vector-or-tensor-type&gt;) =&gt; length or nil</code></p>
+<p><code>get-c-t-length</code> is passed a vector type and will return its length if it is known at compile time.
+Otherwise it returns nil.  Can be used for various purposes, including making unrolling decisions.</p>
+<h4 id="get-current-context"><code>get-current-context</code> 📝<a class="headerlink" href="#get-current-context" title="Permanent link">&para;</a></h4>
+<p><code>(get-curret-context) =&gt; :dispatch / :grid / :thread</code></p>
+<p>Returns the context at the place where the macro is called. Useful if you need to write macros
+that alter behavior based on context in order to provide a predictable experience for the caller.</p>
+<h4 id="is-thread-level"><code>is-thread-level?</code> 📝<a class="headerlink" href="#is-thread-level" title="Permanent link">&para;</a></h4>
+<p><code>(is-thread-level? function-identifier) =&gt; T/nil</code></p>
+<p><code>is-thread-level?</code> is a compile time introspection function that can help write certain types of macros.  It returns
+<code>T</code> if the function in question was defined with <code>def-function</code> and <code>nil</code> for anything else.</p>
+<p>Usage Example
+<div class="highlight"><pre><span></span><code>(defmacro process-vector (vec func)
+  ;; Check if 'func' is a simple, thread-level function
+  (if (is-thread-level? func)
+      ;; If YES: Wrap it in a grid-level primitive
+      `(map-stride ,func ,vec ,vec)
+
+      ;; If NO: It must be a def-grid-function, so just call it
+      `(,func ,vec)))
+</code></pre></div></p>
+<h4 id="get-return-type"><code>get-return-type</code> 📝<a class="headerlink" href="#get-return-type" title="Permanent link">&para;</a></h4>
+<p><code>(get-return-type function-identifier) =&gt; &lt;Type&gt;</code></p>
+<p><code>get-return-type</code> is a compile time introspection function for macro writing. It returns the return type of the 
+function in question. This is NOT the same as <code>return-type-of</code> which is a type expression meant to be used in 
+a type declaration.  </p>
+<p>Remember that Crisp types are NOT available at runtime. </p>
+<p>Example
+<div class="highlight"><pre><span></span><code>(defmacro some-HOF-op (func A B &amp;out C)
+  ;; do some compile time checking
+  (let ((ResultType (get-return-type func)))
+    ;; 4. Check if the output vector 'C' matches.
+    (c-t-assert (type-equal (element-type C) ResultType) "Output vector C has wrong type")
+    ...
+</code></pre></div></p>
+<h4 id="get-signature"><code>get-signature</code> 📝<a class="headerlink" href="#get-signature" title="Permanent link">&para;</a></h4>
+<p><code>(get-signature function-identifier)</code> =&gt; <Signature>`</p>
+<div class="highlight"><pre><span></span><code>(get-signature #'int_vector_sum) =&gt;  `((vector int :align :compact  :address-space :global) &amp;out (vector int :align :compact  :address-space :global))
+</code></pre></div>
+<h4 id="can-call"><code>can-call?</code> 📝<a class="headerlink" href="#can-call" title="Permanent link">&para;</a></h4>
+<p><code>(can-call? function-identifier &amp;rest argument-types) =&gt; T/nil</code></p>
+<p><code>can-call?</code> is another compile time introspection construct for macro writers. With it you 
+can determine if some function is "callable" with some set of argument types. </p>
+<p>Example:
+<div class="highlight"><pre><span></span><code>(can-call? #'+ 'int 'float) =&gt;  T 
+
+(can-call? #'* 'int 'point) =&gt; nil
+</code></pre></div></p>
+<h2 id="entrypoint_1"><code>entrypoint</code> 📝<a class="headerlink" href="#entrypoint_1" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>(def-grid-function foo (...)
+  (declare (entrypoint))
+   ...)
+</code></pre></div>
+<p><code>entrypoint</code> is a declaration that can appear in any non-kernel function. It is similar to <code>DllExport</code>, in that it
+tells the compiler that function is a top-level API function that should not be optimized away.
+Further <code>entrypoint</code> functions are compiled "library-wise", meaning the function and all its dependencies get
+bundled together (typically in a .bc file). This results in fast compilation for any kernel that uses it.</p>
+<h2 id="static-analysis">Static Analysis<a class="headerlink" href="#static-analysis" title="Permanent link">&para;</a></h2>
+<h3 id="check-coalesce">check-coalesce 📝<a class="headerlink" href="#check-coalesce" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>;; in a kernel or function progn:
+(declare (check-coalesce))  
+
+;; top level of a file.
+(declaim (check-coalesce #'some-function))
+</code></pre></div>
+<p>Coalesced memory access is faster than just random memory access. But it requires
+- warp-level operation: access to be performed by threads in a single warp
+- uniform: all threads execute the same load or the same store instruction at the same time
+- contiguous and linear access - the threads' memory addresses should be adjacent and follow
+  the same order as the thread id.</p>
+<p>The compiler can check for this.  If you put a <code>check-coalesce</code> in a kernel or functions <code>declare</code> block,
+or specify the kernel/function in a top level <code>declaim</code>, then this check will be performed
+and a warning emitted if the function in question is not using coalesced access and a note if it is ok.</p>
+<h3 id="check-bank-conflicts">check-bank-conflicts 📝<a class="headerlink" href="#check-bank-conflicts" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>;; in a kernel or function progn:
+(declare (check-bank-conflicts))
+
+;; top level of file
+(declaim (check-bank-conflicts #'some-function))
+</code></pre></div>
+<p>Local/shared memory is divided into a number of parallel memory banks (typically 32). 
+Performance is highest when threads in a warp access different banks. If multiple threads
+in a warp access the same bank simultaneously, it's a bank conflict, and the
+accesses are serialized, killing performance.</p>
+<p>When this check is enabled, the compiler analyzes all access to <code>:local</code> vectors. 
+It looks at the index calculation for each thread within a warp. If it can prove that multiple
+threads are accessing memory with a stride that is a multiple of the bank count 
+(e.g., thread i accesses local_array[i * 32]), it issues a warning.  It will emit a note if it 
+the analysis completes and no conflicts are found.</p>
+<h3 id="check-divergence">check-divergence 📝<a class="headerlink" href="#check-divergence" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>;; in a kernel or function progn:
+(declare (check-divergence))
+
+;; top level of file
+(declaim (check-divergence #'some-function #'other-function))
+</code></pre></div>
+<p>While some divergence is unavoidable, sometimes you may write a function that you believe
+should be completely uniform for all threads in a warp.</p>
+<p>BUT, it is easy to overlook that some Crisp macros (for example, 'when-thread-id-is`) or
+other behaviors may introduce divergence.</p>
+<p>This check looks specifically for warp level divergence.
+When this check is enabled,  the compiler analyzes all conditional branches (if, cond) inside the function. 
+If it finds any branch whose condition is not a uniform value 
+(i.e., the condition depends on something like get_lane_id or a non-uniform memory load), 
+it will emit a warning.  It will emit a congratulatory note if it is ok.</p>
+<!-- NOTE
+(declare (convergent)) can be used to declare a block as non-diverging, which will trip this error.
+We use that declaration on potentially deadlocking calls.
+
+reduce-to-warp  has it now.  Very important that reduce-to-warp is called by ALL the threads
+in the warp, not just some.  
+
+-->
+
+<h2 id="deferred-cluster-scale-topology-def-topology-def-orchestration">Deferred: cluster-scale topology (<code>def-topology</code> / <code>def-orchestration</code>)<a class="headerlink" href="#deferred-cluster-scale-topology-def-topology-def-orchestration" title="Permanent link">&para;</a></h2>
+<p>Everything above targets <strong>one</strong> GPU.  A larger design — <code>def-topology</code> describing a multi-device
+mesh or fabric, <code>def-orchestration</code> placing data across it with <code>:distribution</code> / <code>:location</code>, and
+cross-device transfers over a <code>:p2p</code> / <code>:pcie</code> / <code>:pgas-fabric</code> barrier — is <strong>set aside for now</strong>
+and lives in <a href="topology.md"><code>topology.md</code></a>.  It remains the intended direction for multi-GPU,
+cluster and out-of-core work.</p>
+<p>Nothing above depends on it.  The single-GPU MMA optimization arcs stand on their own, and
+<code>make-async-barrier</code> no longer takes the cross-device <code>:type</code> key that design assumed.</p>
+<h2 id="hoisting-and-def-orchestration">Hoisting and <code>def-orchestration</code> ⚠️<a class="headerlink" href="#hoisting-and-def-orchestration" title="Permanent link">&para;</a></h2>
+<p>When compiling, you can elect to have the Crisp compiler output "hoisting" example code. 
+This is example code in C++ or Python that demonstrates how to read in the binary file,
+create a program object, get a kernel, allocate memory, enqueue memory, set kernel arguments,
+enqueue and run the kernel, and retrieve any result data (<code>&amp;out</code>) after. It is entirely
+optional, but can be a useful feature for debugging or sanity checking.</p>
+<p>By default every kernel defined in the .crisp files (or instance of <code>gen-KERNELNAME</code> if templated) will 
+have this hoisting code output for it when generating hoisting code.</p>
+<p>But oftentimes kernels aren't intended to be run in isolation. They are intended to be run in conjunction
+with other kernels. <code>def-orchestration</code> is Crisp affordance for this, it lets you communicate in a 
+simple fashion how one kernel is expected to run relative another. And with this information
+Crisp can both generate better hoisting code for you AND perform evaluations of your kernels at compile-time
+and warn or error if compatibility or use issues are detected.</p>
+<h3 id="def-orchestration"><code>def-orchestration</code> 📝<a class="headerlink" href="#def-orchestration" title="Permanent link">&para;</a></h3>
+<p><code>def-orchestration</code> has the basic syntax of a function. It has an argument list (often empty), a let block where variables can be bound to kernels or memory, and then it invokes those kernels with a <code>launch-XXXX</code> form and a "launch directive" (which looks like a regular function call <code>(&lt;kernel-var&gt; &lt;mem-var0&gt; ...)</code> ).</p>
+<p>The arg list for <code>def-orchestration</code> supports <code>&amp;key</code> arguments ONLY. Every argument to a <code>def-orchestration</code> MUST be a keyed argument. Positional args are not supported, neither are <code>&amp;optional</code> or <code>&amp;out</code> or <code>&amp;rest</code>.   These arguments are provided when invoking <code>gen-XXXX</code> on the orchestration and must be compile-time known. </p>
+<p><code>def-orchestration</code> CAN be templated.</p>
+<p>If a <code>def-orchestration</code> is not templated and has no arguments, then it will be considered a "immediately realizable" orchestration, and then outputting hoisting code, the Crisp compiler will output a hoisting file for it (ie a .cpp, .cu or .py file). One file per orchestration.  Similarly, if there are multiple kernels referenced by the orchestration then the IR output (.spv or .ptx) will contain all of them. One .spv/.ptx/.ll file per orchestration.</p>
+<p>However, if a <code>def-orchestration</code> is templated, or has arguments it will NOT be considered a "immediately realizable" orchestration and nothing will be generated for it, itself. In this case you must use place a  <code>gen-XXXX</code> form on the orchestration at the top level of a .crisp file to specialize it. Each invocation of <code>gen-XXXX</code> will result in outputting a single IR file (.spv/.ptx/.ll) and a single hoisting example file (.cpp/.cu/.py).  For example:</p>
+<div class="highlight"><pre><span></span><code>(with-template-type (T)
+  (def-orchestration fancy-kernel-dance (&amp;key node-count)
+      (let ((K (gen-dance_kernel T))
+             (topo (workstation-topology node-count))
+            ...))))
+
+;; gen- the orchestration
+(gen-fancy-kernel-dance float :node-count 16)
+;; and another!
+(gen-fancy-kernel-dance long :node-count 1)
+</code></pre></div>
+<p>Using topologies is "advanced" and entirely optional. It is covered in <code>topology.md</code>     </p>
+<p>Let's dive into some simple examples.</p>
+<h4 id="default-orchestration">"default" orchestration ✅<a class="headerlink" href="#default-orchestration" title="Permanent link">&para;</a></h4>
+<p><div class="highlight"><pre><span></span><code>;; assume vector_add is defined and is not templated, uses &amp;out
+;; (vector_add A B &amp;out C)
+
+;; -- just-vector_add --
+(def-orchestration just-vector_add ()
+  (let ((K (gen-vector_add))
+        (A (allocate-tensor K::A))
+        (B (allocate-tensor K::B))
+        (C (allocate-tensor K::C)))
+  (launch-sequential (K A B C))
+  (copy-back C)))
+</code></pre></div>
+The above is equivalent to the default orchestration Crisp would produce when hoisting
+<code>vector_add</code>, if none wer provided.  It "generates" the kernel, prepares memory for each vector, enqueues it, and copies
+back to the host any <code>&amp;out</code> data.</p>
+<p>This introductory example shows the <code>def-orchestration</code> begins with a name for the orchestration
+and is followed by a series of command for how to launch kernels. </p>
+<p>Let's take a quick look at its pieces:</p>
+<h5 id="gen-kernel_name">gen-KERNEL_NAME 📝<a class="headerlink" href="#gen-kernel_name" title="Permanent link">&para;</a></h5>
+<p>In the context of an orchestration you'll typically want a variable to refer to 
+the kernels you intend to launch. Use <code>gen-KERNEL_NAME</code> for this. For kernels that are 
+templated, this is also used to generate its type. Don't forget that in this case a
+kernel name string will be required and it must obey the C language naming rules.
+ <code>(gen-templated_kernel float "name_of_kernel")</code></p>
+<h5 id="allocate-tensor-and-kernel_var_nameparam-name">allocate-tensor and kernel_var_name::param-name 📝<a class="headerlink" href="#allocate-tensor-and-kernel_var_nameparam-name" title="Permanent link">&para;</a></h5>
+<p><code>(allocate-tensor &lt;VectorType&gt; &amp;key :shared &lt;bool&gt; :topology &lt;topo&gt; :location &lt;loc&gt; :distribution &lt;dist&gt;)</code></p>
+<p>For every vector argument to pass to a kernel, use <code>allocate-tensor</code> and Crisp will generate
+the code to set that up when outputting the hoisting code. The <code>&lt;VectorType&gt;</code> should be a complete
+vector type, BUT there shortcut that let's you just grab the type directly from the kernel definition:</p>
+<p><code>kernel_var_name::param-name</code> Using the name of the kernel <em>variable</em> that is in scope of the
+<code>def-orchestration</code>, NOT the name of the kernel itself (ie <code>K</code> in the above, not <code>vector_add</code>) </p>
+<p><code>:shared &lt;bool&gt;</code> : whether to allocate the tensor in shared memory. Defaults to false. For simple kernels with simple deployments and not aggressive memory requirements, using shared memory is vastly simpler. But it can be a performance liability if those things aren't true.</p>
+<p><code>:topology &lt;topo&gt;</code> : Only required for doing Out of Core operations or using multiple nodes.  See topology.md for mor information. </p>
+<p><code>:location &lt;loc&gt;</code> : Not required unless doing Out of Core operations or using multiple nodes, see topology.md for more informaation.  Specifies where to allocate the tensor, either <code>:device</code> or <code>:host</code> or a topology specifier.</p>
+<p><code>:distribution &lt;dist&gt;</code> : Only required when using multiple nodes (PGAS), see topology.md for more information. </p>
+<h5 id="allocate-cell">allocate-cell 📝<a class="headerlink" href="#allocate-cell" title="Permanent link">&para;</a></h5>
+<div class="highlight"><pre><span></span><code>(allocate-cell &lt;VectorType&gt;  &amp;key :shared &lt;bool&gt; :topology &lt;topo&gt; :location &lt;loc&gt; :distribution &lt;dist&gt;)
+(allocate-cell &lt;Type&gt;  &amp;key :shared &lt;bool&gt; :topology &lt;topo&gt; :location &lt;loc&gt; :distribution &lt;dist&gt;)
+</code></pre></div>
+<p><code>allocate-cell</code> will allocate a single cell. It can take a complete vector type, or a <code>vector-var-name::param-name</code> type shortcut , or just a type like <code>float</code> or <code>int</code>.</p>
+<p>The <code>:shared</code>, <code>:location</code>, and <code>:distribution</code> keywords are the same as in <code>allocate-tensor</code> above.</p>
+<h5 id="copy-back">copy-back 📝<a class="headerlink" href="#copy-back" title="Permanent link">&para;</a></h5>
+<div class="highlight"><pre><span></span><code>(copy-back &lt;hoist-vector-var&gt;)
+</code></pre></div>
+<p>For any data you expect to be modified on the GPU, if you want it copied back 
+to the host use <code>copy-back</code>. Crisp will generate code for that in the hoisting example.</p>
+<h4 id="kernel-template-instantiation">kernel template instantiation<a class="headerlink" href="#kernel-template-instantiation" title="Permanent link">&para;</a></h4>
+<div class="highlight"><pre><span></span><code>;; assume both vector_add and vector_sum are templated for some element-type.
+;; (vector_add A B &amp;out C)
+;; (vector_sum DATA-IN &amp;out RESULT)
+
+;; -- add-and-sum-doubles --
+(def-orchestration add-and-sum-doubles ()
+  (let ((VADD (gen-vector_add double "v_add_double"))
+        (VSUM (gen-vector_sum double "v_sum_double"))
+        (A (allocate-tensor VADD::A))
+        (B (allocate-tensor VADD::B))
+        (C (allocate-tensor VADD::C))
+        (RESULT (allocate-cell VSUM::RESULT)))
+  (launch-sequential
+     (VADD A B C)
+     (VSUM C RESULT))
+  (copy-back RESULT)))
+
+; this orchestration will cause the kernels `v_a_double` and `v_s_double` to be created in the output.
+</code></pre></div>
+<p>Recall that when a kernel is templated, <code>gen-KernelName</code> is used to specialize it and a kernel name string is required.
+Here, that is leveraged. Note that this orchestration is effecting the compilation. It is generating
+two kernels ( <code>v_a_double</code> and <code>v_s_double</code> ) that will appear in the output.</p>
+<h4 id="template-def-orchestration">template def-orchestration 📝<a class="headerlink" href="#template-def-orchestration" title="Permanent link">&para;</a></h4>
+<p><code>def-orchestration</code> can itself be templated. Within its body <code>${XXXX}</code> can appear in strings and 
+evaluate to the name of the type <code>XXXX</code>.</p>
+<p><div class="highlight"><pre><span></span><code>(with-template-type (T)
+
+  ;; -- add-and-sum-any --
+  (def-orchestration add-and-sum-any ()
+    (let ((VADD (gen-vector_add double "v_add_${T}"))
+          (VSUM (gen-vector_sum double "v_sum_${T}"))
+       ...))))
+
+(gen-add-and-sum-any float)  ; kernels `v_a_float` and `v_s_float` will be created in the binary.
+</code></pre></div>
+<code>def-orchestration</code> can be templated. Like kernels, nothing will be generated by the compiler 
+(not for regular output nor hoisting) UNLESS one or more <code>gen-Orchestration-Name</code> appear in the .crisp file.</p>
+<p>This is a good way for Crisp libraries to provide orchestration code, since it is ignored otherwise. 
+It is then incumbent on the user of the library to explicitly put the desired <code>gen-XXXX</code> form in
+their own .crisp file.</p>
+<h4 id="_-as-a-dummy-var-placeholder"><code>_</code> as a dummy var placeholder. 📝<a class="headerlink" href="#_-as-a-dummy-var-placeholder" title="Permanent link">&para;</a></h4>
+<p>The "calls" to a vector variable in an orchestration must have the correct number of arguments for that kernel.
+But you don't have to be burdened to declare and bind each and every one. For any argument position
+you can't be bothered to worry about, just use <code>_</code> and Crisp will look up what type that argument should be
+and make a dummy var for you and pass it.  </p>
+<p><code>(launch-sequential (VADD _ _ _))</code>  &lt;-- invoke the <code>vector_add</code> from the earlier examples with dummy
+placeholders. Crisp will provide the right arg type, whatever that is (vectors in this case).</p>
+<h4 id="more-notes-on-def-orchestration">More notes on <code>def-orchestration</code><a class="headerlink" href="#more-notes-on-def-orchestration" title="Permanent link">&para;</a></h4>
+<p>Hopefully those examples give you a grounding on how it can be used. It is important to remember
+that the forms inside the body of <code>def-orchestration</code> are used to just generate sample code and
+ensure that certain specializations are instantiated. </p>
+<p>Because <code>def-orchestration</code> focuses on high-level data flow using Crisp's typed views, 
+it is generally not used with kernels defined via <code>def-kernel-exact</code>, which operate at a lower level with raw argument types</p>
+<p>The forms that can appear inside <code>def-orchestration</code> are quite limited. It is NOT a Crisp 
+execution environment. </p>
+<p>Presently, the following forms are the ONLY ones allowed within the body of a <code>def-orchestration</code>:
+- <code>launch-sequential</code>
+- <code>launch-kernel</code>
+- <code>launch-parallel</code>
+- the <code>dotimes</code> and related <code>dec-</code> / <code>do-</code> macros
+- <code>_</code><br />
+- <code>let</code>
+- <code>kernel_var_name::param-name</code> identifier 
+- <code>allocate-tensor</code>
+- <code>allocate-cell</code>
+- <code>allocate-massive-tensor</code> (see topology.md)
+- <code>tile-from</code> (topology.md)</p>
+<h3 id="launch-sequential">launch-sequential 📝<a class="headerlink" href="#launch-sequential" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(launch-sequential  &amp;rest launch-specification)
+</code></pre></div>
+<code>launch-sequential</code> takes a series of "launch-specifications" and the hoisting code that is
+generated will enqueue them all and prepare a device-side event based synchronization.
+The CPU is free to do other things while the sequence of kernels run, and it does not need to do participate during the sequence.</p>
+<h4 id="launch-specification">launch specification<a class="headerlink" href="#launch-specification" title="Permanent link">&para;</a></h4>
+<p>A "launch specification" is simply a kernel <em>variable</em> and the correct number of arguments. eg. <code>(VADD A B C)</code> or
+<code>(VADD _ _ _)</code> or <code>(VADD _ B _)</code> etc</p>
+<h3 id="launch-kernel_1">launch-kernel 📝<a class="headerlink" href="#launch-kernel_1" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(launch-kernel launch-specification &amp;key :pipeline-stages &lt;int&gt;)
+</code></pre></div>
+Launches exactly one kernel invocation. Multiple invocations mean serial enqueues.</p>
+<p>Multiple <code>launch-kernel</code> invocations are NOT the same as <code>launch-sequential</code>, because <code>launch-kernel</code> invocations return to the host after each kernel operation completes, but  <code>launch-sequential</code> does not.</p>
+<p>The <code>:pipeline-stages</code> keyword is advanced. See "Out of Core Orchestration" in <code>topology.md</code> </p>
+<div class="highlight"><pre><span></span><code>(launch-kernel (VADD A B C))
+(launch-kernel (VSUM C RES))
+(copy-back RES)
+</code></pre></div>
+<h3 id="launch-parallel">launch-parallel 📝<a class="headerlink" href="#launch-parallel" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>(launch-parallel &amp;rest launch-specification)
+</code></pre></div>
+<p><code>launch-parallel</code> is much like <code>launch-sequential</code> except that the kernels are all launched parallel to one
+another. Crisp will add code to divide the available thread space up between them (excepting <code>single-task</code> kernels which just get one thread). Exactly how this is done is target implementation specific. It could use individual queues.</p>
+<p>Note the parallel kernels can't safely write to the same vectors (whether marked with <code>&amp;out</code> or not). Crisp will 
+error if it detects parallel re-use of <code>&amp;out</code> vectors, but even if you sneak around the compiler it still won't
+work correctly.</p>
+<h2 id="crisp-deferred-cluster-scale-topology">Crisp: Deferred Cluster-Scale Topology<a class="headerlink" href="#crisp-deferred-cluster-scale-topology" title="Permanent link">&para;</a></h2>
+<blockquote>
+<p><strong>⚠ DEFERRED.</strong>  Everything in this document is set aside.  It describes an earlier, larger
+design in which a Crisp kernel could be compiled for a cluster — a torus mesh, a fat-tree
+superpod — as readily as for one GPU, with <code>def-topology</code> describing the machine and
+<code>def-orchestration</code> placing data across it.  None of it is implemented.</p>
+</blockquote>
+<p>The material that <strong>did</strong> ship — hardware profiles, async tile loading and its barriers,
+clusters and DSMEM, synchronization, rings, warp specialization, and the matrix-multiply / MMA
+forms with both vendor optimization arcs — now lives in the main design document under
+<strong>Topologically Aware Compilation</strong> in <a href="../ideal_001/"><code>ideal_001.md</code></a>.  Look there first; this
+document is kept for the cluster-scale design that has not been built.</p>
+<p>What remains here:</p>
+<ul>
+<li><strong>Topologies</strong> — <code>def-topology</code>, <code>compute-unit</code>, <code>interconnect</code>, and the algorithmic metadata
+  that would let the compiler reason about a fabric.</li>
+<li><strong><code>def-orchestration</code></strong> — data distribution and residency across a topology.</li>
+<li><strong>Out of Core Orchestration</strong> — progressively enqueuing data too large to fit on the device.</li>
+<li><strong>Primitives</strong> — the raw movement / synchronization / signaling forms those would need.</li>
+</ul>
+<h2 id="topologies">Topologies<a class="headerlink" href="#topologies" title="Permanent link">&para;</a></h2>
+<blockquote>
+<p><strong>⚠ DEFERRED (2026-07).</strong>  <code>def-topology</code> / <code>def-orchestration</code> and everything in this section
+(multi-device meshes, fabrics, <code>:distribution</code> / <code>:location</code>) are <strong>set aside for now</strong> — the
+intended direction for multi-GPU / cluster / out-of-core work, but not on the current path.  The
+single-GPU MMA optimization arcs (see "Matrix Multiplication Optimization") do not depend on it,
+and <code>make-async-barrier</code> no longer takes a <code>:type</code> key.  Read this section as design intent, not
+current behavior.</p>
+</blockquote>
+<ul>
+<li><strong>Topological-Aware Compilation.</strong>  Write a kernel once and retarget it from a single GPU to a torus mesh or a fat-tree supercomputer without touching the kernel code. <code>def-topology</code> and <code>def-orchestration</code> describe the machine; the compiler then lowers the <em>same</em> <code>load-tile</code> into a local address-space copy, a PCIe transfer, or an NVSHMEM/RDMA network pull, depending on which memory boundary it actually crosses. You reason about the algorithm; Crisp reasons about the fabric.</li>
+</ul>
+<p>A topology can be defined with <code>def-topology</code>. We'll go over it in a second, but it is essentially a function that returns an <code>interconnect</code>. These three examples of a typical single user workstation, a 10 node cluster of a supercomputer, and a mesh might help:</p>
+<div class="highlight"><pre><span></span><code>;; note this first topology leverages the hardware profile from above.
+(def-topology my-workstation ()
+  (let  ((main-cpu (compute-unit :id 'xeon-cpu :type :cpu-socket :memory 512GB))
+         (main-gpu (compute-unit :id 'h100-tile :type :gpu-tile :memory 64GB :arch :sm_90 :profile nvidia-h100-sxm))
+         (pcie-bus (interconnect :id 'host-bus :type :pcie :children (list main-cpu main-gpu))))
+    pcie-bus))
+
+(def-topology aurora-cluster (num-nodes)
+  (let  (;; The Leaf Nodes (The actual compute and memory)
+         (pvc-tile   (compute-unit :id 'pvc-tile :type :gpu-tile :memory 64GB :arch :pvc))
+         (xeon-cpu   (compute-unit :id 'xeon-cpu :type :cpu-socket :memory 512GB))
+
+         ;; LEVEL 1: Package Interconnect (The EMIB Bridge)
+         ;; Defines the :far distance between two tightly coupled tiles.
+         (pvc-pkg    (interconnect :type :p2p 
+                                   :children (make-nodes 2 :initial-element pvc-tile)))
+
+         ;; LEVEL 2: Intra-Node Fabric (The Xe-Link)
+         ;; Defines the :far distance across the baseboard.
+         (xe-fabric  (interconnect :type :p2p 
+                                   :children (make-nodes 6 :initial-element pvc-pkg)))
+
+         ;; LEVEL 3: The Host Bus (PCIe or CXL)
+         ;; This is where heterogeneity lives. The PCIe bus connects 
+         ;; the CPU socket AND the entire GPU fabric together.
+         ;; Defines the :host distance.
+         (host-node  (interconnect :type :pcie 
+                                   :children (list xeon-cpu xe-fabric)))
+
+         ;; LEVEL 4: The Cluster Spine (InfiniBand/Slingshot)
+         ;; Defines the :distant optical hop.
+         (spine      (interconnect :type :pgas-fabric 
+                                   :children (make-nodes num-nodes :initial-element host-node))))
+
+    ;; Return the root of the tree
+    spine))
+
+
+(def-topology my-heterogeneous-mesh (w h)
+  (let  (;; 1. Define the physical compute unit types
+         (pvc-tile   (compute-unit :type :gpu-tile :memory 64GB :arch :pvc))
+         (xeon-cpu   (compute-unit :type :cpu-socket :memory 512GB))
+
+         ;; 2. Construct the 2D device-side fabric
+         ;; The compiler emits fast 1-step pulls (:p2p), while 
+         ;; the metadata provides the logical grid for Crisp macros.
+         (main-mesh  (interconnect :type :p2p 
+                                   :dimensions (list w h) 
+                                   :wrap-around NIL
+                                   :children (make-nodes (* w h) :initial-element pvc-tile)))
+
+         ;; 3. Construct the Host Bus (PCIe / CXL) to bridge them
+         (host-bus   (interconnect :type :pcie 
+                                   :children (list xeon-cpu main-mesh))))
+
+    ;; Return the highest-level interconnect as the root
+    host-bus))
+</code></pre></div>
+<p>Note that <code>def-topology</code> is its own Domain Specific Language (DSL), and supports <code>make-nodes</code>, <code>list</code> and others forms that are NOT supported in the Crisp kernel language. It uses the same <code>let</code> form as Crisp.</p>
+<p>The <code>def-topology</code> form can take arguments, but CANNOT be templated.</p>
+<h3 id="id"><code>:id</code><a class="headerlink" href="#id" title="Permanent link">&para;</a></h3>
+<p>The id keyword is optional, but recommended. It is a symbol that will be used to refer to the node in the topology tree. In <code>def-orchestration</code> if you need to tell the compiler where data should be allocated or distributed it will have to be by id.  </p>
+<h3 id="compute-unit"><code>compute-unit</code><a class="headerlink" href="#compute-unit" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(compute-unit :type &lt;type&gt; :memory &lt;size&gt; :arch &lt;arch&gt;)
+</code></pre></div>
+The <code>compute-unit</code> is a leaf node in a topology tree. The <code>:type</code> keyword can be one of
+<code>:gpu-tile</code> or <code>:cpu-socket</code>. These are the only two supported types.</p>
+<p>The <code>:memory</code> keyword is the amount of memory in that compute unit. It can be specified as a number followed immediately by <code>GB</code> or <code>TB</code>.  At the moment the <code>:memory</code> key is only used if doing "out of core" orchestration, so it is optional if you are not targeting that.</p>
+<p>The <code>:arch</code> specifier indicated the target architecture. The values are the same as the ones supported by the <code>--ir-target-arch</code> flag:</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sm_80</code></td>
+<td>NVIDIA Ampere (A100)</td>
+</tr>
+<tr>
+<td><code>sm_86</code></td>
+<td>NVIDIA Ampere (RTX 3000 Series)</td>
+</tr>
+<tr>
+<td><code>sm_89</code></td>
+<td>NVIDIA Ada Lovelace (RTX 4000 Series / L40)</td>
+</tr>
+<tr>
+<td><code>sm_90</code></td>
+<td>NVIDIA Hopper (H100 / H200)</td>
+</tr>
+<tr>
+<td><code>sm_100</code></td>
+<td>NVIDIA Blackwell Datacenter (B100 / B200 / GB200)</td>
+</tr>
+<tr>
+<td><code>sm_120</code></td>
+<td>NVIDIA Blackwell Consumer (RTX 5000 Series / PRO 6000)</td>
+</tr>
+<tr>
+<td><code>gen12</code></td>
+<td>Intel Gen12</td>
+</tr>
+<tr>
+<td><code>dg2</code></td>
+<td>Intel DG2 / Alchemist</td>
+</tr>
+<tr>
+<td><code>pvc</code></td>
+<td>Intel Ponte Vecchio</td>
+</tr>
+<tr>
+<td><code>xe2</code></td>
+<td>Intel BattleMage / Lunar Lake</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>:profile</code> specifier indicates a hardware profile. It can be one of the Crisp built-in hardware profiles or any defined by <code>def-hardware-profile</code>.  </p>
+<h3 id="interconnect"><code>interconnect</code><a class="headerlink" href="#interconnect" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>(interconnect :type &lt;type&gt; :children &lt;list-of-nodes&gt; &amp;key :dimensions &lt;list&gt; :wrap-around &lt;bool&gt;)
+</code></pre></div>
+The <code>interconnect</code> is a branch node in the topology tree. The return value of <code>def-topology</code> must be an <code>interconnect</code>. </p>
+<h4 id="type"><code>:type</code><a class="headerlink" href="#type" title="Permanent link">&para;</a></h4>
+<p>The <code>:type</code> keyword tells the Crisp compiler's backend exactly which memory visibility boundary it is crossing, dictating how asynchronous memory pulls and synchronization barriers are lowered into hardware instructions. It can be one of:</p>
+<ul>
+<li><code>:p2p</code></li>
+<li><code>:pcie</code></li>
+<li><code>:pgas-fabric</code></li>
+</ul>
+<h5 id="p2p-peer-to-peer-addressing"><code>:p2p</code> (Peer-to-Peer Addressing)<a class="headerlink" href="#p2p-peer-to-peer-addressing" title="Permanent link">&para;</a></h5>
+<p>This represents a "scale-up" boundary where multiple compute units share Unified Virtual Addressing without host operating system intervention.</p>
+<ul>
+<li><strong>Hardware Equivalents:</strong> NVIDIA NVLink, Intel Xe-Link, PCIe P2P, or on-package bridges like Intel EMIB (e.g., between tiles on a Ponte Vecchio card).</li>
+</ul>
+<h5 id="pcie-host-bus"><code>:pcie</code> (Host Bus)<a class="headerlink" href="#pcie-host-bus" title="Permanent link">&para;</a></h5>
+<p>This represents the boundary separating device memory from standard system memory.</p>
+<ul>
+<li><strong>Hardware Equivalents:</strong> The motherboard PCIe bus or CXL interconnects separating the CPU sockets from the GPU fabric.</li>
+</ul>
+<h5 id="pgas-fabric-network"><code>:pgas-fabric</code> (Network)<a class="headerlink" href="#pgas-fabric-network" title="Permanent link">&para;</a></h5>
+<p>This represents a "scale-out" boundary, connecting discrete nodes across a network where memory must be moved via Remote Direct Memory Access (RDMA) rather than local memory controllers.</p>
+<ul>
+<li><strong>Hardware Equivalents:</strong> InfiniBand, HPE Slingshot, or standard RoCE cluster spines.</li>
+</ul>
+<h4 id="children"><code>:children</code><a class="headerlink" href="#children" title="Permanent link">&para;</a></h4>
+<p>This is a list of compute-units and or interconnects that are connected by this interconnect.
+You can use <code>make-nodes</code> if the list is uniform. e.g.,  <code>(make-nodes 10 :initial-element pvc-tile)</code>.  Otherwise <code>(list thing-one thing-two)</code>.</p>
+<h4 id="algorithmic-metadata-optional">Algorithmic Metadata (Optional)<a class="headerlink" href="#algorithmic-metadata-optional" title="Permanent link">&para;</a></h4>
+<p>While the compiler only needs the <code>:type</code> to generate bare-metal hardware instructions, advanced Crisp macros (like topological shifts or stencil operations) need to know the logical shape of the network to calculate neighbor IDs. The default is branch and leaf, but for meshes and torus you can optionally supply this metadata to the interconnect:</p>
+<p><code>:dimensions</code> - A list representing the logical shape of the fabric (e.g., '(4 4) for a 16-node 2D mesh, or '(2 2 4) for a 3D topology).</p>
+<p><code>:wrap-around</code> - A boolean (T or NIL). If T, the topology acts as a Torus, meaning macros that shift data past the edge of the <code>:dimensions</code> will loop back to the other side rather than throwing an out-of-bounds error.</p>
+<p>Example of a 2D Torus Mesh:
+<div class="highlight"><pre><span></span><code>(interconnect :type :pgas-fabric 
+              :dimensions '(4 4) 
+              :wrap-around T 
+              :children my-sixteen-host-nodes)
+</code></pre></div></p>
+<h2 id="def-orchestration_1">def-orchestration<a class="headerlink" href="#def-orchestration_1" title="Permanent link">&para;</a></h2>
+<p>For topologically aware synchronization, a <code>def-orchestration</code> is required and it must be expanded so that it's allocation directives include either <code>:distribution</code> or <code>:location</code>.
+A single topology should be bound to the result of a <code>def-topology</code> function and used with the allocation directives. More than one topology would be an error.</p>
+<div class="highlight"><pre><span></span><code>(def-topology my-cluster (N)...)
+(def-kernel optimized_kernel (matrix weights &amp;out result) ...)
+
+(def-orchestration run-on-cluster (&amp;key node-count)
+  (let  ((kernel (gen-optimized_kernel))
+         (topo   (my-cluster node-count))
+
+         (mat     (allocate-tensor kernel::matrix
+                                   :topology topo
+                                   :distribution '(:block (64 64))))
+
+         (weights (allocate-tensor kernel::weights
+                                   :topology topo
+                                   :distribution :replicated))
+
+         (res     (allocate-tensor kernel::result
+                                   :topology topo
+                                   :location '(xeon-cpu (0 0)))))
+
+    (launch-kernel (kernel mat weights res))))
+
+(gen-run-on-cluster :node-count 16)
+</code></pre></div>
+<h3 id="distribution"><code>:distribution</code><a class="headerlink" href="#distribution" title="Permanent link">&para;</a></h3>
+<p>The <code>:distribution</code> keyword dictates how a tensor is logically and physically partitioned across the compute units within the specified <code>:topology</code>.</p>
+<p>Supported distribution strategies include:</p>
+<ul>
+<li>'(:block (<dims>))<code>: Partitions the tensor into contiguous chunks of the specified dimensions (e.g.,</code>'(:block (64 64))`) and distributes them across the network grid.</li>
+<li><code>:replicated</code>: Duplicates the entire tensor, placing a complete copy on every compute unit within the targeted topology.</li>
+</ul>
+<p>When combined with a custom topology, this explicit mapping gives the compiler the dependency awareness needed to automatically generate the underlying NCCL, oneCCL, or raw PGAS signaling required for distributed execution.</p>
+<h3 id="location"><code>:location</code><a class="headerlink" href="#location" title="Permanent link">&para;</a></h3>
+<p>The <code>:location</code> keyword explicitly pins the allocation of a tensor or buffer to a specific physical node within the hardware architecture.</p>
+<ul>
+<li>Topological IDs: When using a custom <code>def-topology</code>, the location targets the symbol assigned to the <code>:id</code> of a <code>compute-unit</code>. For example, <code>'(xeon-cpu)</code> or <code>'(pvc-tile)</code>.</li>
+<li>Coordinate Addressing: For multi-node fabrics or meshes, coordinates can be appended to the ID to target a specific node in the logical grid, such as <code>'(xeon-cpu (0 0))</code>.</li>
+<li>Default Locations: If you are not utilizing a custom topology (such as for local "Out of Core" orchestration on a single workstation), you can bypass IDs and simply use <code>:host</code> or <code>:device</code>.</li>
+</ul>
+<p>By declaring the exact physical residency, the compiler can evaluate the interconnect boundaries (e.g., <code>:p2p</code>, <code>:pcie</code>, or <code>:pgas-fabric</code>) between nodes. This dictates whether a topologically aware <code>make-async-barrier</code> is lowered into a local LLVM-IR address space transfer or a network-level RDMA pull.</p>
+<h3 id="what-does-this-do">What does this do?<a class="headerlink" href="#what-does-this-do" title="Permanent link">&para;</a></h3>
+<p>Once a <code>def-orchestration</code> is expanded to use a topology then the topologically aware <code>make-async-barrier</code> routine and all consumers of those barriers (<code>load-tile</code>, <code>store-tile</code>, <code>await</code> et al) are adjusted by the compiler. If the compiler sees that the data movement requires a simple address space transfer, then the LLVM-IR it lowers handles that. But if it determines that requires a transfer across the PGAS fabric, then it becomes that. Additionally, the kernel signature might be modified to accept an implicit <code>CUTensorMap</code>, if required. On the hoisting side, the python example code that is generated will demonstrate how to initialize data with NCCL/OneCCL scatter, launch kernels, initialize a <code>CUtensorMap</code> (if reuquired), move data with allreduce and gather.</p>
+<h2 id="out-of-core-orchestration">Out of Core Orchestration<a class="headerlink" href="#out-of-core-orchestration" title="Permanent link">&para;</a></h2>
+<p><code>def-orchestration</code> can also be used to stage "Out of Core" execution where data is too large to fit on the device and must be pipelined through the system. </p>
+<p>The kernel can be passed "chunks" of a larger Storage Handle. </p>
+<p>There are four steps to make this work:
+1. use <code>allocate-massive-tensor</code>
+2. use <code>tile-from</code> to create tiles of that massive tensor
+3. use the <code>:pipeline-stages</code> key to indicate how many chunks to pipeline.
+4. write a kernel that operates on <code>:align :strided</code> tensors. </p>
+<p>When this <code>def-orchestration</code> is output, memory copies will be initiated for each tile set and the kernel called while the next set is loading. </p>
+<p>Not every Storage Handle needs to be massive and tiled, just those you require pipelining.</p>
+<p>You are welcome to use <code>def-topology</code> to define a topology, but most Out of Core operations are just for one workstation. In this case, no topology is necessaray, simply use <code>:location :host</code> or <code>:location :device</code> .</p>
+<p>Vector Add Example
+<div class="highlight"><pre><span></span><code>(def-type stride-vec-t (vector float :align :strided :address-space :global))
+
+;; -- vector_add_chunked --
+(def-kernel vector_add_chunked (A B &amp;out C)
+  (declare #(stride-vec-t stride-vec-t &amp;out stride-vec-t)
+           (global-size :derive-from A :strategy :strided))
+    (map-stride #'+ A B C))
+
+;; -- add-interleaved --
+(def-orchestration add-interleaved ()
+  (let ((VADD_CHUNKED (gen-vector_add_chunked))
+        (A (allocate-massive-tensor VADD_CHUNKED::A :location :host))
+        (B (allocate-massive-tensor VADD_CHUNKED::B :location :host))
+        (C (allocate-massive-tensor VADD_CHUNKED::C :location :host))
+        (A-view (tile-from A '(65536) :location :device))
+        (B-view (tile-from B '(65536) :location :device))
+        (C-view (tile-from C '(65536) :location :device)))
+  (launch-kernel  
+    (VADD_CHUNKED A-view B-view C-view) :pipeline-stages 2)))
+</code></pre></div></p>
+<p>Matrix Multiplication Example
+<div class="highlight"><pre><span></span><code>(def-topology my-workstation () ...)
+(def-kernel partial_mult (A-Tile B-Tile &amp;out C-Tile) ...)
+
+(def-orchestration o-o-c-matmul ()
+(let ((KERNEL  (gen-partial_mult))
+      (topo (my-workstation))
+         (A (allocate-massive-tensor KERNEL::A-Tile :topology topo :location '(xeon-cpu)))
+         (B (allocate-massive-tensor KERNEL::B-Tile  :topology topo :location '(xeon-cpu)))
+         (C (allocate-massive-tensor KERNEL::C-Tile :topology topo :location '(xeon-cpu)))
+         (A-tile (tile-from A '(1024 1024) :topology topo :location '(pvc-tile))) 
+         (B-tile (tile-from B '(1024 1024) :topology topo :location '(pvc-tile)))
+         (C-tile (tile-from C '(1024 1024) :topology topo :location '(pvc-tile))))
+  (launch-kernel-matrix-contract A B C (KERNAL A-tile B-Ttle C-tile) :pipeline-stages 2)))
+
+The "super tile" size should be some maximally divisible even number near  (sqrt (/ GPU-VRAM (* pipeline-stages 3))).  Maybe lower GPU-VRAM to 85% to avoid register pressure, etc.
+</code></pre></div></p>
+<h3 id="allocate-massive-tensor"><code>allocate-massive-tensor</code><a class="headerlink" href="#allocate-massive-tensor" title="Permanent link">&para;</a></h3>
+<p><code>(allocate-massive-tensor &lt;VectorType&gt; &amp;key :topology &lt;topo&gt; :location &lt;loc&gt;) =&gt; massive-tensor</code></p>
+<p><code>allocate-massive-tensor</code> means that whatever tensor is being allocated is really big, presumably bigger than the VRAM on the GPU. The expectation is that any kernel will only be able to operate on part of it any one time (see <code>tile-from</code> ), never the whole. </p>
+<p><code>allocate-massive-tensor</code> does not support the <code>:shared</code> or <code>:distribution</code> keys.</p>
+<p>If you are not using a custom topology, the <code>:topology</code> key can be skipped. Just use <code>:location :host</code>.</p>
+<h3 id="tile-from"><code>tile-from</code><a class="headerlink" href="#tile-from" title="Permanent link">&para;</a></h3>
+<p><code>(tile-from massive-var &lt;SizeExpr&gt; :topology &lt;topo&gt; :location &lt;loc&gt;) =&gt; tensor</code></p>
+<p>Create a tensor view into a massive tensor. This tensor will have the same arity and type as the original, except its <code>:align</code> will be <code>:strided</code>.</p>
+<p>The <code>:location</code> arg is a location into the <code>:topology</code> value. Or just use <code>:host</code>.</p>
+<h3 id="pipeline-stages"><code>:pipeline-stages</code><a class="headerlink" href="#pipeline-stages" title="Permanent link">&para;</a></h3>
+<p>The <code>:pipeline-stages</code> key is accepted by the <code>launch-kernel</code> and <code>launch-kernel-matrix-contract</code> forms. The number of tiles used by the kernel will be multiplied by the <code>:pipeline-stages</code>. The enqueue of the kernel is interleaved with tile retrieval. </p>
+<h2 id="primitives">Primitives<a class="headerlink" href="#primitives" title="Permanent link">&para;</a></h2>
+<p>For users who want to roll their own async operations and don't want topologically aware forms.</p>
+<h3 id="raw-memory-movement">Raw Memory Movement<a class="headerlink" href="#raw-memory-movement" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>(cp-async dest src size) -&gt; Lowers to cp.async or sycl::group_async_copy.
+
+(pgas-put dest src size pe) -&gt; Lowers to nvshmem_putmem / shmem_put.
+
+(pgas-get dest src size pe) -&gt; Lowers to nvshmem_getmem / shmem_get.
+
+(pgas-put-nbi dest src size pe) -&gt; Non-blocking implicit put.
+</code></pre></div>
+<h3 id="raw-synchronization">Raw Synchronization<a class="headerlink" href="#raw-synchronization" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>(slm-commit) -&gt; Lowers to cp.async.commit_group.
+
+(slm-wait &lt;group-count&gt;) -&gt; Lowers to cp.async.wait_group.
+
+(pgas-quiet) -&gt; Lowers to shmem_quiet().
+</code></pre></div>
+<h3 id="fine-grained-signaling">Fine-Grained Signaling<a class="headerlink" href="#fine-grained-signaling" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>(pgas-signal dest-flag value pe) -&gt; Lowers to shmem_signal_add or nvshmem_signal_op.
+
+(pgas-wait-until flag condition value) -&gt; Lowers to shmem_wait_until.
+</code></pre></div>
+<h2 id="important-notes">IMPORTANT NOTES<a class="headerlink" href="#important-notes" title="Permanent link">&para;</a></h2>
+<p>Both global semaphores and CUTensorMap need "side channel" support. That will have to be added.  Effects metadata, hoisting, everything.</p>
+<p>More Distributions.
+For 1.0, Crisp is targeting :distribution values of :block and :replicated.  Ultimately, in some 2.0 version, we may want to expand to include:
+- :block
+- :block-cyclic
+- :halo
+- :sparse
+- :irregular</p>
+<p>Most of these should be realizable in Crisp 1.0 with macros. But for maximum performance, with a capital "P", the compiler will likely need to be involved.</p>
+<h2 id="compilation-flags">Compilation Flags<a class="headerlink" href="#compilation-flags" title="Permanent link">&para;</a></h2>
+<p>These flags didn't make the cut for 1.0</p>
+<h4 id="-binary-gpu-targetid"><code>--binary-gpu-target=&lt;ID&gt;</code> 📝<a class="headerlink" href="#-binary-gpu-targetid" title="Permanent link">&para;</a></h4>
+<p>This flag can be used repeatedly, each occurrence with a different ID. The compiler will compile the .crisp files to a different binary file for each binary target. The binary file name will be <code>&lt;output-base-name&gt;_&lt;ID&gt;.&lt;extension&gt;</code></p>
+<p><code>ID</code> can be one of the <code>--ir-target-arch</code> flags</p>
+<p>Unless the <code>--merge</code> or <code>--join</code> flags are used, one target file (e.g. <code>cubin</code>) is output per <code>def-orchestration</code>.  Loose kernels outside of any orchestration have a default one generated for them.</p>
+<h4 id="-fat-binary"><code>--fat-binary</code> 📝<a class="headerlink" href="#-fat-binary" title="Permanent link">&para;</a></h4>
+<p>This flag requires that the <code>--binary-gpu-target</code> flag also be used, or it is ignored.
+Whe present the binaries that Crisp produces will be  fat binaries and will also contain the matching IR code (PTX or SPIR-V).</p>
+<h3 id="compiler-invocations-and-files">Compiler Invocations and Files ✅<a class="headerlink" href="#compiler-invocations-and-files" title="Permanent link">&para;</a></h3>
+<p>Each target (for example .spv) has one file output per orchestration. Loose kernels that
+are not named in an orchestration are also output, one target file apiece. </p>
+<h4 id="-merge-and-split"><code>--merge</code> and <code>--split</code><a class="headerlink" href="#-merge-and-split" title="Permanent link">&para;</a></h4>
+<p>The <code>--merge</code> flag can be used to ensure all the kernels are output into one file for any given target type (like all the kernels in one .spv or one .ptx).
+Contrarily, the <code>--split</code> flag ensures each kernel gets its won individuaul target file and is 
+not joined with any other, regardless of any <code>def-orchestration</code>.
+It is an error to use both these flags together.</p>
+<p>Also note that the metadata and hoisting output is always output per-orchestration. They are uneffected by either flag. </p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.expand", "navigation.top", "search.suggest", "search.highlight", "toc.integrate"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
