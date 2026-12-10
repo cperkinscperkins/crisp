@@ -1293,12 +1293,88 @@
    (t
      (eval form))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 220 -- instantiate the storage-handle types a kernel declares (BUG 182)
+;;;; See tests/spec/220-in-out-xxxx/in-out-xxxx.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %220-templated-alias-application-p (spec)
+  "Endeavour 220.  T if SPEC is an application of a TEMPLATED def-type alias -- one registered with
+   template parameters, e.g. (in-vec float :compact).  A list headed by a plain alias, such as the
+   function type (bar => bar), is not."
+  (and (%220-template-alias-application-p spec)
+       (car (gethash (first spec) *crisp-template-aliases*))
+       t))
+
+(defun %220-storage-handle-spec-p (spec)
+  "Endeavour 220.  T if SPEC is a storage-handle type written out -- a list headed by CELL, VECTOR,
+   MATRIX or TENSOR -- or an application of a TEMPLATED def-type alias, e.g. (in-vec float :compact)
+   (%220-templated-alias-application-p).  Plain aliases are left to the analyzer."
+  (and (consp spec)
+       (symbolp (first spec))
+       (first spec)
+       (or (member (symbol-name (first spec)) '("CELL" "VECTOR" "MATRIX" "TENSOR") :test #'string-equal)
+           (%220-templated-alias-application-p spec))
+       t))
+
+(defun %220-check-template-alias-arity (spec form)
+  "Endeavour 220.  Refuse SPEC, an application of a templated def-type alias inside FORM (a def-kernel or
+   def-function), when it gives fewer arguments than the alias has template parameters -- e.g.
+   (in-vec float) for (in-vec ELEMENT-TYPE ALIGN).  Without this the expansion died inside PAIRLIS with
+   'The lists of keys and data are of unequal length'.  The message shows the full shape, and the legal
+   aligns when a parameter is named ALIGN (the built-ins).  Parameter lists carrying lambda keywords
+   (&optional ..) are left alone."
+  (let* ((params  (car (gethash (first spec) *crisp-template-aliases*)))
+         (given   (length (rest spec)))
+         (align-p (find "ALIGN" params :key (lambda (p) (and (symbolp p) (symbol-name p))) :test #'equal)))
+    (when (and params
+               (notany (lambda (p) (and (symbolp p) (cl:char= #\& (cl:char (symbol-name p) 0)))) params)
+               (< given (length params)))
+      (error 'crisp-compiler-error
+             :message (let ((*package* (find-package :crisp-language)))
+                        (format nil "In ~(~a~): the type ~(~s~) is missing template arguments: ~(~a~) takes ~d, (~(~a~)~{ ~(~a~)~}), but ~d ~:*~[were~;was~:;were~] given~@[.  The align is one of :compact, :strided or :compact-offset~]"
+                                (second form) spec (first spec) (length params) (first spec) params given
+                                align-p))))))
+
+(defun %220-instantiate-declared-handle-types (form)
+  "Endeavour 220.  Before the def-kernel / def-function FORM is visited, run valid-type-p on every
+   storage-handle type its declarations name (%220-storage-handle-spec-p), so the handle's record -- with
+   its accessor functions, e.g. length__tensor_float_1_global_compact_last -- is instantiated now, at
+   top-level time, exactly as a def-type form instantiates it.  Without this, a type that reached a kernel
+   only inline or through a template application left those accessors declared but never defined.
+   An application of a templated alias with too few arguments is refused first
+   (%220-check-template-alias-arity).  Otherwise best effort: a type that fails here is left for the
+   analyzer, which reports it properly."
+  (let ((seen nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (if (%220-storage-handle-spec-p x)
+                     (unless (member x seen :test #'equal)
+                       (push x seen)
+                       (when (%220-template-alias-application-p x)
+                         (%220-check-template-alias-arity x form))
+                       (handler-case
+                           (let ((valid (valid-type-p x)))
+                             (log:debug "220: pre-instantiated ~s for ~a -> ~a" x (second form) valid))
+                         (error (e)
+                           (log:debug "220: pre-instantiation of ~s for ~a declined: ~a" x (second form) e))))
+                     (mapc #'walk x)))))
+      (dolist (sub (cdddr form))
+        (when (and (consp sub) (symbolp (first sub)) (string-equal (symbol-name (first sub)) "DECLARE"))
+          (mapc #'walk (rest sub)))))))
+
 (defun visit-toplevel-form (form location visitor-fn)
   "Endeavour 208 wrapper: a def-function form passes through %208-rewrite-block-kernel (scale-layout
-   declarations; block scratch tiles) before both passes see it; then the original walker."
-  (visit-toplevel-form-base
-           (if (and (consp form) (eq (car form) 'def-function)) (%208-rewrite-block-kernel form) form)
-           location visitor-fn))
+   declarations; block scratch tiles) before both passes see it; then the original walker.
+
+   Endeavour 220: the storage-handle types declared by a def-kernel form (before it expands and explodes
+   its handles into scalars) or a def-function form are instantiated first
+   (%220-instantiate-declared-handle-types), as a def-type form would instantiate them."
+  (let ((form (if (and (consp form) (eq (car form) 'def-function)) (%208-rewrite-block-kernel form) form)))
+    (when (and (consp form) (symbolp (car form))
+               (member (symbol-name (car form)) '("DEF-FUNCTION" "DEF-KERNEL") :test #'string=))
+      (%220-instantiate-declared-handle-types form))
+    (visit-toplevel-form-base form location visitor-fn)))
 
 
 (defun %compile-standard-function (form location module builder di-builder di-compile-unit location-map)

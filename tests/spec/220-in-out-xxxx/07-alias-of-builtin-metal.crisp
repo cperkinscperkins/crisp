@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER c: 1 2 3 4
+;;
+;; ENDEAVOUR 220 -- aliases built ON the built-ins, so the naming has to reach through one alias into
+;; another:
+;;   fvec        a plain alias whose target is a specialization: (in-vec float :compact)
+;;   (tvec float) a templated alias whose body is a specialization: (out-vec T :compact)
+;; Both must reach the .metacrisp as chains of NAMED aliases ending in a vector.
+;;
+;; The harness fills a with 0 1 2 3, so c = 1 2 3 4.
+
+(def-type fvec (in-vec float :compact))
+
+(<T>
+  (def-type tvec (out-vec T :compact)))
+
+(def-kernel alias_of_builtin (a &out c)
+  (declare #'(fvec &out (tvec float) => nil)
+           (global-size :set-to 4))
+  (loop-vector-stride a (i)
+    (set! (~ c i) (+ (~ a i) 1.0f))))

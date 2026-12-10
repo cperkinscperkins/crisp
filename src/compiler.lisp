@@ -1807,6 +1807,35 @@ from a fixed !100."
   "Endeavour 193.  Data words in the log: the size, less the 4-word header (at least 64)."
   (max 64 (- (cl:floor *logging-size-bytes* 4) 4)))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 220 -- the built-in in-/out- storage-handle aliases
+;;;; See tests/spec/220-in-out-xxxx/in-out-xxxx.md.
+;;;; ----------------------------------------------------------------------
+
+(defparameter *220-builtin-handle-aliases-source*
+  "(with-template-type (element-type align)
+     (def-type in-vec  (vector element-type :align align :address-space :global))
+     (def-type out-vec (vector element-type :align align :address-space :global))
+     (def-type in-mat  (matrix element-type :align align :address-space :global))
+     (def-type out-mat (matrix element-type :align align :address-space :global)))
+   (with-template-type (element-type)
+     (def-type in-cell  (cell element-type :address-space :global))
+     (def-type out-cell (cell element-type :address-space :global)))"
+  "Endeavour 220.  The built-in in-XXXX / out-XXXX storage-handle aliases, as Crisp source.  Read in the
+   :crisp-language package and evaluated, they register exactly what the same forms in a user's file
+   would -- so a user's own (def-type in-vec ...) simply replaces one for that compile.")
+
+(defun %220-register-builtin-handle-aliases ()
+  "Endeavour 220.  Register the built-in in-vec / out-vec / in-mat / out-mat / in-cell / out-cell
+   templated aliases (*220-builtin-handle-aliases-source*).  initialize-compiler clears both alias
+   tables, so this runs after every clear."
+  (let ((*package* (find-package :crisp-language)))
+    (with-input-from-string (s *220-builtin-handle-aliases-source*)
+      (loop for form = (read s nil :eof)
+            until (eq form :eof)
+            do (eval form))))
+  (log:debug "220: registered the built-in in-/out- storage-handle aliases"))
+
 (defun initialize-compiler (&key (log-level :off) (runtime-checks nil) (differentiate nil)
                                  (math-precision :ieee) (force-math-precision nil)
                                  (denormal-handling :preserve)
@@ -1817,7 +1846,8 @@ from a fixed !100."
    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the
    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.
    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).
-   Endeavour 194: also forgets the function summaries (%194-clear-summaries)."
+   Endeavour 194: also forgets the function summaries (%194-clear-summaries).
+   Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared."
   (%194-clear-summaries)
   (let ((logging (and logging-output (not differentiate))))
     (setf *logging-output-enabled* logging
@@ -1929,6 +1959,8 @@ from a fixed !100."
 
   (register-builtins)
   (register-mma-types)              ; Endeavor 132 — MMA fundamentals (src/mma.lisp)
+  ;; Endeavour 220: the built-in in-/out- storage-handle aliases (the alias tables were cleared above).
+  (%220-register-builtin-handle-aliases)
 
   (log:info "Compiler initialized. differentiate=~a" differentiate))
 

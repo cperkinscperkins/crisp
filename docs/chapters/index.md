@@ -62,7 +62,7 @@
 - [Storage Handle Type Definitions ✅](09_storage_handle_types/09_storage_handle_type_definitions.md)
 - [Storage Handle Arguments for Kernels ✅](09_storage_handle_types/10_storage_handle_arguments_for_kernels.md)
 - [Creating Storage Handle Views ✅](09_storage_handle_types/11_creating_storage_handle_views.md)
-- [Reduce Boilerplate: `in-XXXX` and `out-XXXX` 📝](09_storage_handle_types/12_reduce_boilerplate_in_xxxx_and_out_xxxx.md)
+- [Reduce Boilerplate: `in-XXXX` and `out-XXXX` ✅](09_storage_handle_types/12_reduce_boilerplate_in_xxxx_and_out_xxxx.md)
 - [soa-vector 📝](09_storage_handle_types/13_soa_vector.md)
 - [def-parameter 📝](09_storage_handle_types/14_def_parameter.md)
 - [Side Channel Storage Handles ✅](09_storage_handle_types/15_side_channel_storage_handles.md)

@@ -150,6 +150,11 @@ well supported inside the MMA paths.
 
 - `(~ v i)`, `(~ m row col)`, `(~ c)` read; `set!` on the same form writes.
 - `(length~ v)` is the element count.
+- **Built-in shorthands, no `def-type` needed**: `(in-vec float :compact)` / `(out-vec float :compact)`,
+  `(in-mat float :compact)` / `(out-mat float :compact)` and `(in-cell float)` / `(out-cell float)` are
+  `:global` handles; the second argument is the align.  Further keys are appended, e.g.
+  `(in-vec float :compact :cache :streaming)`.  `in-` and `out-` are the same type -- `&out` still decides
+  what is read-only -- and a file's own `(def-type in-vec ...)` replaces the built-in.
 - **Kernel parameters must be complete types**: give every `:address-space`, and every compile-time
   property of a struct element.  Storage handles cannot be nested (`(cell (cell ...))` is refused).
 - **Scratch memory**: `(make-scratch-vector float :match-workgroup-size)` (also `:match-num-warps-per-workgroup`,

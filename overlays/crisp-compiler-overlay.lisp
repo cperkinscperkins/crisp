@@ -5,6 +5,21 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-09 (2) -- endeavour 220 (built-in in-/out- aliases, named specializations in the
+;;;; .metacrisp, BUGs 181 / 182) folded into src/ by script (put_temp_files_here/220-fold/fold.py):
+;;;;   * new      -> %220-expand-template-alias-application, %220-template-alias-application-p (environment);
+;;;;                 %220-specialization-name, %220-expand-specializations,
+;;;;                 %220-name-template-alias-applications (metadata); *220-builtin-handle-aliases-source*,
+;;;;                 %220-register-builtin-handle-aliases (compiler); validate-220-handle-types-resolvable
+;;;;                 (metadata-val); %220-templated-alias-application-p, %220-storage-handle-spec-p,
+;;;;                 %220-check-template-alias-arity, %220-instantiate-declared-handle-types (analysis/core)
+;;;;   * replaced -> serialize-aliases (metadata); visit-toplevel-form (analysis/core)
+;;;;   * merged   -> %host-visible-type names specializations first; collect-kernel-dependencies runs the 220
+;;;;                 walk before its (values ..); initialize-compiler registers the built-ins; parse-type-specifier's
+;;;;                 template-alias branch calls %220-expand-template-alias-application (metadata, compiler,
+;;;;                 environment)
+;;;;   * dropped  -> the three capture defvars; the dead (T A) copy of *220-builtin-handle-aliases-source*
+;;;;
 ;;;; EMPTY as of 2026-12-09 -- endeavour 219 (bool, true / false, not, to-bool) folded into src/ by script
 ;;;; (put_temp_files_here/219-fold/fold.py: LIVE copies by offset):
 ;;;;   * new      -> %bool-type-p (types/registry); %219-refuse-float-condition, %219-truth-operand,

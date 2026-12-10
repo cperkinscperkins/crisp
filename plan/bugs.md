@@ -5068,3 +5068,26 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (*record-param-field-adjs*, %handle-constructor-backward) expects per-field adjoint names for a
         struct ARGUMENT, but a kernel-local struct (not a kernel param) never had them bound.
         Repro: put_temp_files_here/219/ps-a.crisp.
+
+[x] 181 A TEMPLATED def-type AT A KERNEL BOUNDARY: THE GENERATED LAUNCHER SETS UP NO KERNEL ARGUMENTS, SILENTLY.
+        Found + FIXED 2026-12-09 (endeavour 220).  (<T A> (def-type my-vec (vector T :align A ..))) and a
+        kernel declaring (my-vec float :compact): the IR was right, but --hoist=L0 wrote a launcher with no
+        argument setup at all, which compiled and exited 0.  CAUSE: the .metacrisp wrote the unexpanded
+        (my-vec float :compact) as the parameter's :type, and templated aliases never reached :aliases
+        (serialize-aliases reads *crisp-type-aliases*; a templated def-type registers only in
+        *crisp-template-aliases*).  Every metacrisp reader -- resolve-type-alias in the hoist, the Python
+        API's %api-kernels-of-metacrisp -- resolves alias NAMES only, so the argument was skipped.
+        FIX (decision (b)): a specialization at the kernel boundary gets an implicit name,
+        MY-VEC_FLOAT_COMPACT, registered as a plain alias and written to :aliases; alias TARGETS are written
+        fully expanded (a symbol target becomes a C++ typedef in the L0 hoist).  Specs 220/01, 07.
+
+[x] 182 A STORAGE-HANDLE TYPE USED ONLY INLINE (OR VIA A TEMPLATE) NEVER GOT ITS ACCESSORS: zeKernelCreate FAILS.
+        Found + FIXED 2026-12-09 (endeavour 220).  A kernel declaring (vector float :align :compact
+        :address-space :global) inline, with no def-type of that type anywhere in the file, and using
+        loop-vector-stride: the module IMPORTED length__tensor_float_1_global_compact_last without defining
+        it, and the L0 launcher failed with ZE_RESULT_ERROR_INVALID_KERNEL_NAME (0x78000018).  CAUSE: a
+        handle record's accessor functions are instantiated (compiled into the module) as a side effect of
+        valid-type-p at TOP-LEVEL time, and only a def-type form triggered that.  Proven by adding an UNUSED
+        plain def-type of the same type: the import became an export.  FIX: visit-toplevel-form runs
+        valid-type-p on every storage-handle type a def-kernel (before it explodes its handles) or
+        def-function declares -- the same call, at the same point, as def-type.  Spec 220/08.

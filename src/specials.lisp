@@ -61,6 +61,7 @@
           *217-SHIFT*
           *217-SWIZZLE*
           *217-SWIZZLED-NAMES*
+          *220-BUILTIN-HANDLE-ALIASES-SOURCE*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*

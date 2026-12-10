@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-220-handle-types-resolvable
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-compile-only
+;; HOIST-EXPECT: BUFFER n: 0 4 8 12 1 5 9 13 2 6 10 14 3 7 11 15
+;;
+;; ENDEAVOUR 220 -- the built-in in-mat / out-mat: (matrix T :align A :address-space :global).
+;;
+;; The harness gives each matrix 4 x 4 elements, m filled 0 .. 15 row-major.  n is m transposed.
+
+(def-kernel builtin_mat_transpose (m &out n)
+  (declare #'((in-mat float :compact) &out (out-mat float :compact) => nil)
+           (global-size :set-to 16))
+  (tensor-stride m (i j)
+    (set! (~ n j i) (~ m i j))))
