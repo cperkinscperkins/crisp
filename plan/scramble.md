@@ -54,7 +54,7 @@ NEXT  (housekeeping-oct)
 - - - [x] bool needs to be a real type.  Works in let now, but not as arg or return type.
 - - - [x] Add true / false literals, as well as "not" form .
 - - - [x] Proably accept `nil` at runtime as `false`, because macros produce it.
-- - [ ] in-XXXX and out-XXXX 
+- - [x] in-XXXX and out-XXXX 
 - - [ ] Plan out SOA Vector and SOA Matrix
 - - [ ] Plan out Segmented Reduction API
 - - [ ] Plan out DLPack interop ( API? )
