@@ -310,3 +310,317 @@
 
 
 (in-package :crisp.compiler)
+
+
+;;;; ==========================================================================================
+;;;; ENDEAVOUR 222 -- soa-vector, step 1: the TYPE.
+;;;;   (soa-vector S &key address-space align) -> canonical (soa-vector S addr align); the builtin
+;;;;   soa-vector def-record; the element / member rules (D6); the field layout (D1, D5).
+;;;;   Also patched directly: src/package.lisp (soa-vector exported from crisp.compiler and
+;;;;   imported + exported by crisp-language, beside tensor).
+;;;; ==========================================================================================
+
+;; src/types/validation.lisp  (new)
+(defun %soa-type-entry (type)
+  "Endeavour 222: the *crisp-types* entry for the symbol TYPE (either package), or NIL."
+  (when (and type (symbolp type))
+    (or (gethash type *crisp-types*)
+        (let ((alt (find-symbol (symbol-name type) (find-package :crisp.compiler))))
+          (and alt (gethash alt *crisp-types*)))
+        (let ((alt (find-symbol (symbol-name type) (find-package :crisp-language))))
+          (and alt (gethash alt *crisp-types*))))))
+
+;; src/types/validation.lisp  (new)
+(defun %soa-classify-member (type)
+  "Endeavour 222 (D6): classifies the type of a soa-vector member.
+   :ok    -- a scalar number type (or a type derived from one) or a small vector (float4 etc.)
+   :brand -- a brand declared in the struct (deferred until after 1.0)
+   :bool  -- bool (containers of bool are deferred, 219)
+   :bad   -- anything else: a struct, record, array, storage handle, enum, pointer ..."
+  (cond
+    ((and (symbolp type) (is-brand-type-p type)) :brand)
+    ((%bool-type-p type) :bool)
+    ((consp type) :bad)
+    (t
+     (let* ((resolved (or (ignore-errors (resolve-type-alias type)) type))
+            (base     (if (symbolp resolved)
+                          (or (ignore-errors (get-type-base resolved)) resolved)
+                          resolved))
+            (entry    (and (symbolp base) (%soa-type-entry base)))
+            (category (and entry (crisp-type-category entry))))
+       (log:debug "222: member type ~s -> resolved ~s base ~s category ~s" type resolved base category)
+       (cond
+         ((consp resolved) :bad)
+         ((%bool-type-p base) :bool)
+         ((member category '(:float :signed-int :unsigned-int :device-vector)) :ok)
+         (t :bad))))))
+
+;; src/types/validation.lisp  (new)
+(defun %soa-runtime-members (struct-def)
+  "Endeavour 222: the runtime members (name type ...) of STRUCT-DEF, in declaration order;
+   compile-time (:c-t) members take no storage and are skipped."
+  (remove-if (lambda (m) (or (not (consp m)) (eq (third m) :c-t)))
+             (crisp-struct-definition-members struct-def)))
+
+;; src/types/validation.lisp  (new)
+(defun %check-soa-vector-members (struct-name spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless every runtime member of STRUCT-NAME
+   is a scalar or a small vector.  SPEC is the soa-vector type spec, for the message."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (log:debug "222: no struct definition for ~s yet (~s); member check skipped" struct-name spec)
+      (return-from %check-soa-vector-members nil))
+    (dolist (m (%soa-runtime-members def))
+      (let* ((mname (first m))
+             (mtype (second m))
+             (kind  (%soa-classify-member mtype)))
+        (log:debug "222: soa-vector of ~s: member ~s type ~s -> ~s" struct-name mname mtype kind)
+        (case kind
+          (:ok nil)
+          (:brand
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) is branded (~(~a~)). Branded members are not supported in a soa-vector yet."
+                                   struct-name mname mtype)))
+          (:bool
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~(~a~). soa-vector members must be scalars or small vectors (float4 etc.). A bool member is not supported; use an int holding 0 / 1."
+                                   struct-name mname mtype)))
+          (t
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~(~a~). soa-vector members must be scalars or small vectors (float4 etc.)."
+                                   struct-name mname mtype))))))))
+
+;; src/types/validation.lisp  (new)
+(defun %check-soa-vector-element (element-type spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose
+   members are all scalars or small vectors.  An element we cannot resolve yet (a template
+   parameter, a templated struct, a struct registered later) is let through: it is checked
+   again when the type is used."
+  (let* ((resolved (if (symbolp element-type)
+                       (or (ignore-errors (resolve-type-alias element-type)) element-type)
+                       element-type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved)))
+         (category (and entry (crisp-type-category entry))))
+    (log:debug "222: soa-vector element ~s -> ~s category ~s" element-type resolved category)
+    (cond
+      ((null entry) nil)
+      ((eq category :struct) (%check-soa-vector-members resolved spec))
+      (t
+       (error 'crisp-compiler-error
+              :message (format nil "soa-vector element type must be a def-struct: ~(~a~) is ~a (in ~(~a~))."
+                               element-type
+                               (case category
+                                 (:record "a def-record")
+                                 (:device-vector "a small vector")
+                                 ((:float :signed-int :unsigned-int) "a scalar")
+                                 (t "not a struct"))
+                               spec))))))
+
+;; src/types/validation.lisp  (new)
+(defun %expand-soa-vector-type-specifier (element-type rest-args spec)
+  "Endeavour 222: expands (soa-vector S &key address-space align) to the canonical positional
+   (soa-vector S addr align) -- the template order of the builtin soa-vector def-record.
+   Like vector, :address-space and :align have no default (NIL = incomplete).  The canonical
+   form re-expands to itself: bare address-space and align values are accepted, as for cell.
+   :direction (220's in-/out- aliases) is accepted and dropped.  No :length, no :cache."
+  (let ((addr nil)
+        (aln  nil)
+        (remaining rest-args))
+    (when (and remaining (first remaining) (not (keywordp (first remaining)))
+               (not (symbolp (first remaining))))
+      (error "Invalid type option ~s in soa-vector spec ~s. soa-vector takes no positional arguments; use :address-space and :align."
+             (first remaining) spec))
+    (loop while remaining do
+      (let ((item (pop remaining)))
+        (cond
+          ((null item) nil)                      ; NIL slot of an incomplete canonical form
+          ((not (symbolp item))
+           (error "Invalid type option ~s in soa-vector spec ~s." item spec))
+          ((member (string item) '("GLOBAL" "LOCAL" "PRIVATE" "CONSTANT" "GENERIC") :test #'string-equal)
+           (setf addr (intern (string-upcase (string item)) :keyword)))
+          ((member (string item) '("COMPACT" "COMPACT-OFFSET" "STRIDED") :test #'string-equal)
+           (setf aln (intern (string-upcase (string item)) :keyword)))
+          ((string-equal (string item) "ADDRESS-SPACE")
+           (unless remaining (error "Missing value for :ADDRESS-SPACE in ~s" spec))
+           (setf addr (intern (string-upcase (string (pop remaining))) :keyword)))
+          ((string-equal (string item) "ALIGN")
+           (unless remaining (error "Missing value for :ALIGN in ~s" spec))
+           (let ((v (intern (string-upcase (string (pop remaining))) :keyword)))
+             (unless (member v '(:compact :compact-offset :strided))
+               (error "Invalid :align value ~s in ~s. Expected :compact, :compact-offset, or :strided." v spec))
+             (setf aln v)))
+          ((string-equal (string item) "DIRECTION")
+           (when remaining (pop remaining)))
+          (t (%bare-storage-handle-value-error item spec)))))
+    (%check-soa-vector-element element-type spec)
+    (let ((canon (list (find-symbol "SOA-VECTOR" :crisp.compiler) element-type addr aln)))
+      (log:debug "222: EXPAND soa-vector ~s -> ~s" spec canon)
+      canon)))
+
+;; src/structs.lisp  (new)
+(defun %soa-member-size-align (type)
+  "Endeavour 222: (values size align) in bytes of a soa-vector member TYPE.
+   A small vector takes its LLVM alloc size -- the store size rounded up to a power of two
+   (float3 = 16, half3 = 8) -- and is aligned to it; this is the stride view indexing uses.
+   A scalar takes its native size and alignment."
+  (let* ((resolved (or (ignore-errors (resolve-type-alias type)) type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved))))
+    (if (and entry (eq (crisp-type-category entry) :device-vector))
+        (let* ((store (ceiling (crisp-type-size entry) 8))
+               (alloc (ash 1 (integer-length (1- store)))))
+          (values alloc alloc))
+        (values (get-native-size type) (get-native-base-alignment type)))))
+
+;; src/structs.lisp  (new)
+(defun %soa-field-layout (struct-name pitch)
+  "Endeavour 222 (D1, D5): the SoA layout of STRUCT-NAME for field arrays of PITCH elements.
+   Returns (values FIELD-STARTS FOOTPRINT), in bytes from the (16-byte aligned) block base:
+   the arrays in declaration order, each aligned up to its member's natural alignment, and the
+   footprint = the end of the last array.  Used by footprint~, the (x~ sv) field view and the
+   hoisting code: one formula, one place."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (error 'crisp-compiler-error
+             :message (format nil "soa-vector layout: no struct named ~(~a~)." struct-name)))
+    (let ((offset 0)
+          (starts '()))
+      (dolist (m (%soa-runtime-members def))
+        (multiple-value-bind (size align) (%soa-member-size-align (second m))
+          (incf offset (calculate-native-padding offset align))
+          (push offset starts)
+          (incf offset (* pitch size))))
+      (log:debug "222: layout ~s pitch ~d -> starts ~s footprint ~d" struct-name pitch (reverse starts) offset)
+      (values (nreverse starts) offset))))
+
+;; src/compiler.lisp  (new) -- called from register-builtins, after TENSOR and its bytes~
+(defun %222-register-soa-vector-record ()
+  "Endeavour 222 (D1): registers the builtin soa-vector record template.
+   offset is in BYTES (the soa block's start in parent); start, length, pitch and stride are in
+   ELEMENTS.  :compact = offset 0, start 0, pitch = length, stride 1."
+  (log:info "222: registering the soa-vector record")
+  (eval '(with-template-type ((To T) (Addr address-space :global) (Aln align :compact))
+           (def-record soa-vector
+             (parent  (storage Addr))
+             (offset  ulong)
+             (start   ulong)
+             (length  ulong)
+             (pitch   ulong)
+             (stride  ulong)
+             (element-type  type-spec     :c-t To)
+             (address-space address-space :c-t Addr)
+             (align         align         :c-t Aln)))))
+
+;; src/compiler.lisp -- MERGE: the body of register-builtins calls (%222-register-soa-vector-record)
+;; after the TENSOR def-record and its bytes~.  This wrapper exists only while it lives in the overlay.
+(defvar *222-orig-register-builtins* (fdefinition 'register-builtins))
+(defun register-builtins ()
+  "Registers built-in storage handle templates (storage, cell, tensor, soa-vector) and
+   their system-generated accessor functions.  Called by initialize-compiler."
+  (funcall *222-orig-register-builtins*)
+  (%222-register-soa-vector-record))
+
+;; src/types/validation.lisp  (replaced) -- SOA-VECTOR joins the handle heads; dispatches to
+;; %expand-soa-vector-type-specifier.
+(defun expand-storage-handle-type-specifier (spec)
+  "Expands storage handle type specs into canonical positional forms.
+   Cell   → (cell  elem addr)              [3-tuple].
+   Vector → (tensor elem 1 addr align ct)  [6-tuple, sugar for tensor N=1].
+   Matrix → (tensor elem 2 addr align ct)  [6-tuple, sugar for tensor N=2].
+   Tensor → (tensor elem N addr align ct)  [6-tuple].
+   Soa-vector → (soa-vector S addr align)  [4-tuple, endeavour 222].
+   ct defaults to :last; :row-major/:col-major are matrix-only aliases for :last/:first."
+  (log:info "EXPAND-STORAGE-HANDLE: ~s" spec)
+  (cond
+    ((null spec) nil)
+    ((symbolp spec) spec)
+    ((consp spec)
+     (let ((base (first spec)))
+       (if (and (symbolp base)
+                (member (symbol-name base)
+                        '("CELL" "VECTOR" "MATRIX" "TENSOR" "SOA-VECTOR") :test #'string-equal))
+           (progn
+             (when (null (rest spec))
+               (error 'crisp-incomplete-type-error :type-spec spec))
+
+             (let* ((args         (rest spec))
+                    (element-type (first args))
+                    (rest-args    (rest args)))
+
+               ;; Endeavour 219: containers of bool are deferred -- their element size is an open
+               ;; question (torch.bool is 1 byte, a scalar bool 4), so refuse rather than size by accident.
+               (when (%bool-type-p element-type)
+                 (log:debug "219: refusing a ~a of bool: ~s" base spec)
+                 (error 'crisp-compiler-error
+                        :message (format nil "~(~a~)s of bool: containers of bool are not supported yet (~s).  Use an int (or uchar) element holding 0 / 1, and (to-bool x) where a bool is needed."
+                                         base spec)))
+
+               (cond
+                 ;; Endeavour 222: (soa-vector S addr align) [4-tuple].
+                 ((string-equal (symbol-name base) "SOA-VECTOR")
+                  (%expand-soa-vector-type-specifier element-type rest-args spec))
+                 ((string-equal (symbol-name base) "VECTOR")
+                  (%expand-vector-type-specifier element-type rest-args spec))
+                 ((string-equal (symbol-name base) "MATRIX")
+                  (%expand-matrix-type-specifier element-type rest-args spec))
+                 ((string-equal (symbol-name base) "TENSOR")
+                  (%expand-tensor-type-specifier base element-type rest-args spec))
+                 (t
+                  (%expand-cell-type-specifier base element-type rest-args spec)))))
+           spec)))))
+
+
+;; src/types/validation.lisp  (new) -- 222 messages: no trailing period (the error printer adds one),
+;; and the spec printed on one line.  Supersedes the copy above.
+(defun %check-soa-vector-members (struct-name spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless every runtime member of STRUCT-NAME
+   is a scalar or a small vector.  SPEC is the soa-vector type spec, for the log."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (log:debug "222: no struct definition for ~s yet (~s); member check skipped" struct-name spec)
+      (return-from %check-soa-vector-members nil))
+    (dolist (m (%soa-runtime-members def))
+      (let* ((mname (first m))
+             (mtype (second m))
+             (kind  (%soa-classify-member mtype))
+             (shown (string-downcase (write-to-string mtype :pretty nil :escape nil))))
+        (log:debug "222: soa-vector of ~s: member ~s type ~s -> ~s" struct-name mname mtype kind)
+        (case kind
+          (:ok nil)
+          (:brand
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) is branded (~a). Branded members are not supported in a soa-vector yet"
+                                   struct-name mname shown)))
+          (:bool
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~a. soa-vector members must be scalars or small vectors (float4 etc.). A bool member is not supported; use an int holding 0 / 1"
+                                   struct-name mname shown)))
+          (t
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~a. soa-vector members must be scalars or small vectors (float4 etc.)"
+                                   struct-name mname shown))))))))
+
+;; src/types/validation.lisp  (new) -- 222 messages, as above.  Supersedes the copy above.
+(defun %check-soa-vector-element (element-type spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose
+   members are all scalars or small vectors.  An element we cannot resolve yet (a template
+   parameter, a templated struct, a struct registered later) is let through: it is checked
+   again when the type is used."
+  (let* ((resolved (if (symbolp element-type)
+                       (or (ignore-errors (resolve-type-alias element-type)) element-type)
+                       element-type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved)))
+         (category (and entry (crisp-type-category entry))))
+    (log:debug "222: soa-vector element ~s -> ~s category ~s" element-type resolved category)
+    (cond
+      ((null entry) nil)
+      ((eq category :struct) (%check-soa-vector-members resolved spec))
+      (t
+       (error 'crisp-compiler-error
+              :message (format nil "soa-vector element type must be a def-struct: ~(~a~) is ~a, in ~a"
+                               element-type
+                               (case category
+                                 (:record "a def-record")
+                                 (:device-vector "a small vector")
+                                 ((:float :signed-int :unsigned-int) "a scalar")
+                                 (t "not a struct"))
+                               (string-downcase (write-to-string spec :pretty nil :escape nil))))))))

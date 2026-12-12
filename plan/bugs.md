@@ -5091,3 +5091,26 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         plain def-type of the same type: the import became an export.  FIX: visit-toplevel-form runs
         valid-type-p on every storage-handle type a def-kernel (before it explodes its handles) or
         def-function declares -- the same call, at the same point, as def-type.  Spec 220/08.
+[ ] 183 A def-struct (OR def-record) WITH A SMALL-VECTOR MEMBER (float4, float3 ...) CANNOT BE DEFINED.
+        Found 2026-12-11 (endeavour 222, soa-vector; predates 222).  The design doc allows small vectors as
+        struct members, and soa-vector (D6) relies on it.  Any struct or record with one fails to compile:
+            (def-struct body (pos float4) (mass float))     ; or (vel float3); or def-record
+        -> "Could not resolve all struct definitions. cycles or unknown types detected: (BODY BODY)".
+        The same kernel with (px float) in place of the float4 compiles (control).
+        MEASURED: get-native-size and get-native-base-alignment (structs.lisp) have no device-vector case:
+        (get-native-size 'float4) -> "Unknown type for size: FLOAT4", and the same for alignment.
+        register-struct-definition catches that error and defers the struct (*defer-struct-validation*);
+        finalize-struct-definitions then reports the misleading "cycles or unknown types".  So there are two
+        problems: the missing case, and the deferral swallowing the real error.
+        NO spec anywhere has a struct with a small-vector member, so this path was never exercised.
+        BEFORE FIXING, understand (open questions):
+          - size / alignment of a 3-wide vector: LLVM's alloc size of <3 x float> is 16 (and view indexing
+            strides by llvm-size-of), but the registry records float3 as 96 bits.  Which governs a struct
+            member's offset?  (222's %soa-field-layout uses the LLVM alloc size: float3 = 16, half3 = 8.)
+          - does compute-native-layout's offset agree with the LLVM struct type ensure-struct-llvm-type
+            builds?  If LLVM pads <3 x float> to 16 and the native layout says 12, every later field moves.
+          - the host side: the hoist's C struct and its float3 typedef must have the same layout.
+          - records (compute-record-layout) and the struct-at-kernel-boundary / shadow-struct A|D paths.
+        Repros: put_temp_files_here/222/bug183/{a-struct-float4, b-struct-float3, c-record-float4,
+        d-struct-scalars-control}.crisp.  Blocked: 222's unit tests small-vector-members-accepted and
+        layout-small-vectors (soa-vector-types.unit.lisp).

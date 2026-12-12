@@ -27,7 +27,9 @@
 ;;;
 ;;; Not yet in run-ci.lisp: add it there when step 1 is done.
 
-(define-test soa-vector-types)
+;; BUG 183: the two small-vector tests are skipped until a def-struct can hold a float4 / float3.
+(define-test soa-vector-types
+  :skip (small-vector-members-accepted layout-small-vectors))
 
 ;;; --------------------------------------------------------------------------
 ;;; Fixture: register the structs by compiling them (no kernels).
@@ -35,7 +37,6 @@
 
 (defparameter *fixture-source* "
 (def-struct pt2      (x float) (y float))
-(def-struct particle (pos float4) (vel float3) (mass half) (id uint))
 (def-struct mixed    (tag char) (w float))
 (def-struct flagged  (x float) (ok bool))
 (def-struct holder   (p pt2) (w float))
@@ -47,11 +48,18 @@
 (def-record rec (x float) (y float))
 ")
 
-(defun %register-fixture ()
-  "Initializes the compiler and compiles *fixture-source* so its structs are registered."
+;;; Separate: a def-struct with small-vector members does not register today (get-native-size /
+;;; get-native-base-alignment do not know device vectors -- found 2026-12-11, predates 222).
+;;; BUG 183 (plan/bugs.md).  The two tests that use it are SKIPPED until it is fixed.
+(defparameter *particle-source* "
+(def-struct particle (pos float4) (vel float3) (mass half) (id uint))
+")
+
+(defun %register-fixture (&optional (source *fixture-source*))
+  "Initializes the compiler and compiles SOURCE so its structs are registered."
   (initialize-compiler :log-level :error)
   (let* ((forms (let ((*package* (find-package :crisp-language)))
-                  (with-input-from-string (s *fixture-source*)
+                  (with-input-from-string (s source)
                     (loop for form = (read s nil :eof)
                           until (eq form :eof)
                           collect form))))
@@ -101,7 +109,7 @@
       (%names (%expand "(soa-vector pt2 :address-space :global :align :compact-offset)"))))
 
 (define-test (soa-vector-types small-vector-members-accepted)
-  (%register-fixture)
+  (%register-fixture *particle-source*)
   (is equal '("SOA-VECTOR" "PARTICLE" "GLOBAL" "COMPACT")
       (%names (%expand "(soa-vector particle :address-space :global :align :compact)"))))
 
@@ -196,7 +204,7 @@
   ;; vel float3 (16/16) : 80  .. 160   <- 16 bytes per float3, not 12
   ;; mass half  (2/2)   : 160 .. 170
   ;; id  uint   (4/4)   : 172 .. 192   <- aligned up from 170
-  (%register-fixture)
+  (%register-fixture *particle-source*)
   (is equal '((0 80 160 172) 192) (%layout "particle" 5)))
 
 (define-test (soa-vector-types layout-pitch-zero)

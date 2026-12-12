@@ -298,6 +298,7 @@
    ;; Built-in Types
    #:cell
    #:tensor
+   #:soa-vector              ; endeavour 222
    #:storage
    #:type
    #:make-scratch-cell
@@ -536,6 +537,7 @@
                 #:bool #:to-bool          ; endeavour 219
                 #:cell
                 #:tensor
+                #:soa-vector              ; endeavour 222
                 #:storage #:c-pointer #:voidp
                 #:uchar #:ushort #:uint #:ulong
                 #:half #:bfloat16 #:float #:double
@@ -712,6 +714,7 @@
 
    ;; Memory
    #:vector #:matrix #:tensor
+   #:soa-vector              ; endeavour 222
    ;; Storage Handle
    #:make-scratch-cell
    #:make-scratch-vector

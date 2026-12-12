@@ -121,6 +121,40 @@ Step 1 specs:
 - `errors/01..06`: scalar element, record element, bool / nested struct / array / branded member.
   The positive controls (described in each header) need step 2 (soa-vector kernel parameter) to compile.
 
+## Step 1 status (2026-12-11)
+Implemented in overlays/crisp-compiler-overlay.lisp (section "ENDEAVOUR 222"), plus src/package.lisp
+patched directly (soa-vector exported from crisp.compiler, imported + exported by crisp-language).
+- New: `%soa-type-entry`, `%soa-classify-member`, `%soa-runtime-members`, `%check-soa-vector-members`,
+  `%check-soa-vector-element`, `%expand-soa-vector-type-specifier` (types/validation);
+  `%soa-member-size-align`, `%soa-field-layout` (structs); `%222-register-soa-vector-record` (compiler).
+- Replaced: `expand-storage-handle-type-specifier` (SOA-VECTOR head + dispatch).
+- Wrapper (overlay only): `register-builtins` calls `%222-register-soa-vector-record`. FOLD: call it
+  inside register-builtins after TENSOR's bytes~, and drop the wrapper + `*222-orig-register-builtins*`.
+- The two `%check-soa-vector-*` functions appear twice in the overlay; the LAST copy is live.
+
+Results:
+- Unit: 18 / 20. The 2 failures are the `particle` tests, blocked by the struct gap below.
+- errors/01..06: each fails with its CHECK-FAIL message (compiled by hand; 222 is past ci-stop).
+- Missing `:align` -> `(soa-vector S addr NIL)` (incomplete, like vector). A template parameter element passes through.
+
+FINDING (predates 222): **a def-struct cannot have a small-vector member.** `get-native-size` and
+`get-native-base-alignment` (structs.lisp) have no device-vector case, so registration defers and then
+fails: "Could not resolve all struct definitions ... (PARTICLE PARTICLE)". The design doc allows small
+vectors in structs. Records fail the same way.
+DECIDED 2026-12-11: logged as **BUG 183** (plan/bugs.md, with open questions to understand first) and
+deferred. The two unit tests are skipped via the parent test's `:skip` (unit: 19 pass, 2 skipped).
+Until 183 is fixed, soa-vector specs use scalar members only.
+
+Step 2 preview: the 03 positive control (`(ok int)`) already compiles: the record goes through the
+generic record path. But its ABI and metadata are wrong:
+- physical signature `(0 (STORAGE GLOBAL)) (1 ULONG) .. (5 ULONG)`: the storage parent is not exploded
+  into (c-pointer, byte-size) the way a tensor's is.
+- declared-signature ranges: `s` (0 0) and `out` (1 6), but physically `out` is args 6..11.
+soa-vector has to join the handle-name lists in codegen/abi.lisp (and the metadata).
+
+Also for step 2: the element-error message prints the spec with `:escape nil`, dropping the keywords'
+colons ("address-space global align compact"). Cosmetic.
+
 
 # PLAN
 
