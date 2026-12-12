@@ -917,3 +917,237 @@
               (incf current-phys-index width)))))
     (nreverse declared-args)))
 
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 3: the properties.  tests/spec/222-soa-vector/soa-vector.md
+;;;;   bytes~      soa-vector: sizeof(S) (D5, the tensor meaning: one element)
+;;;;   footprint~  soa-vector: the compact layout at pitch = length; tensor: length * sizeof(To)
+;;;;   length~     its analyzer gains a soa-vector branch (the runtime record accessor)
+;;;;   (%soa-layout S pitch [member])  internal: the layout arithmetic as a Crisp form, from the
+;;;;               same plan as %soa-field-layout.  footprint~ now; the (x~ sv) view in step 4.
+;;;; start~ pitch~ stride~ footprint~ are exported from crisp.compiler (src/package.lisp, patched):
+;;;; def-record interns accessors in the record name's package, so without the export the kernel's
+;;;; crisp-language::START~ is a different symbol ("Unsupported form 'START~'").
+;;;; ===========================================================================================
+
+;; src/structs.lisp  (new)
+(defun %soa-layout-plan (struct-name)
+  "Endeavour 222 (D1): the SoA layout plan of STRUCT-NAME, one plist per runtime member in
+   declaration order: (:name N :size BYTES :align BYTES :pad-p BOOL).  :pad-p is NIL when the
+   member's array start is already aligned for ANY pitch -- every earlier member's size is a
+   multiple of this member's alignment -- so the aligning-up arithmetic can be left out.
+   The one source for %soa-field-layout (numbers) and %soa-layout-form (a Crisp form)."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (error 'crisp-compiler-error
+             :message (format nil "soa-vector layout: no struct named ~(~a~)" struct-name)))
+    ;; KNOWN: the largest power of two the running offset is a multiple of for any pitch
+    ;; (NIL = offset is still 0: aligned for anything).
+    (let ((known nil)
+          (plan '()))
+      (dolist (m (%soa-runtime-members def))
+        (multiple-value-bind (size align) (%soa-member-size-align (second m))
+          (let ((pad-p (and known (> align known))))
+            (push (list :name (first m) :size size :align align :pad-p pad-p) plan)
+            (let ((after-pad (if known (max known align) nil))
+                  (size-bit  (logand size (- size))))
+              (setf known (if after-pad (min after-pad size-bit) size-bit))))))
+      (setf plan (nreverse plan))
+      (log:debug "222: layout plan of ~s: ~s" struct-name plan)
+      plan)))
+
+;; src/structs.lisp  (replaced) -- now from %soa-layout-plan
+(defun %soa-field-layout (struct-name pitch)
+  "Endeavour 222 (D1, D5): the SoA layout of STRUCT-NAME for field arrays of PITCH elements.
+   Returns (values FIELD-STARTS FOOTPRINT), in bytes from the (16-byte aligned) block base:
+   the arrays in declaration order, each aligned up to its member's natural alignment, and the
+   footprint = the end of the last array.  Numeric twin of %soa-layout-form; both read
+   %soa-layout-plan, so footprint~, the (x~ sv) field view and the hoisting code agree."
+  (let ((offset 0)
+        (starts '()))
+    (dolist (p (%soa-layout-plan struct-name))
+      (incf offset (calculate-native-padding offset (getf p :align)))
+      (push offset starts)
+      (incf offset (* pitch (getf p :size))))
+    (log:debug "222: layout ~s pitch ~d -> starts ~s footprint ~d" struct-name pitch (reverse starts) offset)
+    (values (nreverse starts) offset)))
+
+;; src/structs.lisp  (new)
+(defun %soa-ulong-literal (n)
+  "Endeavour 222: the Crisp ulong literal symbol for the non-negative integer N (e.g. 4UL).
+   Typed literals are parsed by symbol name, so the package does not matter; crisp.compiler is
+   used so that nothing is minted in crisp-language."
+  (intern (format nil "~dUL" n) :crisp.compiler))
+
+;; src/structs.lisp  (new)
+(defun %soa-layout-form (struct-name pitch-form &optional member)
+  "Endeavour 222 (D1): a Crisp form computing, in bytes from the soa block base, the start of
+   MEMBER's array (a member name, compared by name) -- or, with no MEMBER, the footprint (the end
+   of the last array) -- for field arrays of PITCH-FORM elements (a ulong Crisp expression).
+   Each start is the previous end aligned up, (* (/ (+ end a-1) a) a), only where
+   %soa-layout-plan says it is needed.  Signals crisp-compiler-error for an unknown MEMBER."
+  (let ((start (%soa-ulong-literal 0))
+        (end nil))
+    (dolist (p (%soa-layout-plan struct-name))
+      (let ((a (getf p :align)))
+        (when end
+          (setf start (if (getf p :pad-p)
+                          `(* (/ (+ ,end ,(%soa-ulong-literal (1- a))) ,(%soa-ulong-literal a))
+                              ,(%soa-ulong-literal a))
+                          end)))
+        (when (and member (string-equal (symbol-name (getf p :name)) (symbol-name member)))
+          (log:debug "222: %soa-layout-form ~s ~s -> ~s" struct-name member start)
+          (return-from %soa-layout-form start))
+        (let ((bytes `(* ,pitch-form ,(%soa-ulong-literal (getf p :size)))))
+          (setf end (if (and (symbolp start) (string= (symbol-name start) "0UL"))
+                        bytes
+                        `(+ ,start ,bytes))))))
+    (when member
+      (error 'crisp-compiler-error
+             :message (format nil "soa-vector layout: struct ~(~a~) has no member ~(~a~)"
+                              struct-name member)))
+    (let ((footprint (or end (%soa-ulong-literal 0))))
+      (log:debug "222: %soa-layout-form ~s footprint -> ~s" struct-name footprint)
+      footprint)))
+
+;; src/analysis/structs.lisp  (new)
+(defun analyze-%soa-layout-expression (expr env context location)
+  "Endeavour 222: analyzes the internal (%soa-layout S pitch [member]) -- the byte start of
+   MEMBER's array in a soa block of struct S with field arrays of PITCH elements, or with no
+   member the block's footprint.  Expands to plain ulong arithmetic (%soa-layout-form) and
+   analyzes that.  Written by the system templates (footprint~), not by users."
+  (unless (<= 3 (length expr) 4)
+    (error 'crisp-compiler-error
+           :message "%soa-layout expects (%soa-layout struct pitch [member])"
+           :source-location location))
+  (destructuring-bind (struct pitch-form &optional member) (rest expr)
+    (let ((form (%soa-layout-form (resolve-type-alias struct) pitch-form member)))
+      (log:debug "222: (%soa-layout ~s ~s ~s) => ~s" struct pitch-form member form)
+      (analyze-expression form env context location))))
+
+;; src/analysis/structs.lisp -- MERGE: register %soa-layout inside register-struct-analyzers and
+;; drop this wrapper and *222-orig-register-struct-analyzers*.
+(defvar *222-orig-register-struct-analyzers* (fdefinition 'register-struct-analyzers))
+(defun register-struct-analyzers ()
+  "Registers the struct analyzers.  Endeavour 222 adds the internal %soa-layout form."
+  (funcall *222-orig-register-struct-analyzers*)
+  (setf (gethash '%soa-layout *expression-analyzers*) 'analyze-%soa-layout-expression))
+
+;; src/compiler.lisp  (replaced) -- called from register-builtins, after TENSOR and its bytes~
+(defun %222-register-soa-vector-record ()
+  "Endeavour 222 (D1, D5): registers the builtin soa-vector record template and its
+   system-generated bytes~ / footprint~, and footprint~ for tensor.
+   offset is in BYTES (the soa block's start in parent); start, length, pitch and stride are in
+   ELEMENTS.  :compact = offset 0, start 0, pitch = length, stride 1."
+  (log:info "222: registering the soa-vector record, bytes~~ and footprint~~")
+  (eval '(with-template-type ((To T) (Addr address-space :global) (Aln align :compact))
+           (def-record soa-vector
+             (parent  (storage Addr))
+             (offset  ulong)
+             (start   ulong)
+             (length  ulong)
+             (pitch   ulong)
+             (stride  ulong)
+             (element-type  type-spec     :c-t To)
+             (address-space address-space :c-t Addr)
+             (align         align         :c-t Aln))))
+  ;; bytes~: one element, sizeof(S) -- the tensor meaning (D5).
+  (register-template 'bytes~ '(To (Addr address-space :global) (Aln align :compact)) nil
+    '(def-function bytes~ (sv)
+       (declare (function ((soa-vector To Addr Aln) => ulong)))
+       (declare (crisp-system-generated))
+       (return (sizeof To)))
+    '((soa-vector To Addr Aln) => ulong))
+  ;; footprint~: the bytes a compact copy of the view needs (D5) -- the layout at pitch = length.
+  (register-template 'footprint~ '(To (Addr address-space :global) (Aln align :compact)) nil
+    '(def-function footprint~ (sv)
+       (declare (function ((soa-vector To Addr Aln) => ulong)))
+       (declare (crisp-system-generated))
+       (return (%soa-layout To (length~ sv))))
+    '((soa-vector To Addr Aln) => ulong))
+  ;; footprint~ for tensor (D5): length * sizeof(To).  FOLD: beside TENSOR's bytes~.
+  (register-template 'footprint~
+    '(To (N integer 1) (Addr address-space :global)
+      (Aln align :compact) (Ct contiguity :last)) nil
+    '(def-function footprint~ (t1)
+       (declare (function ((tensor To N Addr Aln Ct) => ulong)))
+       (declare (crisp-system-generated))
+       (return (* (length~ t1) (sizeof To))))
+    '((tensor To N Addr Aln Ct) => ulong)))
+
+;; src/analysis/control.lisp  (replaced) -- 222: a soa-vector branch.
+(defun analyze-length-tilde-expression (expr env context location)
+  "Analyzes (length~ arr).
+   For (array T N): returns compile-time constant N as ulong literal.
+   For tensor/vector/matrix types: dispatches to the runtime length~ accessor.
+   Endeavour 222: so does a soa-vector (its record's length field, in elements).
+   Signals crisp-compiler-error if argument is none of the above."
+  (unless (= (length expr) 2)
+    (error 'crisp-compiler-error
+      :message "length~ expects exactly 1 argument: (length~ arr)"
+      :source-location location))
+  (let* ((arg-node (analyze-expression (second expr) env context location))
+         (raw-type (semantic-node-type arg-node))
+         (arg-type (resolve-type-alias
+                    (if (and (listp raw-type) (= (length raw-type) 1) (listp (first raw-type)))
+                        (first raw-type)
+                        raw-type)))
+         ;; Expand vector/matrix sugar so we can inspect the canonical form
+         (expanded (expand-storage-handle-type-specifier (resolve-type-alias arg-type)))
+         ;; A type is tensor-like if it's a mangled tensor symbol, a canonical (tensor ...) list,
+         ;; or if expanding it yields a (tensor ...) list (i.e. vector/matrix sugar).
+         (is-tensor (let ((resolved (resolve-type-alias arg-type)))
+                      (or (and (symbolp resolved)
+                               (let* ((parts (unmangle-template-struct-name resolved))
+                                      (base (first parts)))
+                                 (and base (string-equal (symbol-name base) "TENSOR"))))
+                          (and (listp resolved)
+                               (symbolp (first resolved))
+                               (string-equal (symbol-name (first resolved)) "TENSOR"))
+                          ;; VECTOR / MATRIX expand to (tensor ...) via expand-storage-handle-type-specifier
+                          (and (listp expanded)
+                               (symbolp (first expanded))
+                               (string-equal (symbol-name (first expanded)) "TENSOR"))))))
+    (cond
+     ;; Endeavour 222: soa-vector -- the record's runtime length~ accessor
+     ((%soa-vector-parts (resolve-type-alias arg-type))
+       (log:info "length~~: soa-vector type ~a -> delegating to runtime accessor" arg-type)
+       (analyze-function-call 'length~ expr env context location))
+     ;; Tensor / vector / matrix: delegate to the runtime length~ accessor
+     (is-tensor
+       (log:info "length~~: tensor/vector/matrix type ~a -> delegating to runtime accessor" arg-type)
+       (analyze-function-call 'length~ expr env context location))
+     ;; Fixed-size array: compile-time constant
+     ((%array-type-p arg-type)
+       (let* ((n-raw (third arg-type))
+              (n (etypecase n-raw
+                   (integer n-raw)
+                   (symbol (parse-integer (symbol-name n-raw))))))
+         (log:info "length~~: array type ~a -> N=~a" arg-type n)
+         (make-semantic-literal :value-type 'ulong
+                                :value (coerce n '(unsigned-byte 64))
+                                :source-location location)))
+     ;; Neither: error
+     (t
+       (error 'crisp-compiler-error
+         :message (format nil "length~~ requires an (array T N), tensor, vector, matrix or soa-vector type, got ~a"
+                    arg-type)
+         :source-location location)))))
+
+
+;;;; ===========================================================================================
+;;;; Endeavour 180 -- loop unrolling.  tests/spec/180-loop-unroll/loop-unroll.md
+;;;;
+;;;;   (dotimes (k n) (declare (unroll 4)) ...)      unroll by 4, LLVM adds the remainder loop
+;;;;   (dotimes (k 8) (declare (unroll t)) ...)      unroll fully (constant trip count only)
+;;;;   (loop-vector-stride v (i) (declare (unroll nil)) ...)   never unroll
+;;;;   (reduce-vec #'+ v 0.0 out :unroll 2)          passed to its loop-vector-stride
+;;;;
+;;;; Unrolling is CODEGEN ONLY: the declaration becomes !llvm.loop metadata on the loop's latch
+;;;; branch and LLVM does the work.  The analyzer strips the declaration off the body and records it
+;;;; on the node (semantic-dotimes-unroll); ANF and AD see the declaration as an inert form.
+;;;; loop-vector-stride with no declaration gets the STREAM DEFAULT: a byte budget in flight per
+;;;; thread, from the hardware profile's :stream-bytes-in-flight (endeavour 182; 180 kept it in a
+;;;; per-target constant).
+;;;; ===========================================================================================
+

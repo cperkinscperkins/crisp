@@ -46,6 +46,7 @@
   (s stamp-t)
   (w float))
 (def-record rec (x float) (y float))
+(def-struct mix      (h half) (f float) (d double))
 ")
 
 ;;; Separate: a def-struct with small-vector members does not register today (get-native-size /
@@ -210,6 +211,58 @@
 (define-test (soa-vector-types layout-pitch-zero)
   (%register-fixture)
   (is equal '((0 0) 0) (%layout "pt2" 0)))
+
+(define-test (soa-vector-types layout-mix)
+  ;; h half (2/2) : 0 .. 6 | pad | f float (4/4) : 8 .. 20 | pad | d double (8/8) : 24 .. 48
+  (%register-fixture)
+  (is equal '((0 8 24) 48) (%layout "mix" 3)))
+
+;;; --------------------------------------------------------------------------
+;;; 5. The layout as a Crisp form (step 3).  (%soa-layout-form struct pitch-form [member]) is what
+;;;    footprint~ (and later the (x~ sv) view) compiles; it must agree with the numbers above.
+;;;    It is evaluated here with PITCH bound, + * / as ulong arithmetic.
+;;; --------------------------------------------------------------------------
+
+(defun %eval-layout-form (form pitch)
+  "Evaluates a %soa-layout-form result: NUL literals, the symbol PITCH, and + * / (truncating)."
+  (cond ((and (symbolp form) (string= (symbol-name form) "PITCH")) pitch)
+        ((symbolp form)
+         (let ((name (symbol-name form)))
+           (parse-integer name :end (- (length name) 2))))
+        (t (let ((args (mapcar (lambda (f) (%eval-layout-form f pitch)) (rest form))))
+             (ecase (intern (symbol-name (first form)) :keyword)
+               (:+ (apply #'+ args))
+               (:* (apply #'* args))
+               (:/ (truncate (first args) (second args))))))))
+
+(defun %form-layout (struct-string pitch)
+  "Like %layout, but from the Crisp form: (field-starts footprint)."
+  (let* ((s (%spec struct-string))
+         (def (crisp.compiler::find-struct-definition-by-name s))
+         (members (mapcar #'first (crisp.compiler::%soa-runtime-members def))))
+    (list (mapcar (lambda (m) (%eval-layout-form (crisp.compiler::%soa-layout-form s 'pitch m) pitch))
+                  members)
+          (%eval-layout-form (crisp.compiler::%soa-layout-form s 'pitch) pitch))))
+
+(define-test (soa-vector-types layout-form-agrees)
+  (%register-fixture)
+  (dolist (s '("pt2" "mixed" "mix"))
+    (dotimes (pitch 10)
+      (is equal (%layout s pitch) (%form-layout s pitch)
+          "~a at pitch ~d" s pitch))))
+
+(define-test (soa-vector-types layout-plan-padding)
+  ;; Aligning up is emitted only where an earlier member's size can leave the offset misaligned.
+  (%register-fixture)
+  (flet ((pads (s) (mapcar (lambda (p) (getf p :pad-p))
+                           (crisp.compiler::%soa-layout-plan (%spec s)))))
+    (is equal '(nil nil) (pads "pt2"))
+    (is equal '(nil t)   (pads "mixed"))
+    (is equal '(nil t t) (pads "mix"))))
+
+(define-test (soa-vector-types layout-form-unknown-member)
+  (%register-fixture)
+  (fail (crisp.compiler::%soa-layout-form (%spec "pt2") 'pitch 'z)))
 
 ;;; --------------------------------------------------------------------------
 ;;; Run

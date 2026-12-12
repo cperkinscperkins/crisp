@@ -1,0 +1,52 @@
+;; TEST-EXPECT: PASS
+;;
+;; Endeavour 222, step 3: the soa-vector properties.
+;;   run time  : offset~ (bytes)  start~ length~ pitch~ stride~ (elements)  parent~
+;;   c-t       : element-type~  address-space~  align~
+;;   computed  : bytes~     = sizeof(S), one element (D5, the tensor meaning)
+;;               footprint~ = the bytes a compact copy of the view needs (D5): the field arrays at
+;;                            pitch = length, each aligned up to its member's alignment.
+;; footprint~ is also new for tensor: length * sizeof(element).
+;; The tensor / vector types are spelled out in full: a non-kernel function over a partly given
+;; tensor type is a template, and is never emitted unless something calls it.
+;; The footprint arithmetic is checked against the numeric layout in soa-vector-types.unit.lisp.
+
+(def-struct sample (x float) (w float))
+
+;; half, float, double: the float array and the double array both need aligning up for an odd length.
+(def-struct mix (h half) (f float) (d double))
+
+(def-function soa-base-props (sv)
+    (declare #'((soa-vector sample :address-space :global :align :compact) => ulong ulong ulong ulong ulong))
+  (return (offset~ sv) (start~ sv) (length~ sv) (pitch~ sv) (stride~ sv)))
+
+(def-function soa-parent-bytes (sv)
+    (declare #'((soa-vector sample :address-space :global :align :strided) => ulong))
+  (byte-size~ (parent~ sv)))
+
+(def-function soa-ct-props (sv)
+    (declare #'((soa-vector sample :address-space :global :align :compact-offset) => ulong))
+  (c-t-assert (type-equal (element-type~ sv) 'sample) "element-type~ is the struct")
+  (c-t-assert (eq (align~ sv) :compact-offset) "align~")
+  (c-t-assert (eq (address-space~ sv) :global) "address-space~")
+  (length~ sv))
+
+(def-function soa-bytes (sv)
+    (declare #'((soa-vector mix :address-space :global :align :compact) => ulong))
+  (bytes~ sv))
+
+(def-function soa-footprint (sv)
+    (declare #'((soa-vector mix :address-space :global :align :strided) => ulong))
+  (footprint~ sv))
+
+(def-function soa-footprint-local (sv)
+    (declare #'((soa-vector sample :address-space :local :align :compact) => ulong))
+  (footprint~ sv))
+
+(def-function tensor-footprint (t1)
+    (declare #'((tensor double 2 :address-space :global :align :compact :contiguous-term :last) => ulong))
+  (footprint~ t1))
+
+(def-function vector-footprint (v)
+    (declare #'((vector half :address-space :global :align :strided) => ulong))
+  (footprint~ v))

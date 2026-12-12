@@ -334,6 +334,7 @@
    #:bytes~ #:sizeof #:base-ptr~
    ;; Tensor accessors
    #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+   #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
    ;; Matrix helpers
    #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
    ;; Matrix layout enum
@@ -567,6 +568,7 @@
                 #:bytes~ #:sizeof #:base-ptr~ #:base-ptr~
                 ;; Tensor accessors
                 #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+                #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
                 ;; Matrix helpers
                 #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
                 ;; Matrix layout enum
@@ -736,6 +738,7 @@
    #:bytes~ #:sizeof #:base-ptr~
    ;; Tensor accessors
    #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+   #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
    ;; Matrix helpers
    #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
    ;; Matrix layout enum

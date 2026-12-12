@@ -187,6 +187,38 @@ struct, which A|D does not yet see as differentiable. A real gap, for step 9: bo
 `SKIP-WITH[--differentiate]` naming it (a gap claim, not forward-only). 02 passes (its input is a
 float vector). After the directive: 9/9.
 
+## Step 3 status (2026-12-11): the properties
+Spec 04-properties.crisp: every property on soa-vectors of all three aligns, both address spaces,
+plus footprint~ on a tensor and a vector.  IR checked by hand: each accessor reads its own record
+slot (offset 1, start 2, length 3, pitch 4, stride 5); bytes~ of `mix` is sizeof(%MIX) = 16;
+footprint~ of `mix` is L*2 -> align 4 -> +L*4 -> align 8 -> +L*8; tensor footprint~ = length * sizeof.
+Two gaps found and fixed:
+- **`start~ pitch~ stride~` were "Unsupported form".** def-record interns accessors in the RECORD
+  NAME's package (crisp.compiler), the kernel reads crisp-language::START~.  offset~/length~ worked only
+  because they were already exported.  Fix: src/package.lisp (patched, 3 places, like soa-vector):
+  `#:start~ #:pitch~ #:stride~ #:footprint~`.  (Compile-time align~ / address-space~ never needed it:
+  c-t-assert resolves them by name.)
+- **`length~` has its own analyzer** (array => constant, tensor => accessor) and rejected a soa-vector.
+  Fix: `analyze-length-tilde-expression` (analysis/control) gains a soa branch (overlay, script-extracted).
+New (overlay section "ENDEAVOUR 222 ... step 3"):
+- `%soa-layout-plan` (structs): per member size / align / :pad-p -- pad-p is NIL when every earlier
+  size is a multiple of this alignment, so no aligning-up arithmetic is emitted (pt2: none).
+  `%soa-field-layout` (numbers) and `%soa-layout-form` (a Crisp form) both read it: one formula.
+- `(%soa-layout S pitch [member])`: internal analyzer (registered via a register-struct-analyzers
+  wrapper) that expands to ulong arithmetic.  footprint~'s template body is `(%soa-layout To (length~ sv))`;
+  step 4's view uses the member form for the field start.
+- `%222-register-soa-vector-record` (second copy) also registers bytes~ (sizeof To) and footprint~ for
+  soa-vector, and footprint~ for tensor (length * sizeof To).
+- soa-vector-types.unit.lisp: + layout-mix, layout-form-agrees (pt2/mixed/mix, pitch 0..9: the form
+  evaluated == the numbers), layout-plan-padding, layout-form-unknown-member.  54 pass, 2 skipped (BUG 183).
+Pre-existing, noted not fixed: a NON-kernel def-function over a partly given tensor type (no
+:address-space) is a template and is never emitted -- spec 04 spells its tensor/vector types in full.
+Regression after step 3: unit 392/392, E2E 1888/1888, negative 516/516; filtered 222 10/10 (normal and
+--differentiate).  The first full E2E run stopped silently at 193/10-die-report-metal (Hoist[L0]); 193 alone
+passed 30/30 and the rerun of the full suite passed -- not reproduced, no GPU-reset event logged.
+For step 4: `x~ y~ z~ w~` are ALSO the device-vector component accessors (analysis/core.lisp registers
+them in initialize-expression-analyzers) -- a struct with an x member will collide with `(x~ sv)`.
+
 Not yet (later steps):
 - hoisting a soa-vector parameter (step 5) is untested;
 - `%user-record-type-p` (metadata-val) still calls the mangled soa-vector a user record -- harmless
@@ -197,9 +229,9 @@ Not yet (later steps):
 # PLAN
 
 ## 222: core (this endeavor). TDD order
-1. [ ] Type spec: `(soa-vector S &key address-space align)` canonicalizes; `def-record`; negative specs for D6.
-2. [ ] soa-vector as a kernel parameter: ABI and `.metacrisp` metadata.
-3. [ ] Property functions, including `footprint~` (also for tensor).
+1. [x] Type spec: `(soa-vector S &key address-space align)` canonicalizes; `def-record`; negative specs for D6.
+2. [x] soa-vector as a kernel parameter: ABI and `.metacrisp` metadata.
+3. [x] Property functions, including `footprint~` (also for tensor).
 4. [ ] `(x~ sv)` view, then `(x~ sv i)` get, `set!` and atomics, for all three aligns
        (`:compact-offset` and `:strided` reachable through kernel parameters).
 5. [ ] Hoisting for L0 and CUDA: allocation size (`footprint~` formula) and host helpers
