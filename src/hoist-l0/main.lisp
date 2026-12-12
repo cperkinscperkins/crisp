@@ -645,6 +645,15 @@
             (ptr (getf alloc :ptr))
             (host (getf alloc :host))
             (size-v (getf alloc :size-var)))
+       (if (getf alloc :soa-plan)
+        ;; Endeavour 222: a soa-vector prints one line per member, BUFFER name.member: ...
+        (progn
+          (format stream "    {~%")
+          (%l0-emit-d2h-readback stream alloc)
+          (%soa-emit-print stream (getf alloc :base) host (getf alloc :soa-plan) (getf alloc :soa-n)
+                           name #'%l0-print-prefix)
+          (format stream "    }~%"))
+       (progn
         (format stream "    if (~a <= 512) {~%" size-v)
         (%l0-emit-d2h-readback stream alloc)
         (format stream "        std::cout << \"BUFFER ~a: \";~%" name)
@@ -653,7 +662,7 @@
           (%l0-print-prefix (getf alloc :elem-type)) (or host ptr) size-v)
         (format stream "        }~%")
         (format stream "        std::cout << std::endl;~%")
-        (format stream "    }~%")))
+        (format stream "    }~%")))))
     ;; Endeavour 155: was (and *mma-test-dims* (not *mma-bench-iters*)) -- see header.  (--mma-bench
     ;; itself was retired 2026-10-16.)
     (when *mma-test-dims*
@@ -2157,6 +2166,44 @@
                 :elem-type elem-type
                 :mma-role mma-role :base param-name-cpp))))))
 
+(defun %l0-emit-soa-arg (stream param param-name context-var device-var arg-index)
+  "Endeavour 222: emit the 7 kernel arguments of a soa-vector parameter -- PTR, BYTE_SIZE,
+   OFFSET (bytes), START, LENGTH, PITCH, STRIDE -- over ONE device buffer of footprint bytes.
+   The harness view is compact (offset 0, start 0, pitch = length = 4, stride 1), also for a
+   :strided parameter, as for a tensor.  Every member's field array is filled with 0 .. 3.
+   The layout comes from the declared entry's :soa-layout, through the C++ lambda
+   NAME_field_start (src/hoist/common.lisp).  Returns (values next-arg-index allocation)."
+  (let* ((plan (soa-param-layout param))
+         (n 4)
+         (base (substitute #\_ #\- param-name))
+         (ptr-var (format nil "~a_ptr" base))
+         (host-var (format nil "~a_host" base))
+         (fp-var (format nil "~a_footprint" base))
+         (idx arg-index))
+    (format stream "~%    // soa-vector argument: ~a (~d members, ~d elements, compact)~%"
+            param-name (length plan) n)
+    (%soa-emit-layout-lambda stream base plan)
+    (format stream "    const uint64_t ~a = ~a_field_start(~d, ~d);~%" fp-var base (length plan) n)
+    (%l0-emit-staged-alloc stream context-var device-var "uint8_t" ptr-var host-var fp-var param-name)
+    (format stream "    memset(~a, 0, ~a);~%" host-var fp-var)
+    (%soa-emit-fill stream base host-var plan n #'%l0-f16-encoder)
+    (format stream "    // Arg ~d: ~a PTR~%" idx param-name)
+    (format stream "    zeKernelSetArgumentValue(kernel, ~d, sizeof(void*), &~a);~%" idx ptr-var)
+    (incf idx)
+    (loop for (label value) in `(("BYTE_SIZE" ,fp-var) ("OFFSET" "0ULL") ("START" "0ULL")
+                                 ("LENGTH" ,(format nil "~dULL" n)) ("PITCH" ,(format nil "~dULL" n))
+                                 ("STRIDE" "1ULL"))
+          do (format stream "    // Arg ~d: ~a ~a~%" idx param-name label)
+             (format stream "    uint64_t ~a_~(~a~) = ~a;~%" base label value)
+             (format stream "    zeKernelSetArgumentValue(kernel, ~d, sizeof(uint64_t), &~a_~(~a~));~%"
+                     idx base label)
+             (incf idx))
+    (terpri stream)
+    (values idx
+            (list :name param-name :ptr ptr-var :host host-var :size-var fp-var
+                  :direction (getf param :direction) :access (getf param :access)
+                  :elem-type nil :base base :soa-plan plan :soa-n n))))
+
 (defun %l0-emit-struct-arg (stream param param-name param-type aliases arg-index)
   (declare (ignore param))
   (let* ((base-type (%struct-base-type param-type))
@@ -2328,6 +2375,14 @@
              (is-local (member param-as '(:local "LOCAL" local) :test #'string-equal)))
 
         (cond
+         ;; Endeavour 222: a soa-vector -- before the record branch (it is a record), which
+         ;; did not match it and so skipped it SILENTLY, shifting every later argument.
+         ((soa-param-layout param)
+           (multiple-value-bind (new-idx alloc)
+               (%l0-emit-soa-arg stream param param-name context-var device-var arg-index)
+             (setf arg-index new-idx)
+             (push alloc allocations)))
+
          ((cell-type-p param-type)
            (multiple-value-bind (new-idx alloc)
                (%l0-emit-cell-arg stream param param-name param-type param-dir is-local aliases context-var device-var arg-index)

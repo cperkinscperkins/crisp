@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 4 6 8 10
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, step 8: a function templated over the soa-vector's struct, (soa-vector S ...).
+;; Calling it with a (soa-vector sample ...) infers S = sample; an explicit gen-length-of for a
+;; second struct instantiates it again.  out = x + w + length~ = 2i + 4.
+
+(def-struct sample (x float) (w float))
+(def-struct tagged (x float) (w float) (tag int))
+
+(with-template-type (S)
+  (def-function sum-xw (sv i)
+    (declare #'((soa-vector S :address-space :global :align :compact) ulong => float))
+    (+ (x~ sv i) (w~ sv i))))
+
+(with-template-type (S)
+  (def-function length-of (sv)
+    (declare #'((soa-vector S :address-space :global :align :compact) => ulong))
+    (length~ sv)))
+
+(gen-length-of tagged)
+
+(def-kernel soa_templated (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (sum-xw sv i) (to-float (length-of sv))))))

@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER sv.n: 4 1 2 3
+;; HOIST-EXPECT: BUFFER sv.v: 0 1 2 3
+;; SKIP-WITH[--differentiate]: "kernel has no &out param, not differentiable"
+;;
+;; Endeavour 222, step 4: (m~ sv i) is a place, so an atomic takes it (D3: atomics come with the
+;; vector lowering).  Four threads each add 1 to n[0]: 0 + 4 = 4.
+
+(def-struct counter (n int) (v float))
+
+(def-kernel soa_atomic (sv)
+  (declare #'((soa-vector counter :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (atomic-add! (n~ sv 0) 1))

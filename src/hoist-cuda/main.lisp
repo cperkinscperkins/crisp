@@ -1339,6 +1339,46 @@ overrides the runtime SM-count query in the grid-size heuristic."
           (t (%cuda-emit-tensor-arg-base stream param param-name param-type param-dir
                       arg-index dispatch-info)))))
 
+(defun %cuda-emit-soa-arg (stream param param-name arg-index)
+  "Endeavour 222: emit the 7 kernel arguments of a soa-vector parameter -- PTR, BYTE_SIZE,
+   OFFSET (bytes), START, LENGTH, PITCH, STRIDE -- over ONE device buffer of footprint bytes.
+   The harness view is compact (offset 0, start 0, pitch = length = 4, stride 1), also for a
+   :strided parameter, as for a tensor.  Every member's field array is filled with 0 .. 3.
+   The layout comes from the declared entry's :soa-layout, through the C++ lambda
+   NAME_field_start (src/hoist/common.lisp).  Returns (values next-arg-index arg-names alloc)."
+  (let* ((plan (soa-param-layout param))
+         (n 4)
+         (base (substitute #\_ #\- param-name))
+         (ptr-var (format nil "~a_ptr" base))
+         (fp-var (format nil "~a_footprint" base))
+         (arg-names '())
+         (idx arg-index))
+    (format stream "~%    // soa-vector: ~a (~d members, ~d elements, compact)~%" param-name (length plan) n)
+    (%soa-emit-layout-lambda stream base plan)
+    (format stream "    const uint64_t ~a = ~a_field_start(~d, ~d);~%" fp-var base (length plan) n)
+    (format stream "    CUdeviceptr ~a;~%" ptr-var)
+    (format stream "    CUDA_CHECK(cuMemAlloc(&~a, ~a));~%" ptr-var fp-var)
+    (format stream "    {~%")
+    (format stream "        uint8_t* h = new uint8_t[~a]();~%" fp-var)
+    (%soa-emit-fill stream base "h" plan n
+                    (lambda (ty) (let ((c (%soa-member-cpp-type (list :type ty))))
+                                   (cond ((string-equal c "__half") "__float2half")
+                                         ((string-equal c "__nv_bfloat16") "__float2bfloat16")
+                                         (t nil)))))
+    (format stream "        CUDA_CHECK(cuMemcpyHtoD(~a, h, ~a));~%" ptr-var fp-var)
+    (format stream "        delete[] h;~%")
+    (format stream "    }~%")
+    (push ptr-var arg-names) (incf idx)
+    (loop for (label value) in `(("byte_size" ,fp-var) ("offset" "0ULL") ("start" "0ULL")
+                                 ("length" ,(format nil "~dULL" n)) ("pitch" ,(format nil "~dULL" n))
+                                 ("stride" "1ULL"))
+          do (format stream "    uint64_t ~a_~a = ~a;~%" base label value)
+             (push (format nil "~a_~a" base label) arg-names)
+             (incf idx))
+    (values idx (nreverse arg-names)
+            (list :name param-name :ptr ptr-var :size-var fp-var :elem-type "uint8_t"
+                  :direction (getf param :direction) :base base :soa-plan plan :soa-n n))))
+
 (defun %cuda-emit-struct-arg (stream param-name param-type aliases arg-index)
   (let* ((base-type      (%struct-base-type param-type))
          (resolved-base  (resolve-type-alias base-type aliases))
@@ -1508,6 +1548,14 @@ overrides the runtime SM-count query in the grid-size heuristic."
             (push nm arg-names)
             (incf arg-index)
             (push param deferred-tensor-maps)))
+
+         ;; Endeavour 222: a soa-vector -- before the record branch (see %cuda-emit-soa-arg).
+         ((soa-param-layout param)
+          (multiple-value-bind (new-idx names alloc)
+              (%cuda-emit-soa-arg stream param param-name arg-index)
+            (setf arg-index new-idx)
+            (setf arg-names (append (reverse names) arg-names))
+            (push alloc allocations)))
 
          ((cell-type-p param-type)
           (multiple-value-bind (new-idx names alloc)
@@ -2216,6 +2264,16 @@ overrides the runtime SM-count query in the grid-size heuristic."
           (count     (getf alloc :count))
           (size-var  (getf alloc :size-var))
           (elem-type (getf alloc :elem-type)))
+      (if (getf alloc :soa-plan)
+       ;; Endeavour 222: a soa-vector prints one line per member, BUFFER name.member: ...
+       (progn
+        (format stream "    {~%")
+        (format stream "        uint8_t* h = new uint8_t[~a];~%" size-var)
+        (format stream "        CUDA_CHECK(cuMemcpyDtoH(h, ~a, ~a));~%" ptr size-var)
+        (%soa-emit-print stream (getf alloc :base) "h" (getf alloc :soa-plan) (getf alloc :soa-n)
+                         name (lambda (ty) (%cuda-print-prefix (%soa-member-cpp-type (list :type ty)))))
+        (format stream "        delete[] h;~%")
+        (format stream "    }~%"))
       (let ((n (or count size-var)))
         (format stream "    {~%")
         (format stream "        ~a* h = new ~a[~a];~%" elem-type elem-type n)
@@ -2226,7 +2284,7 @@ overrides the runtime SM-count query in the grid-size heuristic."
         (format stream "        }~%")
         (format stream "        std::cout << std::endl;~%")
         (format stream "        delete[] h;~%")
-        (format stream "    }~%"))))
+        (format stream "    }~%")))))
   (when *mma-test-dims*
     (%cuda-emit-mma-reference stream allocations))
   (format stream "~%"))

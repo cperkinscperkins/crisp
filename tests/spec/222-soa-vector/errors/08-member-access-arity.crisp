@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "on a soa-vector takes 1 or 2 arguments"
+;;
+;; Endeavour 222, D2 / D3: a member accessor on a soa-vector is (m~ sv), the field array, or
+;; (m~ sv i), one element of it.  A soa-vector is one-dimensional: there is no (m~ sv i j).
+;; Positive control: (w~ sv 0) compiles.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel k_samples (s &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) (w~ s 0 1)))

@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER sv.x: 0 1 2 3
+;; HOIST-EXPECT: BUFFER sv.w: 0 10 20 30
+;; SKIP-WITH[--differentiate]: "kernel has no &out param, not differentiable"
+;;
+;; Endeavour 222, step 6: (loop-soa-stride sv (i) ...) hands each thread its indices into the
+;; soa-vector -- loop-vector-stride over its field arrays (all length~ sv).  w = 10x, in place.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_stride (sv)
+  (declare #'((soa-vector sample :address-space :global :align :compact)))
+  (loop-soa-stride sv (i)
+    (set! (w~ sv i) (* 10.0 (x~ sv i)))))

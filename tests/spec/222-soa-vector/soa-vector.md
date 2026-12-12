@@ -1,3 +1,9 @@
+# MORNING REVIEW (2026-12-12) -- steps 4-8 done and on metal; 9 deferred.  Read "OVERNIGHT DECISIONS".
+Items most worth your eye: D7 (property-named members rejected), D9 (soa member access beats a user
+x~ on that soa type), D11 (layout plan in the .metacrisp + generated C++ lambda), D12 (A|D deferred),
+D15 (scratch soa is ulong-backed, compile-time length).  Bugs found: the silent hoist skip (BUG 184,
+open) and the eval'd-template accessors left uncompiled (BUG 185, fixed).
+
 In this endeavor I hope to realize the majority of the soa-vector specification.
 
 If we search for "soa-vector" in the ideal_001.md design doc, we'll find it mentioned in dozens of places. So there are definitely details we need to exhume and double check from lots of different places.  But the main definition is between lines 2230 and 2385. I'm pasting it below for completeness. There are a few ommissions we'll need to fix (like :compact-offset isn't mentioned in every place it should be, etc.).  I've also pasted some of the struct reference ( lines 1110 to 1184 ) because they bear on soa-vector as well. 
@@ -216,8 +222,74 @@ Pre-existing, noted not fixed: a NON-kernel def-function over a partly given ten
 Regression after step 3: unit 392/392, E2E 1888/1888, negative 516/516; filtered 222 10/10 (normal and
 --differentiate).  The first full E2E run stopped silently at 193/10-die-report-metal (Hoist[L0]); 193 alone
 passed 30/30 and the rerun of the full suite passed -- not reproduced, no GPU-reset event logged.
-For step 4: `x~ y~ z~ w~` are ALSO the device-vector component accessors (analysis/core.lisp registers
-them in initialize-expression-analyzers) -- a struct with an x member will collide with `(x~ sv)`.
+For step 4: `x~ y~ z~ w~` are ALSO the device-vector component accessors (analyze-dvec-component-ref,
+analysis/core.lisp).  NOT a conflict: it handles only a device-vector first argument and falls back to
+the function-call path for :struct / :record / unknown types -- and a soa-vector's mangled type is
+:record (checked 2026-12-12).  So with (def-struct xx (x float4) (y float4)):
+(x~ sv idx) => float4, (x~ (x~ sv idx)) => its first float, (x~ sv) => (vector float4 :compact-offset).
+Step 4 must still TEST these, the nested one included.
+
+## Step 4 status (2026-12-12): member access
+- `(m~ sv)` / `(m~ sv i)` / `(set! (m~ sv i) v)` / atomics on `(m~ sv i)`: overlay section "step 4"
+  (`%soa-find-member`, `%soa-member-view-form`, `%222-soa-member-access`, a copy of
+  `analyze-incomplete-type-accessor`; `%check-soa-vector-members` copy adds D7).
+- IR checked by hand (strided set!, compact get, atomic, `mix` padding): view offset
+  (off + fieldstart)/size + start; field start of w = pitch*4; mix f = align4(L*2)/4, d = align8(..)/8;
+  the atomic is an `atomicrmw fadd` on the member's address.
+- **Bug found and fixed**: a view type seen only in a kernel body (07: `(w~ sv)` then `length~` of it)
+  left the tensor accessor a bare `declare` -> SPIR-V "module unlinked" (zeKernelCreate 0x78000018).
+  %marshall-tensor's `%ensure-storage-struct-instantiated` EVALs the template, registering accessors
+  without compiling them.  Fix: instantiate the view type via `valid-parameterized-type-p` first.
+  (Does a hand-written `%marshall-tensor` of a NEW type anywhere else hit the same?  Kernel entry
+  does not: param types are instantiated earlier.  Not chased further.)
+- The x~ / y~ / z~ / w~ device-vector analyzer is never reached for a soa-vector (the hook runs first).
+
+## Step 5 status (2026-12-12): hoisting
+- Compiler (overlay "step 5"): `%soa-layout-metadata`; `generate-declared-signature-base` copy adds
+  `:soa-layout`; `collect-kernel-dependencies` copy leaves the SOA-VECTOR_ record out of :records
+  (like STORAGE / CELL_) -- it had made the launcher declare `struct SOA-VECTOR_... { storage parent; ulong ...}`.
+- src/hoist/common.lisp + package.lisp (patched, D11): `soa-param-layout`, `%soa-emit-layout-lambda`,
+  `%soa-member-cpp-type`, `%soa-emit-fill`, `%soa-emit-print`.
+- src/hoist-l0/main.lisp: `%l0-emit-soa-arg`, a soa branch FIRST in generate-kernel-arguments-with-usm,
+  a soa print branch in generate-cpp-main.  src/hoist-cuda/main.lisp: `%cuda-emit-soa-arg`, the same two.
+- **Hoist finding (pre-existing, NOT fixed):** generate-kernel-arguments-with-usm SILENTLY skips a param
+  type it does not recognise -- before step 5 the soa-vector was skipped and every later argument was
+  shifted (out landed in the soa-vector's PTR slot).  An `(t (error ...))` arm would have caught it.
+- Metal (Intel BMG, L0), all as expected: 05 get (0 2 4 6), 06 set! through :strided (w = 1 3 5 7),
+  07 view + loop-vector-stride + length~ (0 3 6 9 / 4 4 4 4), 08 atomic-add! on an int member (4 1 2 3),
+  09 char/float/double padding (0 3 6 9), 10 footprint~ 56, bytes~ 16, length~ 4, pitch~ 4.
+- CUDA: no nvcc here -- the generated .cu (09) read by hand: same lambda / fill / 13 params / print.
+  CI's CUDA phase will be the first real run.
+
+## Steps 6-9 status (2026-12-12)
+- **6** get-struct, loop-soa-stride (overlay "step 6"; `#:get-struct` added to crisp-language's exports
+  next to loop-soa-stride in src/package.lisp).  Metal: 11 (0 3 6 9), 12 (w = 0 10 20 30).
+- **7** make-scratch-soa-vector (overlay "step 7": the macro + `%soa-over-scratch`; exported in 3
+  places in src/package.lisp).  Metal: 13, a :local tile shared across a barrier (3 4 5 6).
+  NOTE for folding: the macro is in the overlay (it works there -- nothing in src uses it); per
+  CLAUDE.md macros belong in src/macros.lisp by hand.
+- **8** templating (overlay "step 8": match-template-arg wrapper).  Metal: 14 (4 6 8 10), inferred
+  instantiation plus an explicit gen-length-of for a second struct.
+- **9** deferred (D12).  `--differentiate` filtered: 22/22 with the directives.
+
+**ci-stop.txt slip (Claude, 2026-12-12):** after Chris committed ci-stop = 222-soa-vector, my
+"restore" after each filtered run wrote back a stale 220-in-out-xxxx backup -- so the full E2E runs of
+steps 3-8 stopped at 220 and did NOT include the 222 specs (those were covered by the filtered runs,
+22/22 normal and --differentiate).  Fixed: ci-stop.txt is the committed 222-soa-vector again, and a
+full E2E run with it is recorded below.
+
+Regression after steps 4-8 (2026-12-12): unit 392/392, negative 516/516, E2E 1911/1911 WITH ci-stop =
+222-soa-vector (1888 + the 23 222 specs, both 222 unit files PASS).  Filtered 222 --differentiate: 22/22.
+
+## FILES TOUCHED (for folding)
+- src/package.lisp (patched): soa-vector, start~ pitch~ stride~ footprint~, make-scratch-soa-vector
+  (3 places each); get-struct (crisp-language exports).
+- src/hoist/common.lisp, src/hoist/package.lisp, src/hoist-l0/main.lisp, src/hoist-cuda/main.lisp (patched).
+- overlays/crisp-compiler-overlay.lisp: 222 parts 1-12 (each defun headed by its `;; src/...` target;
+  LATER copies supersede earlier ones: %check-soa-vector-members x3, %check-soa-vector-element x3,
+  %222-register-soa-vector-record x2, register-struct-analyzers wrapper x3,
+  %222-soa-member-access x2, analyze-%soa-over-scratch-expression x2, generate-declared-signature-base x2).
+  Wrappers to dissolve on folding: register-builtins, register-struct-analyzers, match-template-arg.
 
 Not yet (later steps):
 - hoisting a soa-vector parameter (step 5) is untested;
@@ -226,21 +298,67 @@ Not yet (later steps):
 - `validate-220-handle-types-resolvable` lists VECTOR/MATRIX/CELL/TENSOR only; it would reject a soa-vector.
 
 
+# OVERNIGHT DECISIONS (2026-12-12, Chris asleep -- made and logged, please review)
+- **D7. A member named like a soa-vector property is rejected.** parent offset start length pitch
+  stride align address-space element-type bytes footprint: `(length~ sv)` would be ambiguous between
+  the property and the member's field array.  Error: "member length has the name of a soa-vector
+  property ... Rename the member" (errors/07).  Relaxing later (e.g. member wins when indexed) breaks nothing.
+- **D8. `(m~ sv i j ...)` is an error** ("takes 1 or 2 arguments", errors/08): a soa-vector is 1-D.
+- **D9. Member access is routed through `analyze-incomplete-type-accessor`**, the hook every NAME~
+  call already passes through with its object analyzed -- no extra analysis, inert unless the object
+  is a soa-vector AND the name is a member of its struct.  So soa member access wins over a
+  same-named user function on that soa type.  The D3 "user overloads take precedence" rule is
+  223's (it is in 223's plan with the asymmetry warning).
+- **D10. The view is built with `%marshall-tensor`** (the kernel-entry assembler) over the soa-vector's
+  parent storage; its element offset = (offset~ + fieldstart(pitch~)) / sizeof(m) + start~,
+  stride = stride~ (:strided) or 1, extent = length = length~.  The view's tensor type is
+  instantiated through `valid-parameterized-type-p` FIRST (see step 4 status: unlinked module).
+- **D11. Hoisting: the compiler writes the layout plan into the .metacrisp** (`:soa-layout` on the
+  soa parameter's declared entry); the launcher computes the layout in C++ with a generated lambda
+  `NAME_field_start(k, pitch)` (k = member count => footprint), the same arithmetic as
+  `%soa-layout-form`.  That lambda is also the "host helper": property k of element i is
+  `((T*)(base + NAME_field_start(k, n)))[i]`.  The harness: one buffer of footprint bytes, every
+  field array filled 0..3, compact view (offset 0, start 0, pitch = length = 4, stride 1) -- also
+  for a :strided param, as for a tensor.  Output: one line per member, `BUFFER sv.x: ...`.
+- **D12. A|D of a soa-vector is DEFERRED to its own endeavour.**  Probed first: today it is never
+  silently wrong -- a soa-only kernel is refused ("no differentiable parameters") and a kernel mixing a
+  float vector with soa reads is refused ("Function X~ is not differentiable", autodiff.lisp:1130,
+  a syntactic check that cannot name the soa-vector).  Doing it properly means the record-explosion /
+  diff-flat-inputs path in macros.lisp (%expand-record-kernel-inputs, %bkg-*), a gradient soa-vector
+  `sv_GRAD` of the same type and layout ("the gradient of a view is the same view over the gradient
+  buffer"), the backward of `(m~ sv i)` = accumulate into `(m~ sv_GRAD i)`, and VERIFY-AUTODIFF harness
+  support for a soa buffer.  Too large to land unattended.  Every 222 kernel spec carries a
+  SKIP-WITH[--differentiate] gap claim naming D12 (or the structural "no &out" one: 06, 08, 12).
+- **D13. `get-struct`** = `(%construct-struct S (m1~ sv i) ...)` -- every member read at i.  No
+  `set-struct!` yet (the design doc names none); `(set! (m~ sv i) ..)` per member works.
+- **D14. `loop-soa-stride`** = `loop-vector-stride` over the first member's view (all field arrays
+  have length~ sv), so it inherits that loop's dispatch and unroll behaviour.  The stream-default
+  unroll is sized by the first member's type, not the whole struct -- revisit if it matters.
+- **D15. `make-scratch-soa-vector`** `(S n &key (address-space :local))` is a MACRO over
+  make-scratch-vector of ulong (so pass 1 names the implicit scratch exactly as for a vector), sized
+  ceil(footprint(n)/8) words -- 8-byte aligned base.  n must fold to a compile-time integer
+  (errors/09).  :match-workgroup-size etc. not yet.  Small-vector members (BUG 183) will need 16.
+- **D16. Templating**: `(soa-vector S :address-space .. :align ..)` in a template signature is matched
+  in its canonical positional form (a match-template-arg wrapper).  Templating the address space or
+  align (template params in those slots) was NOT tested.
+- **D17. The 222 unit files stay out of run-ci.lisp** (217 and 219 are not there either; run-specs
+  discovers *.unit.lisp up to ci-stop).
+
 # PLAN
 
 ## 222: core (this endeavor). TDD order
 1. [x] Type spec: `(soa-vector S &key address-space align)` canonicalizes; `def-record`; negative specs for D6.
 2. [x] soa-vector as a kernel parameter: ABI and `.metacrisp` metadata.
 3. [x] Property functions, including `footprint~` (also for tensor).
-4. [ ] `(x~ sv)` view, then `(x~ sv i)` get, `set!` and atomics, for all three aligns
+4. [x] `(x~ sv)` view, then `(x~ sv i)` get, `set!` and atomics, for all three aligns
        (`:compact-offset` and `:strided` reachable through kernel parameters).
-5. [ ] Hoisting for L0 and CUDA: allocation size (`footprint~` formula) and host helpers
+5. [x] Hoisting for L0 and CUDA: allocation size (`footprint~` formula) and host helpers
        (property-to-vector and property-index-to-element). TEST-HOIST on hardware.
        NB: hoist changes go into src/hoist* directly (overlay hook is broken).
-6. [ ] `get-struct`, `loop-soa-stride` (exported, never defined).
-7. [ ] `make-scratch-soa-vector` (`:local` SoA tiles are the main use case).
-8. [ ] Templating over `(soa-vector T)`.
-9. [ ] A|D. Probe early (the gradient of a view should be the same view over the gradient buffer), then VERIFY-AUTODIFF.
+6. [x] `get-struct`, `loop-soa-stride` (exported, never defined).
+7. [x] `make-scratch-soa-vector` (`:local` SoA tiles are the main use case).
+8. [x] Templating over `(soa-vector T)`.
+9. [ ] (DEFERRED, D12) A|D. Probe early (the gradient of a view should be the same view over the gradient buffer), then VERIFY-AUTODIFF.
 
 ## 223: views and conveniences (next endeavor)
 - [ ] `make-soa-vector` (078 reinterpretation, D4)
@@ -257,7 +375,11 @@ Later (after 1.0): soa-matrix / soa-tensor turn `start` / `stride` / `length` in
 - [ ] Line ~2302: `(x~ sv)` returns `:compact-offset` (D2).
 - [ ] Creating: the D4 signature and the bytes note; move the `:local` example to `make-scratch-soa-vector`.
 - [ ] Helper Functions: `bytes~` vs `footprint~` (D5), and the same for vector/tensor.
-- [ ] Member Data Rules: no bool, no branded members (D6).
+- [ ] Member Data Rules: no bool, no branded members (D6); no member named like a property (D7).
+- [ ] Element Access: `(m~ sv i j)` is an error (D8); `get-struct` per D13; `loop-soa-stride` per D14.
+- [ ] Creating: `make-scratch-soa-vector` per D15 (compile-time length).
+- [ ] Hoisting chapter: the soa-vector launcher layout helper `NAME_field_start(k, pitch)` (D11).
+- [ ] docs/writing-crisp.md: a soa-vector section once 223 lands (not written tonight).
 
 
 

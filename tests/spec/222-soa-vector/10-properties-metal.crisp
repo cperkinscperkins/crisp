@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 56 16 4 4
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, step 3 on hardware: footprint~, bytes~, length~, pitch~ of the harness's compact
+;; 4-element soa-vector of `mixed` (see 09): footprint 56 bytes (= the launcher's allocation),
+;; bytes~ = sizeof(mixed) = 16 (char, pad, float, double), length 4, pitch 4.
+
+(def-struct mixed (c char) (f float) (d double))
+
+(def-kernel soa_props (sv &out out)
+  (declare #'((soa-vector mixed :address-space :global :align :compact)
+              &out (vector ulong :address-space :global :align :compact))
+           (global-size :set-to 1))
+  (set! (~ out 0) (footprint~ sv))
+  (set! (~ out 1) (bytes~ sv))
+  (set! (~ out 2) (length~ sv))
+  (set! (~ out 3) (pitch~ sv)))

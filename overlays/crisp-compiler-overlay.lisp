@@ -1151,3 +1151,594 @@
 ;;;; per-target constant).
 ;;;; ===========================================================================================
 
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 4: member access.  tests/spec/222-soa-vector/soa-vector.md
+;;;;   (m~ sv)    the field array of member m, a 1-D tensor view over sv's parent storage (D2):
+;;;;              :compact / :compact-offset sv => :compact-offset view; :strided sv => :strided view.
+;;;;              view offset (elements) = (offset + fieldstart_m(pitch)) / size_m + start
+;;;;   (m~ sv i)  => (~ (m~ sv) i)   (D3: reuse the vector lowering -- get, set!, atomics)
+;;;; Routed through analyze-incomplete-type-accessor, which already analyzes the object of every
+;;;; NAME~ call before any analyzer / function lookup: no extra analysis.
+;;;; D7: a member named like a soa-vector property (length, offset ...) is rejected.
+;;;; ===========================================================================================
+
+;; src/types/validation.lisp  (new)
+(defparameter *soa-vector-property-names*
+  '("PARENT" "OFFSET" "START" "LENGTH" "PITCH" "STRIDE" "ALIGN" "ADDRESS-SPACE"
+    "ELEMENT-TYPE" "BYTES" "FOOTPRINT")
+  "Endeavour 222 (D7): the soa-vector property names (each read as NAME~).  A struct member with
+   one of these names would make (NAME~ sv) ambiguous, so such a struct is not a soa-vector element.")
+
+;; src/types/validation.lisp  (replaced) -- adds D7.  Supersedes the copies above.
+(defun %check-soa-vector-members (struct-name spec)
+  "Endeavour 222 (D6, D7): signals crisp-compiler-error unless every runtime member of STRUCT-NAME
+   is a scalar or a small vector (D6) and none is named like a soa-vector property (D7).
+   SPEC is the soa-vector type spec, for the log."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (log:debug "222: no struct definition for ~s yet (~s); member check skipped" struct-name spec)
+      (return-from %check-soa-vector-members nil))
+    (dolist (m (%soa-runtime-members def))
+      (let* ((mname (first m))
+             (mtype (second m))
+             (kind  (%soa-classify-member mtype))
+             (shown (string-downcase (write-to-string mtype :pretty nil :escape nil))))
+        (log:debug "222: soa-vector of ~s: member ~s type ~s -> ~s" struct-name mname mtype kind)
+        (when (member (symbol-name mname) *soa-vector-property-names* :test #'string=)
+          (error 'crisp-compiler-error
+                 :message (format nil "soa-vector of ~(~a~): member ~(~a~) has the name of a soa-vector property, so (~(~a~)~~ sv) would be ambiguous. Rename the member"
+                                  struct-name mname mname)))
+        (case kind
+          (:ok nil)
+          (:brand
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) is branded (~a). Branded members are not supported in a soa-vector yet"
+                                   struct-name mname shown)))
+          (:bool
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~a. soa-vector members must be scalars or small vectors (float4 etc.). A bool member is not supported; use an int holding 0 / 1"
+                                   struct-name mname shown)))
+          (t
+           (error 'crisp-compiler-error
+                  :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~a. soa-vector members must be scalars or small vectors (float4 etc.)"
+                                   struct-name mname shown))))))))
+
+;; src/structs.lisp  (new)
+(defun %soa-find-member (struct-name member-name)
+  "Endeavour 222: the runtime member spec (name type ...) of STRUCT-NAME whose name is
+   MEMBER-NAME (compared by name), or NIL."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (and def
+         (find (symbol-name member-name) (%soa-runtime-members def)
+               :key (lambda (m) (symbol-name (first m))) :test #'string=))))
+
+;; src/structs.lisp  (new)
+(defun %soa-member-view-form (sv-form struct-name addr align member-name)
+  "Endeavour 222 (D2): a Crisp form building the field array of MEMBER-NAME of the soa-vector
+   SV-FORM (element STRUCT-NAME, address space ADDR, align ALIGN) as a 1-D tensor view over the
+   soa-vector's parent storage.  :strided stays :strided (stride = stride~); :compact and
+   :compact-offset give :compact-offset.  The view's offset, in elements of the member type, is
+   (offset~ + field start at pitch~) / member size + start~; extent and length are length~.
+   SV-FORM is evaluated more than once: it must be free of side effects (a variable, usually)."
+  (let* ((m      (%soa-find-member struct-name member-name))
+         (mtype  (second m))
+         (size   (nth-value 0 (%soa-member-size-align mtype)))
+         (strided (eq align :strided))
+         (vtype  `(tensor ,mtype 1 ,addr ,(if strided :strided :compact-offset) :last))
+         (fstart (%soa-layout-form struct-name `(pitch~ ,sv-form) member-name))
+         (elem-offset `(+ (/ (+ (offset~ ,sv-form) ,fstart) ,(%soa-ulong-literal size))
+                          (start~ ,sv-form)))
+         (form `(%marshall-tensor ,vtype
+                                  (byte-size~ (parent~ ,sv-form))
+                                  (address~ (parent~ ,sv-form))
+                                  ,elem-offset
+                                  ,(if strided `(stride~ ,sv-form) (%soa-ulong-literal 1))
+                                  (length~ ,sv-form)
+                                  (length~ ,sv-form))))
+    (log:debug "222: view of ~s member ~s (~s, ~s) => ~s" struct-name member-name addr align form)
+    form))
+
+;; src/analysis/structs.lisp  (new)
+(defun %222-soa-member-access (op member-name expr obj-type env context location)
+  "Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element
+   struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and
+   (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not
+   a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors)."
+  (let* ((ty    (if (and (consp obj-type) (= (length obj-type) 1) (consp (first obj-type)))
+                    (first obj-type) obj-type))
+         (parts (ignore-errors (%soa-vector-parts ty))))
+    (when (and parts
+               (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
+               (%soa-find-member (first parts) member-name))
+      (destructuring-bind (struct addr align) parts
+        (let ((nargs (length (rest expr))))
+          (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
+          (case nargs
+            (1 (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
+                                   env context location))
+            (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+            (t (error 'crisp-compiler-error
+                      :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
+                                       op nargs)
+                      :source-location location))))))))
+
+;; src/analysis/structs.lisp  (replaced) -- 222: soa-vector member access first.
+(defun analyze-incomplete-type-accessor (op expr env context location)
+  "Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).
+   Returns a semantic-node (literal) if resolved, or NIL if not applicable.
+
+   Fix: float values now return value-type 'float instead of 'quote.
+   Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access)."
+  (let ((op-name (symbol-name op)))
+    (when (and (> (length op-name) 1) (alexandria:ends-with #\~ op-name))
+          (let* ((member-name (intern (string-trim "~" op-name) (symbol-package op)))
+                 (obj-expr (second expr)))
+            (when obj-expr
+                  (let* ((obj-node (analyze-expression obj-expr env context (append location '(1))))
+                         (obj-type (semantic-node-type obj-node)))
+                    ;; Endeavour 222: a member of a soa-vector's element struct.
+                    (let ((soa (%222-soa-member-access op member-name expr obj-type env context location)))
+                      (when soa (return-from analyze-incomplete-type-accessor soa)))
+                    (when (and (consp obj-type) (valid-type-p obj-type))
+                          (let* ((canon (canonicalize-type-specifier obj-type))
+                                 (base (first canon))
+                                 (params (rest canon)))
+                            (log:info "  ObjType: ~s Canon: ~s Params: ~s" obj-type canon params)
+                            (when (or (gethash base *crisp-structs*) (gethash base *crisp-types*))
+                                  (let ((kw (intern (symbol-name member-name) "KEYWORD")))
+                                    (let ((val (getf params kw)))
+                                      (when val
+                                            (cond
+                                             ((keywordp val) (make-semantic-literal :value-type 'keyword :value val :source-location location))
+                                             ((symbolp val)  (make-semantic-literal :value-type 'symbol  :value val :source-location location))
+                                             ((integerp val) (make-semantic-literal :value-type 'int     :value val :source-location location))
+                                             ((floatp val)   (make-semantic-literal :value-type 'float   :value val :source-location location))
+                                             (t (make-semantic-literal :value-type 'quote :value val :source-location location)))))))))))))))
+
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 5: hoisting.  The declared entry of a soa-vector parameter
+;;;; carries :soa-layout, the layout plan, so the hoisters size and fill the buffer from the same
+;;;; plan as footprint~ (src/hoist/common.lisp soa-layout-from-plan; pinned by a unit test).
+;;;; ===========================================================================================
+
+;; src/metadata.lisp  (new)
+(defun %soa-layout-metadata (struct-name)
+  "Endeavour 222: the layout plan of STRUCT-NAME (%soa-layout-plan) for a .metacrisp declared
+   entry: one plist per runtime member, (:name \"x\" :type float :size 4 :align 4 :pad-p nil),
+   type symbols stripped of their package so the hoisters can read them."
+  (mapcar (lambda (p)
+            (let ((m (%soa-find-member struct-name (getf p :name))))
+              (list :name (string-downcase (symbol-name (getf p :name)))
+                    :type (strip-package-qualifiers (second m))
+                    :size (getf p :size)
+                    :align (getf p :align)
+                    :pad-p (and (getf p :pad-p) t))))
+          (%soa-layout-plan struct-name)))
+
+;; src/metadata.lisp  (replaced) -- 222 step 5: :soa-layout on a soa-vector entry.
+(defun generate-declared-signature-base (sig &optional declared-params)
+  "Generates the declared-signature plist for a kernel's metadata.
+   Omits :access — storage handles are always treated as read-write by hoist code.
+
+   Endeavour 208: generate-declared-signature (below) wraps this; it adds :microfloat to a block
+   operand and its scales vector."
+  (let ((declared-args nil)
+        (current-phys-index 0)
+        (out-mode nil)
+        (params-to-use (or declared-params (function-signature-parameters sig))))
+
+    ;; Count implicit params
+    (dolist (p (function-signature-implicit-parameters sig))
+      (incf current-phys-index (get-physical-width (parameter-def-type p))))
+
+    (dolist (param-def params-to-use)
+      (let* ((name (if (consp param-def) (car param-def) (parameter-def-name param-def)))
+             (type (if (consp param-def) (cdr param-def) (parameter-def-type param-def))))
+
+        (if (and (symbolp name) (string-equal (symbol-name name) "&OUT"))
+            (setf out-mode t)
+            (let* ((width (get-physical-width type))
+                   (start current-phys-index)
+                   (end (+ start (max 0 (1- width))))
+                   (entry (list :name (string-downcase (symbol-name name)))))
+
+              (setf entry (append entry (list :type (strip-package-qualifiers (%host-visible-type type)))))
+              (setf entry (append entry (list :direction (if out-mode :out :in))))
+
+              (when (%storage-handle-type-p type)
+                (let* ((canonical (canonicalize-type-specifier type))
+                       (base (if (consp canonical) (first canonical) canonical))
+                       (is-cell   (and (symbolp base) (string-equal (symbol-name base) "CELL")))
+                       (is-tensor (and (symbolp base) (string-equal (symbol-name base) "TENSOR")))
+                       ;; CELL 3-tuple:   (cell elem ADDR)         — addr at index 2
+                       ;; TENSOR 6-tuple: (tensor elem N ADDR aln ct) — addr at index 3
+                       (as (if (and (consp canonical) is-cell (>= (length canonical) 3))
+                               (nth 2 canonical)
+                               (if (consp canonical)
+                                   (let ((found (member :address-space canonical)))
+                                     (if found (second found) :global))
+                                   :global))))
+                  (setf entry (append entry (list :address-space as)))
+                  (when is-tensor
+                    (let* ((n (if (integerp (third canonical))
+                                  (third canonical)
+                                  (parse-integer (symbol-name (third canonical)))))
+                           ;; TENSOR 6-tuple: (tensor T N addr ALN ct) — aln at index 4
+                           (alg (or (nth 4 canonical) :compact)))
+                      (setf entry (append entry (list :rank n :align alg)))))))
+
+              ;; Endeavour 222: a soa-vector carries its address space and align, like a tensor.
+              (let ((soa (%soa-vector-parts type)))
+                (when soa
+                  (setf entry (append entry (list :address-space (or (second soa) :global)
+                                                  :align (or (third soa) :compact)
+                                                  ;; Endeavour 222 step 5: the layout plan, for the hoisters.
+                                                  :soa-layout (%soa-layout-metadata (first soa)))))))
+              (setf entry (append entry (list :range (list start end))))
+              ;; 179: a reduction output the host must set to the identity before every launch.
+              (let ((launch-init (%reduction-launch-init-for (function-signature-name sig) name)))
+                (when launch-init
+                  (setf entry (append entry (list :launch-init launch-init)))))
+              (push entry declared-args)
+              (incf current-phys-index width)))))
+    (nreverse declared-args)))
+
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 3: the properties.  tests/spec/222-soa-vector/soa-vector.md
+;;;;   bytes~      soa-vector: sizeof(S) (D5, the tensor meaning: one element)
+;;;;   footprint~  soa-vector: the compact layout at pitch = length; tensor: length * sizeof(To)
+;;;;   length~     its analyzer gains a soa-vector branch (the runtime record accessor)
+;;;;   (%soa-layout S pitch [member])  internal: the layout arithmetic as a Crisp form, from the
+;;;;               same plan as %soa-field-layout.  footprint~ now; the (x~ sv) view in step 4.
+;;;; start~ pitch~ stride~ footprint~ are exported from crisp.compiler (src/package.lisp, patched):
+;;;; def-record interns accessors in the record name's package, so without the export the kernel's
+;;;; crisp-language::START~ is a different symbol ("Unsupported form 'START~'").
+;;;; ===========================================================================================
+
+;; src/structs.lisp  (new)
+
+
+;; src/metadata.lisp  (replaced) -- 222 step 5: the soa-vector record is not a user record.
+(defun collect-kernel-dependencies (kernel-names)
+  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
+   declared parameter types reach, for the .metacrisp.
+
+   Endeavour 220: after the original walk, every specialization of a templated alias in a declared
+   parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
+   name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell)."
+  (let ((used-aliases (make-hash-table :test 'eq))
+        (used-structs (make-hash-table :test 'eq))
+        (seen-types (make-hash-table :test 'equal))
+        (work-list nil))
+
+    (dolist (k-name kernel-names)
+      (let ((sigs (gethash k-name *function-table*)))
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (let ((t-spec (if (consp param-pair) (cdr param-pair) param-pair)))
+                  (push t-spec work-list)))
+              (dolist (sig sigs)
+                (dolist (param-def (function-signature-parameters sig))
+                  (let ((param-type (parameter-def-type param-def)))
+                    (push param-type work-list))))))))
+
+    (loop while work-list do
+            (let ((type-spec (pop work-list)))
+              (unless (gethash type-spec seen-types)
+                (setf (gethash type-spec seen-types) t)
+                (when (and (symbolp type-spec) (string-equal (symbol-name type-spec) "&OUT")))
+                (cond
+                 ((symbolp type-spec)
+                   ;; Handle type aliases (def-type)
+                   (let ((target (gethash type-spec *crisp-type-aliases*)))
+                     (when target
+                           (setf (gethash type-spec used-aliases) t)
+                           (push target work-list)))
+
+                   ;; Resolve derived types to their base type for struct lookup
+                   ;; This ensures the base struct is included in metadata, not the derived type
+                   (let* ((base-type (get-type-base type-spec))
+                          ;; Package-agnostic struct lookup
+                          (def-direct (gethash base-type *crisp-structs*))
+                          (def-alt (when (and (not def-direct) (symbolp base-type))
+                                     (gethash (intern (symbol-name base-type)
+                                                      (find-package :crisp-language))
+                                              *crisp-structs*)))
+                          (def (or def-direct def-alt))
+                          ;; Use the actual key that was found
+                          (struct-key (if def-direct base-type
+                                        (intern (symbol-name base-type)
+                                                (find-package :crisp-language)))))
+                     (when def
+                           ;; Register the BASE struct, not the derived type
+                           (setf (gethash struct-key used-structs) t)
+                           (loop for (name m-type) in (crisp-struct-definition-members def)
+                                 do (push m-type work-list)))))
+                 ((consp type-spec)
+                   (dolist (sub (rest type-spec))
+                     (push sub work-list))
+                   (let* ((canon (canonicalize-type-specifier type-spec))
+                          (base (first canon))
+                          (args (rest canon)))
+                     (when (symbolp base)
+                           (let ((mangled (mangle-template-struct-name base args)))
+                             (when (and (gethash mangled *crisp-structs*)
+                                        (not (string-equal (symbol-name mangled) "STORAGE"))
+                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled)))
+                                        ;; Endeavour 222: a soa-vector is a storage handle, not a user
+                                        ;; record -- its element struct is reached through its arguments.
+                                        (not (alexandria:starts-with-subseq "SOA-VECTOR_" (symbol-name mangled))))
+                                   (push mangled work-list))))))))))
+    ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
+    (labels ((visit (spec)
+               (cond
+                 ((%220-template-alias-application-p spec)
+                  (let ((name (%220-name-template-alias-applications spec)))
+                    (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
+                    (setf (gethash name used-aliases) t)))
+                 ((consp spec) (mapc #'visit spec)))))
+      (dolist (k-name kernel-names)
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (visit (if (consp param-pair) (cdr param-pair) param-pair)))
+              (dolist (sig (gethash k-name *function-table*))
+                (dolist (param-def (function-signature-parameters sig))
+                  (visit (parameter-def-type param-def))))))))
+    (values used-aliases used-structs)))
+
+
+;; src/analysis/structs.lisp  (replaced) -- 222 step 4 fix: instantiate the view type through the
+;; compiler (valid-parameterized-type-p -> *template-instantiator-fn*) BEFORE %marshall-tensor
+;; expands.  %marshall-tensor's own %ensure-storage-struct-instantiated EVALs the template, which
+;; registers the record's accessors without compiling them: a view type seen only in a kernel body
+;; left length~ of it a bare `declare` and the SPIR-V module unlinked (07-member-view-metal,
+;; zeKernelCreate 0x78000018 ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).
+(defun %222-soa-member-access (op member-name expr obj-type env context location)
+  "Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element
+   struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and
+   (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not
+   a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).
+   The view's tensor type is instantiated through the compiler first, so its accessors are
+   compiled into the module even when the type appears nowhere else."
+  (let* ((ty    (if (and (consp obj-type) (= (length obj-type) 1) (consp (first obj-type)))
+                    (first obj-type) obj-type))
+         (parts (ignore-errors (%soa-vector-parts ty))))
+    (when (and parts
+               (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
+               (%soa-find-member (first parts) member-name))
+      (destructuring-bind (struct addr align) parts
+        (let ((nargs (length (rest expr))))
+          (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
+          (case nargs
+            (1 (let* ((mtype (second (%soa-find-member struct member-name)))
+                      (vtype `(tensor ,mtype 1 ,addr ,(if (eq align :strided) :strided :compact-offset) :last)))
+                 (unless (valid-parameterized-type-p vtype)
+                   (error 'crisp-compiler-error
+                          :message (format nil "soa-vector: cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                           vtype member-name)
+                          :source-location location))
+                 (log:debug "222: view type ~s instantiated" vtype)
+                 (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
+                                     env context location)))
+            (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+            (t (error 'crisp-compiler-error
+                      :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
+                                       op nargs)
+                      :source-location location))))))))
+
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 6: get-struct, loop-soa-stride.
+;;;;   (get-struct sv i)               => (%construct-struct S (m1~ sv i) (m2~ sv i) ...)
+;;;;   (loop-soa-stride sv (i) body..) => (loop-vector-stride (m1~ sv) (i) body..)
+;;;; Both analyze SV once to learn it is a soa-vector, then analyze the rewrite.
+;;;; ===========================================================================================
+
+;; src/analysis/structs.lisp  (new)
+(defun %soa-operand-parts (form env context location who)
+  "Endeavour 222: analyzes FORM and returns its soa-vector parts (S addr align), or signals a
+   crisp-compiler-error naming WHO when FORM is not a soa-vector."
+  (let* ((node (analyze-expression form env context (append location '(1))))
+         (ty   (semantic-node-type node))
+         (ty   (if (and (consp ty) (= (length ty) 1) (consp (first ty))) (first ty) ty))
+         (parts (ignore-errors (%soa-vector-parts ty))))
+    (unless parts
+      (error 'crisp-compiler-error
+             :message (format nil "~(~a~) expects a soa-vector, got ~(~a~) of type ~(~s~)" who form ty)
+             :source-location location))
+    parts))
+
+;; src/analysis/structs.lisp  (new)
+(defun %soa-accessor-symbol (member-name)
+  "Endeavour 222: the NAME~ accessor symbol for MEMBER-NAME, in MEMBER-NAME's package (where
+   the struct's own accessors live)."
+  (intern (format nil "~a~~" (symbol-name member-name)) (symbol-package member-name)))
+
+;; src/analysis/structs.lisp  (new)
+(defun analyze-get-struct-expression (expr env context location)
+  "Endeavour 222: (get-struct sv i) -- element I of the soa-vector SV as a new struct value,
+   gathered member by member: (%construct-struct S (m1~ sv i) ...).  SV must be free of side
+   effects (it is evaluated once per member)."
+  (unless (= (length expr) 3)
+    (error 'crisp-compiler-error
+           :message "get-struct expects (get-struct soa-vector index)"
+           :source-location location))
+  (destructuring-bind (sv-form index-form) (rest expr)
+    (let* ((parts   (%soa-operand-parts sv-form env context location "get-struct"))
+           (struct  (first parts))
+           (members (%soa-runtime-members (find-struct-definition-by-name struct)))
+           (form    `(%construct-struct ,struct
+                       ,@(mapcar (lambda (m) `(,(%soa-accessor-symbol (first m)) ,sv-form ,index-form))
+                                 members))))
+      (log:debug "222: ~s => ~s" expr form)
+      (analyze-expression form env context location))))
+
+;; src/analysis/control.lisp  (new)
+(defun analyze-loop-soa-stride-expression (expr env context location)
+  "Endeavour 222: (loop-soa-stride sv (i) body...) -- each thread gets its indices into the
+   soa-vector SV, exactly as loop-vector-stride over one of its field arrays (they all have
+   length~ sv): it IS (loop-vector-stride (m1~ sv) (i) body...), m1 the struct's first member.
+   Declarations (unroll ...) pass through; the stream default is sized by m1's type."
+  (unless (and (>= (length expr) 3) (listp (third expr)) (= (length (third expr)) 1)
+               (symbolp (first (third expr))))
+    (error 'crisp-compiler-error
+           :message "Malformed loop-soa-stride: expected (loop-soa-stride SOA-VECTOR (VAR) BODY...)"
+           :source-location location))
+  (let* ((sv-form (second expr))
+         (parts   (%soa-operand-parts sv-form env context location "loop-soa-stride"))
+         (first-m (first (%soa-runtime-members (find-struct-definition-by-name (first parts)))))
+         (lvs     (intern "LOOP-VECTOR-STRIDE" :crisp-language))
+         (form    `(,lvs (,(%soa-accessor-symbol (first first-m)) ,sv-form) ,@(cddr expr))))
+    (log:debug "222: loop-soa-stride over ~s => loop-vector-stride over ~s" sv-form (second form))
+    (analyze-expression form env context location)))
+
+;; src/analysis/structs.lisp -- MERGE: register these inside register-struct-analyzers / register-
+;; control-analyzers and drop the wrappers (this is the second copy of the 222 wrapper; it keeps
+;; the first wrapper's %soa-layout registration).
+(defun register-struct-analyzers ()
+  "Registers the struct analyzers.  Endeavour 222 adds the internal %soa-layout form and
+   get-struct / loop-soa-stride."
+  (funcall *222-orig-register-struct-analyzers*)
+  (setf (gethash '%soa-layout *expression-analyzers*) 'analyze-%soa-layout-expression)
+  (dolist (entry '(("GET-STRUCT" . analyze-get-struct-expression)
+                   ("LOOP-SOA-STRIDE" . analyze-loop-soa-stride-expression)))
+    (let ((sym-cl (find-symbol (car entry) :crisp-language))
+          (sym-cc (find-symbol (car entry) :crisp.compiler)))
+      (when sym-cl (setf (gethash sym-cl *expression-analyzers*) (cdr entry)))
+      (when (and sym-cc (not (eq sym-cc sym-cl)))
+        (setf (gethash sym-cc *expression-analyzers*) (cdr entry))))))
+
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 7: make-scratch-soa-vector.
+;;;;   (make-scratch-soa-vector S n &key (address-space :local))
+;;;;   => (%soa-over-scratch S :local n (make-scratch-vector ulong ceil(footprint(n)/8) :address-space :local))
+;;;; A macro, so pass 1 (scan-form macroexpands) registers the implicit scratch buffer exactly as
+;;;; for make-scratch-vector, under the let binding's name.  The buffer is ulong so its base is
+;;;; 8-aligned (every scalar member's alignment); small-vector members (BUG 183) will need 16.
+;;;; N must fold to an integer at compile time (no :match-workgroup-size yet).
+;;;; ===========================================================================================
+
+;; src/macros.lisp  (new macro)
+(defmacro make-scratch-soa-vector (struct-type n &key (address-space :local))
+  "Endeavour 222: a scratch soa-vector of N elements of the def-struct STRUCT-TYPE, workgroup
+   :local by default (:global allowed, as for make-scratch-vector).  It is :compact: offset 0,
+   start 0, pitch = length = N, stride 1.  Its storage is an implicit scratch buffer of
+   footprint(N) bytes, 8-byte aligned.  N must be a compile-time integer."
+  (let ((nn (%fold-scratch-size-expr n)))
+    (unless (and (integerp nn) (plusp nn))
+      (error 'crisp-compiler-error
+             :message (format nil "make-scratch-soa-vector: the length must be a positive compile-time integer, got ~s" n)))
+    (unless (member address-space '(:local :global))
+      (error 'crisp-compiler-error
+             :message (format nil "make-scratch-soa-vector: :address-space must be :local or :global, got ~s" address-space)))
+    (%check-soa-vector-element struct-type (list 'soa-vector struct-type))
+    (let* ((footprint (nth-value 1 (%soa-field-layout struct-type nn)))
+           (words     (max 1 (ceiling footprint 8)))
+           (mvs       (find-symbol "MAKE-SCRATCH-VECTOR" :crisp.compiler))
+           (ulong-sym (find-symbol "ULONG" :crisp.compiler)))
+      (log:debug "222: make-scratch-soa-vector ~s ~d ~s -> footprint ~d bytes, ~d ulong words"
+                 struct-type nn address-space footprint words)
+      `(%soa-over-scratch ,struct-type ,address-space ,nn
+                          (,mvs ,ulong-sym ,words :address-space ,address-space)))))
+
+;; src/analysis/structs.lisp  (new)
+(defun analyze-%soa-over-scratch-expression (expr env context location)
+  "Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N
+   elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.
+   The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd
+   template leaves its accessors uncompiled)."
+  (destructuring-bind (struct addr n scratch-form) (rest expr)
+    (let* ((spec    (%expand-soa-vector-type-specifier
+                     (list (find-symbol "SOA-VECTOR" :crisp.compiler) struct
+                           :address-space addr :align :compact)))
+           (mangled (progn
+                      (unless (valid-parameterized-type-p spec)
+                        (error 'crisp-compiler-error
+                               :message (format nil "make-scratch-soa-vector: cannot instantiate ~(~s~)" spec)
+                               :source-location location))
+                      (mangle-template-struct-name (first spec) (rest spec))))
+           (parent~ (find-symbol "PARENT~" :crisp.compiler))
+           (form    `(%construct-struct ,mangled
+                                        (,parent~ ,scratch-form)
+                                        ,(%soa-ulong-literal 0) ,(%soa-ulong-literal 0)
+                                        ,(%soa-ulong-literal n) ,(%soa-ulong-literal n)
+                                        ,(%soa-ulong-literal 1))))
+      (log:debug "222: %soa-over-scratch => ~s" form)
+      (analyze-expression form env context location))))
+
+;; src/analysis/structs.lisp -- MERGE: as above (third copy of the 222 wrapper).
+(defun register-struct-analyzers ()
+  "Registers the struct analyzers.  Endeavour 222 adds the internal %soa-layout and
+   %soa-over-scratch forms, and get-struct / loop-soa-stride."
+  (funcall *222-orig-register-struct-analyzers*)
+  (setf (gethash '%soa-layout *expression-analyzers*) 'analyze-%soa-layout-expression)
+  (setf (gethash '%soa-over-scratch *expression-analyzers*) 'analyze-%soa-over-scratch-expression)
+  (dolist (entry '(("GET-STRUCT" . analyze-get-struct-expression)
+                   ("LOOP-SOA-STRIDE" . analyze-loop-soa-stride-expression)))
+    (let ((sym-cl (find-symbol (car entry) :crisp-language))
+          (sym-cc (find-symbol (car entry) :crisp.compiler)))
+      (when sym-cl (setf (gethash sym-cl *expression-analyzers*) (cdr entry)))
+      (when (and sym-cc (not (eq sym-cc sym-cl)))
+        (setf (gethash sym-cc *expression-analyzers*) (cdr entry))))))
+
+
+;; src/analysis/structs.lisp  (replaced) -- fix: %expand-soa-vector-type-specifier takes
+;; (element-type rest-args spec).
+(defun analyze-%soa-over-scratch-expression (expr env context location)
+  "Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N
+   elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.
+   The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd
+   template leaves its accessors uncompiled)."
+  (destructuring-bind (struct addr n scratch-form) (rest expr)
+    (let* ((head    (find-symbol "SOA-VECTOR" :crisp.compiler))
+           (keys    (list :address-space addr :align :compact))
+           (spec    (%expand-soa-vector-type-specifier struct keys (list* head struct keys)))
+           (mangled (progn
+                      (unless (valid-parameterized-type-p spec)
+                        (error 'crisp-compiler-error
+                               :message (format nil "make-scratch-soa-vector: cannot instantiate ~(~s~)" spec)
+                               :source-location location))
+                      (mangle-template-struct-name (first spec) (rest spec))))
+           (parent~ (find-symbol "PARENT~" :crisp.compiler))
+           (form    `(%construct-struct ,mangled
+                                        (,parent~ ,scratch-form)
+                                        ,(%soa-ulong-literal 0) ,(%soa-ulong-literal 0)
+                                        ,(%soa-ulong-literal n) ,(%soa-ulong-literal n)
+                                        ,(%soa-ulong-literal 1))))
+      (log:debug "222: %soa-over-scratch ~s => ~s" spec form)
+      (analyze-expression form env context location))))
+
+
+;;;; ===========================================================================================
+;;;; ENDEAVOUR 222 (soa-vector) -- step 8: templating over (soa-vector S ...).
+;;;; Template inference matches a mangled argument type (SOA-VECTOR_SAMPLE_GLOBAL_COMPACT) by
+;;;; unmangling it to (SOA-VECTOR SAMPLE GLOBAL COMPACT) and matching it positionally.  A keyword
+;;;; signature (soa-vector S :address-space :global :align :compact) never matched; its canonical
+;;;; positional form (soa-vector S :global :compact) does, and infers S.
+;;;; ===========================================================================================
+
+;; src/templates.lisp -- MERGE: canonicalize the soa-vector signature at the top of
+;; match-template-arg (or in normalize-template-sig-type) and drop this wrapper.
+(defvar *222-orig-match-template-arg* (fdefinition 'match-template-arg))
+(defun match-template-arg (raw-sig-type arg-type inference-map template-params)
+  "Recursively matches sig-type against arg-type, updating inference-map.
+   Endeavour 222: a soa-vector signature is matched in its canonical positional form
+   (soa-vector S addr align), the shape an unmangled soa-vector argument type has."
+  (let ((sig raw-sig-type))
+    (when (and (consp sig) (symbolp (first sig))
+               (string-equal (symbol-name (first sig)) "SOA-VECTOR")
+               (some #'keywordp (cddr sig)))
+      (let ((canon (ignore-errors (%expand-soa-vector-type-specifier (second sig) (cddr sig) sig))))
+        (when canon
+          (log:debug "222: template signature ~s matched as ~s" sig canon)
+          (setf sig canon))))
+    (funcall *222-orig-match-template-arg* sig arg-type inference-map template-params)))
+

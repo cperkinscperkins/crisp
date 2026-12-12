@@ -303,6 +303,7 @@
    #:type
    #:make-scratch-cell
    #:make-scratch-vector
+   #:make-scratch-soa-vector   ; endeavour 222
    #:make-scratch-matrix
    #:make-scratch-tensor
    ;; storage-handle rings (138 — pipelining)
@@ -500,6 +501,7 @@
                 #:type
                 #:make-scratch-cell
                 #:make-scratch-vector
+                #:make-scratch-soa-vector   ; endeavour 222
                 #:make-scratch-matrix
                 #:make-scratch-tensor
                 ;; storage-handle rings (138 — pipelining)
@@ -710,7 +712,7 @@
    #:half #:bfloat16 #:float #:double
 
    ;; Loops
-   #:loop-vector-stride #:loop-soa-stride
+   #:loop-vector-stride #:loop-soa-stride #:get-struct   ; get-struct: endeavour 222
    #:thread-stride #:workgroup-stride
    #:dotimes #:dotimes*
 
@@ -720,6 +722,7 @@
    ;; Storage Handle
    #:make-scratch-cell
    #:make-scratch-vector
+   #:make-scratch-soa-vector   ; endeavour 222
    #:make-scratch-matrix
    #:make-scratch-tensor
    ;; storage-handle rings (138 — pipelining)

@@ -1,0 +1,18 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER sv.x: 0 1 2 3
+;; HOIST-EXPECT: BUFFER sv.w: 1 3 5 7
+;; SKIP-WITH[--differentiate]: "kernel has no &out param, not differentiable"
+;;
+;; Endeavour 222, step 4: (set! (m~ sv i) v) writes element i of member m's field array, through
+;; a :strided soa-vector (the harness passes a compact one: stride 1).  w = 2x + 1; x unchanged.
+;; The launcher prints a soa-vector one line per member: BUFFER sv.x / BUFFER sv.w.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_set (sv)
+  (declare #'((soa-vector sample :address-space :global :align :strided))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (w~ sv i) (+ 1.0 (* 2.0 (x~ sv i))))))
