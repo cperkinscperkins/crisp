@@ -37,6 +37,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - (%EMIT-KERNEL-ARGS-BASE STREAM DECLARED-SIG ALIASES RECORDS DISPATCH-INFO)  hoist-cuda/main.lisp
 - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - (%CUDA-EMIT-SOA-ARG STREAM PARAM PARAM-NAME ARG-INDEX)  hoist-cuda/main.lisp
 - - - - - - - - (%CUDA-EMIT-CELL-ARG STREAM PARAM PARAM-NAME PARAM-TYPE PARAM-DIR IS-LOCAL ALIASES ARG-INDEX)  hoist-cuda/main.lisp
 - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - (%HOIST-ELEM-TYPE-BYTES ELEM-STR)  hoist-cuda/main.lisp [See above]
@@ -171,6 +172,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - (ADVISE-FUNCTION FN-SYMBOL) :CRISP.UTILS  utils.lisp
 - - - - - - - (REGISTER-BUILTINS)  compiler.lisp
 - - - - - - - - (REGISTER-TEMPLATE NAME PARAMS CONSTRAINTS BODY SIGNATURE)  templates.lisp
+- - - - - - - - (%222-REGISTER-SOA-VECTOR-RECORD)  compiler.lisp
+- - - - - - - - - (REGISTER-TEMPLATE NAME PARAMS CONSTRAINTS BODY SIGNATURE)  templates.lisp [See above]
 - - - - - - - (REGISTER-MMA-TYPES)  mma.lisp
 - - - - - - - - (REGISTER-STRUCT-DEFINITION NAME MEMBERS &OPTIONAL (CATEGORY
                                                                     STRUCT))  structs.lisp
@@ -182,10 +185,26 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp
 - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - (%EXPAND-SOA-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - - (%BARE-STORAGE-HANDLE-VALUE-ERROR ITEM SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - - (%CHECK-SOA-VECTOR-ELEMENT ELEMENT-TYPE SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp
+- - - - - - - - - - - - - - - - (%CHECK-SOA-VECTOR-MEMBERS STRUCT-NAME SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp
+- - - - - - - - - - - - - - - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp
+- - - - - - - - - - - - - - - - - (%SOA-CLASSIFY-MEMBER TYPE)  types/validation.lisp
+- - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp
+- - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - (BRAND &REST ARGS)  macros.lisp
 - - - - - - - - - - - - - - (%EXPAND-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - (%PARSE-CACHE-HINT VALUE SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - - (%CACHE-INTENT-KEYWORD X)  types/validation.lisp
-- - - - - - - - - - - - - - - (%BARE-STORAGE-HANDLE-VALUE-ERROR ITEM SPEC)  types/validation.lisp
+- - - - - - - - - - - - - - - (%BARE-STORAGE-HANDLE-VALUE-ERROR ITEM SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - (%CHECK-CACHE-HINT-ADDRESS-SPACE HINT ADDR SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - (%EXPAND-MATRIX-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - (%PARSE-CACHE-HINT VALUE SPEC)  types/validation.lisp [See above]
@@ -283,8 +302,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - (VALIDATE-DEPENDENT-BRAND-TYPES DECLARE-FORMS ENV)  types/brand.lisp
-- - - - - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp
-- - - - - - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - (FIND-BRAND-FOR-OWNER BRAND-NAME OWNER-TYPE)  types/brand.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - (%REGISTER-GENERIC-FUNCTION NAME PARAMS ENV RETURN-TYPES DECLARE-FORMS EXTRACTED-DEFAULTS KEY-IDX BODY LOCATION)  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - (%REGISTER-STANDARD-FUNCTION NAME ENV RETURN-TYPES DECLARE-FORMS LOCATION)  environment.lisp
@@ -362,10 +380,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (%DERIVED-TYPE-ACTUAL-SYMBOL TYPE-SPEC)  types/validation.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (ENCODE-ADDRESS-SPACE AS)  types/validation.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (ENSURE-STRUCT-LLVM-TYPE NAME)  structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
@@ -395,6 +413,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%UNWRAP-FUNCTION-SIGNATURE RAW-SIG)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-TEMPLATE-ARG RAW-SIG-TYPE ARG-TYPE INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (NORMALIZE-TEMPLATE-SIG-TYPE TYPE)  templates.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-CANONICAL-TEMPLATE-SIG SIG)  templates.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%EXPAND-SOA-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-FUNCTION-SIGNATURE PATTERN-SIG CONCRETE-SIG INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-TEMPLATE-ARG RAW-SIG-TYPE ARG-TYPE INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-LIST-STRUCTURE SIG-LIST ARG-LIST INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
@@ -739,6 +759,49 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-INCOMPLETE-TYPE-ACCESSOR OP EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%222-SOA-MEMBER-ACCESS OP MEMBER-NAME EXPR OBJ-TYPE ENV CONTEXT LOCATION)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-PARAMETERIZED-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-VIEW-FORM SV-FORM STRUCT-NAME ADDR ALIGN MEMBER-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-SIZE-ALIGN TYPE)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%STRUCT-NATIVE-ALIGNMENT STRUCT-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-LAYOUT-FORM STRUCT-NAME PITCH-FORM &OPTIONAL MEMBER)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-ULONG-LITERAL N)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-LAYOUT-PLAN STRUCT-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-SIZE-ALIGN TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (INSTANTIATE-TEMPLATE NAME-OR-TMPL CONCRETE-TYPES &OPTIONAL OVERRIDE-NAME)  templates.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [RECURSION]
@@ -1574,24 +1637,9 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - (COMPUTE-RECORD-LAYOUT MEMBERS)  structs.lisp
-- - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp
-- - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
-- - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [See above]
 - - - - - - - - - (COMPUTE-NATIVE-LAYOUT MEMBERS)  structs.lisp
-- - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp
-- - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
-- - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - (%STRUCT-NATIVE-ALIGNMENT STRUCT-NAME)  structs.lisp
-- - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
-- - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [See above]
 - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [See above]
 - - - - - - - - - - (CALCULATE-NATIVE-PADDING CURRENT-OFFSET ALIGNMENT)  structs.lisp
 - - - - - - - - - (ENSURE-STRUCT-LLVM-TYPE NAME)  structs.lisp [See above]
@@ -1621,7 +1669,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
-- - - - - - - - - - (BRAND &REST ARGS)  macros.lisp
+- - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
 - - - - - - - - - (DEF-STRUCT NAME &REST MEMBERS)  macros.lisp
 - - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
 - - - - - - - - - - (REGISTER-BRAND-DEFINITION STRUCT-NAME BRAND-FORM)  types/brand.lisp
@@ -1706,6 +1754,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%HP-KERNEL-SHARED-BYTES KERNEL-NAME)  hardware-profile.lisp
 - - - - - - - - - - (GENERATE-IMPLICIT-SIGNATURE SIG DECLARED-PARAMS)  metadata.lisp
 - - - - - - - - - - - (GET-PHYSICAL-WIDTH TYPE)  metadata.lisp
+- - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - - - - - - - - - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
 - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - (%USER-RECORD-TYPE-P TYPE-SPEC)  metadata-val.lisp
@@ -1853,6 +1902,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%HP-SELECTED-REGISTERS-PER-THREAD)  hardware-profile.lisp
 - - - - - - - - (SERIALIZE-KERNELS OUTPUT-STREAM KERNEL-NAMES &KEY SOURCE OUTPUT-TARGETS)  metadata.lisp
 - - - - - - - - - (GENERATE-PHYSICAL-SIGNATURE SIG-OR-PARAMS)  metadata.lisp
+- - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp [See above]
 - - - - - - - - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
 - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
@@ -1866,6 +1916,11 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - (%HOST-VISIBLE-TYPE TYPE-SPEC)  metadata.lisp [See above]
 - - - - - - - - - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
 - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - - - - - - - (%SOA-LAYOUT-METADATA STRUCT-NAME)  metadata.lisp
+- - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp [See above]
+- - - - - - - - - - - - (%SOA-LAYOUT-PLAN STRUCT-NAME)  structs.lisp [See above]
 - - - - - - - - - - - (%REDUCTION-LAUNCH-INIT-FOR KERNEL-NAME PARAM-NAME)  metadata.lisp
 - - - - - - - - - - (%208-PARAM-BLOCK-INFO TYPE)  metadata.lisp
 - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
@@ -2596,13 +2651,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - (INCOMPLETE-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
-- - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp
-- - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
-- - - - - (INSTANTIATE-TEMPLATE NAME-OR-TMPL CONCRETE-TYPES &OPTIONAL OVERRIDE-NAME)  templates.lisp [See above]
-- - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp
-- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp [See above]
+- - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp [See above]
 - - (%BKG-KERNEL-FORM BWD-NAME BWD-PARAMS BWD-TYPES EXPLODED-PARAMS EXPLODED-TYPES BODY-FORMS)  macros.lisp
 - - - (DEF-KERNEL-EXACT NAME PARAMS &REST BODY)  macros.lisp
 - - - - (STRICT-VALID-TYPE-P SPEC)  macros.lisp
@@ -2921,6 +2971,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%IDENTITY-SCAN-TYPE FORM)  analysis/ops.lisp [See above]
 - - (%IMPLICIT-SCRATCH-FORM EXPR ELEM-TYPE)  analysis/ops.lisp [See above]
 
+- (%SOA-ACCESSOR-SYMBOL MEMBER-NAME)  analysis/structs.lisp
+
 - (%SPV-COOP-USES-P TXT TYPE-ID)  mma.lisp
 - - (%SPV-TOKENS S)  mma.lisp
 
@@ -3018,6 +3070,17 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (%197-PAIR-ELEM-BYTES ELEM-TYPE)  analysis/control.lisp [See above]
 - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+
+- (ANALYZE-%SOA-LAYOUT-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
+- - (%SOA-LAYOUT-FORM STRUCT-NAME PITCH-FORM &OPTIONAL MEMBER)  structs.lisp [See above]
+- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+
+- (ANALYZE-%SOA-OVER-SCRATCH-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
+- - (%EXPAND-SOA-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp [See above]
+- - (VALID-PARAMETERIZED-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 
 - (ANALYZE-%SPIRV-ASYNC-COPY-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
@@ -3336,6 +3399,15 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 
+- (ANALYZE-GET-STRUCT-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
+- - (%SOA-OPERAND-PARTS FORM ENV CONTEXT LOCATION WHO)  analysis/structs.lisp
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+
 - (ANALYZE-GLOBAL-SCRATCH-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
 - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - (VALID-PARAMETERIZED-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
@@ -3402,6 +3474,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - (ANALYZE-FUNCTION-CALL OP EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 
@@ -3542,6 +3615,12 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 - - (%193-LOG-KIND TYPE)  analysis/ops.lisp
+
+- (ANALYZE-LOOP-SOA-STRIDE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
+- - (%SOA-OPERAND-PARTS FORM ENV CONTEXT LOCATION WHO)  analysis/structs.lisp [See above]
+- - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 
 - (ANALYZE-LOOP-VARIANT-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
 - - (%ANALYZE-LOOP-WITH-UNROLL ANALYZER EXPR ENV CONTEXT LOCATION)  analysis/control.lisp [See above]
@@ -4401,6 +4480,13 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (MAKE-SCRATCH-MATRIX-RING ELEM DIMS &REST KEY-ARGS)  macros.lisp
 - - (%RING-COUNT-FROM-KEYS OP KEY-ARGS)  macros.lisp
 
+- (MAKE-SCRATCH-SOA-VECTOR STRUCT-TYPE N &KEY (ADDRESS-SPACE LOCAL))  macros.lisp
+- - (%FOLD-SCRATCH-SIZE-EXPR X)  analysis/structs.lisp [See above]
+- - (%CHECK-SOA-VECTOR-ELEMENT ELEMENT-TYPE SPEC)  types/validation.lisp [See above]
+- - (%SOA-FIELD-LAYOUT STRUCT-NAME PITCH)  structs.lisp
+- - - (%SOA-LAYOUT-PLAN STRUCT-NAME)  structs.lisp [See above]
+- - - (CALCULATE-NATIVE-PADDING CURRENT-OFFSET ALIGNMENT)  structs.lisp [See above]
+
 - (MAKE-SCRATCH-TENSOR-RING ELEM DIMS &REST KEY-ARGS)  macros.lisp
 - - (%RING-COUNT-FROM-KEYS OP KEY-ARGS)  macros.lisp [See above]
 
@@ -4553,6 +4639,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (VALIDATE-14-PHYSICAL-SIGNATURE PATHS)  metadata.lisp
 
 - (VALIDATE-220-HANDLE-TYPES-RESOLVABLE METADATA-PATH)  metadata-val.lisp
+
+- (VALIDATE-222-SOA-PARAM-METADATA METADATA-PATH)  metadata-val.lisp
 
 - (VALIDATE-ADDITION-CHAIN-RULE IR-PATH)  metadata-val.lisp
 - - (VALIDATE-GENERIC-GRAD-SIGNATURE IR-PATH FORWARD-NAME EXPECTED-COMMAS)  metadata-val.lisp
