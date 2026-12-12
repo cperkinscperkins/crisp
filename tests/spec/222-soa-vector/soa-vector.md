@@ -94,6 +94,33 @@ Branded members: REJECTED with a clear error for now. Revisit after 1.0; allowin
 ## Property names
 `parent~ offset~ start~ length~ pitch~ stride~ align~ address-space~ element-type~ bytes~ footprint~`
 
+## Step 1 details (2026-12-11)
+- Canonical form: `(soa-vector S addr align)`, positional in the def-record's template order.
+  Like vector, `:address-space` and `:align` have no default. `:direction` is accepted and dropped (220).
+  No `:length` key (vector has none either; the design doc's `(soa-vector point :length 4)` is a doc fix).
+  No `:cache` key for now.
+- Member allow-list: the scalar numeric types and the `:device-vector` entries in `*crisp-types*`.
+  Everything else is rejected: bool, structs, arrays, brands, enums, pointers. Enums could be allowed later if wanted.
+- Error messages (the specs match these substrings):
+  - element: `soa-vector element type must be a def-struct: <S> is <a scalar | a def-record | ...>`
+  - member:  `soa-vector of <S>: member <m> has type <T>. soa-vector members must be scalars or small vectors (float4 etc.)`
+  - bool:    the member message + ` A bool member is not supported; use an int holding 0 / 1.`
+  - brand:   `soa-vector of <S>: member <m> is branded (<B>). Branded members are not supported in a soa-vector yet.`
+- Layout helper: `(%soa-field-layout struct-name pitch)` => `(values field-starts footprint)` in bytes.
+  Used by `footprint~`, the `(x~ sv)` view and the hoisting code: one formula, one place.
+- FINDING: the type registry records `float3` as 96 bits (registry.lisp, `:size (* elem-bits width)`), but
+  LLVM's alloc size for `<3 x float>` is 16 bytes, and view indexing strides by `llvm-size-of`.
+  The soa layout uses the LLVM alloc size (16). VERIFY in step 5 that the hoist's C typedef for float3 agrees.
+- About 15 sites test for a storage handle by a list of base names ("CELL" "VECTOR" "MATRIX" "TENSOR"):
+  types/validation, macros, environment, codegen/abi, analysis/core, analysis/structs, metadata-val.
+  soa-vector joins the generic ones; the tensor-specific ones are untouched.
+
+Step 1 specs:
+- `soa-vector-types.unit.lisp`: canonical form, malformed specs, element/member rules, field layout.
+  NOT yet in tests/run-ci.lisp; add it when step 1 is done.
+- `errors/01..06`: scalar element, record element, bool / nested struct / array / branded member.
+  The positive controls (described in each header) need step 2 (soa-vector kernel parameter) to compile.
+
 
 # PLAN
 

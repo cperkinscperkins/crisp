@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "branded members are not supported in a soa-vector"
+;;
+;; Endeavour 222, D6: branded members are deferred until after 1.0 (no ready use case).
+;; Allowing them later breaks nothing; allowing them now and changing our minds would.
+;; Positive control: the same struct with (s ulong) in place of the brand compiles.
+
+(def-struct stamped
+  (brand stamp-t ulong :subst :no)
+  (s stamp-t)
+  (w float))
+
+(def-kernel k_stamps (s &out out)
+  (declare #'((soa-vector stamped :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

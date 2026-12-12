@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "soa-vector members must be scalars or small vectors"
+;;
+;; Endeavour 222, D6: a struct member would need a nested SoA layout.  The design doc rules it
+;; out to keep the memory model simple.
+;; Positive control: flatten it -- (def-struct body (px float) (py float) (mass float)) compiles.
+
+(def-struct pt2  (x float) (y float))
+(def-struct body (p pt2) (mass float))
+
+(def-kernel k_bodies (s &out out)
+  (declare #'((soa-vector body :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

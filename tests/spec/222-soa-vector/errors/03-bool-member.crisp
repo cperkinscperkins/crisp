@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "a bool member is not supported"
+;;
+;; Endeavour 222, D6: soa-vector members follow the container rules, and containers of bool are
+;; deferred (219, D-219-1: the storage size of a bool is an open question).
+;; Positive control: the same struct with (ok int) holding 0 / 1 compiles.
+
+(def-struct sample (x float) (ok bool))
+
+(def-kernel k_samples (s &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))
