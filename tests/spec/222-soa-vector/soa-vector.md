@@ -155,6 +155,44 @@ soa-vector has to join the handle-name lists in codegen/abi.lisp (and the metada
 Also for step 2: the element-error message prints the spec with `:escape nil`, dropping the keywords'
 colons ("address-space global align compact"). Cosmetic.
 
+## Step 2 status (2026-12-11): a soa-vector kernel parameter
+ABI (all aligns, D1): 7 slots -- PTR, BYTE_SIZE, OFFSET (bytes), START, LENGTH, PITCH, STRIDE.
+- **Codegen needed no change.** soa-vector is a record; its `(storage Addr)` parent explodes like a
+  tensor's. Verified BEFORE the step-2 overlay: soa-vector-abi.unit.lisp passed 3/3 unchanged.
+  The record's accessors (parent~ offset~ start~ length~ pitch~ stride~ address-space~ align~) are
+  already generated with that ABI. Step 3 may be mostly done; to be checked.
+- **The metadata was wrong** and is fixed (overlay section "ENDEAVOUR 222 ... step 2"):
+  - new: `*soa-vector-physical-width*`, `%soa-vector-parts` (recognizes the list form, the
+    canonical form and the mangled record name `SOA-VECTOR_S_ADDR_ALIGN`) (metadata);
+    `validate-222-soa-param-metadata` (metadata-val).
+  - replaced: `get-physical-width`, `generate-physical-signature`, `generate-declared-signature-base`
+    (metadata): a soa-vector branch ahead of the record / storage branches; the declared entry
+    carries `:address-space` and `:align`, like a tensor's.
+  - The shared `%storage-handle-type-p` (11 callers) is deliberately NOT extended.
+  - `%check-soa-vector-element`: third copy, spec printed readably (keyword colons kept).
+- Specs: 01 (in), 02 (&out between two vectors), 03 (:compact-offset + :strided), each with
+  TEST-WITH[--metadata] validate-222-soa-param-metadata; soa-vector-abi.unit.lisp for the IR.
+- Validator negative control: on the pre-fix .metacrisp it reports the 1-slot range, the unexploded
+  STORAGE at slot 0, the missing :align and the range/slot mismatch.
+- Checked by hand: 02's .metacrisp -- xs (0 5), s (6 12) :out :global :compact, out (13 18); 19 slots, as the IR.
+- Positive controls of errors/01..06 all compile (each one line different). 05's control is now four
+  scalars: `(xs float4)` is blocked by BUG 183.
+- Run locally: `printf 222-soa-vector > tests/ci-stop.txt; sbcl --script tests/run-specs.lisp --filter=222-soa-vector`
+  then restore ci-stop.txt. Result: 9/9 + both unit files.
+
+Regression after step 2: unit 392/392, E2E 1888/1888, negative 516/516.
+`--differentiate` (filtered 222): 01 and 03 failed "Cannot differentiate kernel ...: no differentiable
+parameters (all inputs have non-float types)" -- their only inputs are soa-vectors of an all-float
+struct, which A|D does not yet see as differentiable. A real gap, for step 9: both carry
+`SKIP-WITH[--differentiate]` naming it (a gap claim, not forward-only). 02 passes (its input is a
+float vector). After the directive: 9/9.
+
+Not yet (later steps):
+- hoisting a soa-vector parameter (step 5) is untested;
+- `%user-record-type-p` (metadata-val) still calls the mangled soa-vector a user record -- harmless
+  while the soa branches come first; revisit if a validator walks records;
+- `validate-220-handle-types-resolvable` lists VECTOR/MATRIX/CELL/TENSOR only; it would reject a soa-vector.
+
 
 # PLAN
 

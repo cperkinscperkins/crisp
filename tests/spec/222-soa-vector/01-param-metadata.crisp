@@ -1,0 +1,17 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-222-soa-param-metadata
+;; SKIP-WITH[--differentiate]: "222 step 9 (A|D): a soa-vector input is not yet seen as differentiable"
+;;
+;; Endeavour 222, step 2: a soa-vector kernel parameter.  It is passed as 7 slots -- the storage
+;; parent exploded to (pointer, byte size), then offset (bytes), start, length, pitch and stride --
+;; and the .metacrisp must say so: its declared range spans 7 slots, the physical signature has a
+;; global c-pointer then 6 ulongs there, and the vector after it starts at the next slot.
+;; The kernel IR claim (ptr addrspace(1) + 6 x i64) is in soa-vector-abi.unit.lisp.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel k_soa_in (s &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

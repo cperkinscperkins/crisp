@@ -624,3 +624,296 @@
                                  ((:float :signed-int :unsigned-int) "a scalar")
                                  (t "not a struct"))
                                (string-downcase (write-to-string spec :pretty nil :escape nil))))))))
+
+
+;;;; ==========================================================================================
+;;;; ENDEAVOUR 222 -- soa-vector, step 2: a soa-vector KERNEL PARAMETER (metadata).
+;;;;   Codegen already passes it right (it is a record; its storage parent explodes like a
+;;;;   tensor's): PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE -- 7 slots.  The metadata
+;;;;   did not: the declared signature saw the list form (width 1) and the physical signature
+;;;;   flattened the mangled record without exploding its storage (6 slots).  The metadata now
+;;;;   treats a soa-vector as a handle, like a tensor, in all three places.
+;;;; ==========================================================================================
+
+;; src/metadata.lisp  (new)
+(defparameter *soa-vector-physical-width* 7
+  "Endeavour 222: ABI slots of a soa-vector parameter: PTR, BYTE_SIZE, OFFSET, START, LENGTH,
+   PITCH, STRIDE (the storage parent exploded, then the five ulong fields of the record).")
+
+;; src/metadata.lisp  (new)
+(defun %soa-vector-parts (type)
+  "Endeavour 222: if TYPE is a soa-vector -- a list form, the canonical (soa-vector S addr align),
+   or the mangled record name SOA-VECTOR_S_ADDR_ALIGN -- returns (list S ADDR ALIGN) with ADDR
+   and ALIGN as keywords (NIL when unspecified).  Otherwise NIL."
+  (flet ((kw (x) (and x (symbolp x) (intern (string-upcase (symbol-name x)) :keyword)))
+         (soa-head-p (x) (and (consp x) (symbolp (first x)) (first x)
+                              (string-equal (symbol-name (first x)) "SOA-VECTOR"))))
+    (let ((form (cond
+                  ((soa-head-p type)
+                   (ignore-errors (expand-storage-handle-type-specifier type)))
+                  ((and type (symbolp type) (not (keywordp type))
+                        (let ((n (symbol-name type)))
+                          (and (> (length n) 11) (string-equal (subseq n 0 11) "SOA-VECTOR_"))))
+                   (ignore-errors (unmangle-template-struct-name type)))
+                  (t nil))))
+      (when (soa-head-p form)
+        (list (second form) (kw (third form)) (kw (fourth form)))))))
+
+;; src/types/validation.lisp  (new) -- 222 messages: the spec printed readably on one line (keyword
+;; colons kept).  Supersedes the two copies above.
+(defun %check-soa-vector-element (element-type spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose
+   members are all scalars or small vectors.  An element we cannot resolve yet (a template
+   parameter, a templated struct, a struct registered later) is let through: it is checked
+   again when the type is used."
+  (let* ((resolved (if (symbolp element-type)
+                       (or (ignore-errors (resolve-type-alias element-type)) element-type)
+                       element-type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved)))
+         (category (and entry (crisp-type-category entry))))
+    (log:debug "222: soa-vector element ~s -> ~s category ~s" element-type resolved category)
+    (cond
+      ((null entry) nil)
+      ((eq category :struct) (%check-soa-vector-members resolved spec))
+      (t
+       (error 'crisp-compiler-error
+              :message (format nil "soa-vector element type must be a def-struct: ~(~a~) is ~a, in ~a"
+                               element-type
+                               (case category
+                                 (:record "a def-record")
+                                 (:device-vector "a small vector")
+                                 ((:float :signed-int :unsigned-int) "a scalar")
+                                 (t "not a struct"))
+                               (let ((*package* (find-package :crisp-language)))
+                                 (string-downcase (write-to-string spec :pretty nil)))))))))
+
+;; src/metadata-val.lisp  (new)
+(defun validate-222-soa-param-metadata (metadata-path)
+  "Endeavour 222 spec validator.  METADATA-PATH is a .metacrisp path, or a list of them.
+   For every kernel parameter whose :type is a soa-vector:
+     - its :range spans 7 slots (PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE);
+     - the physical signature has (c-pointer :address-space AS) at the range start, AS being the
+       parameter's :address-space, then 6 ulongs;
+     - its :align is the :align of its :type.
+   For every kernel: the declared ranges are contiguous and end at the last physical slot.
+   Fails if no soa-vector parameter was checked."
+  (let ((paths (if (listp metadata-path) metadata-path (list metadata-path)))
+        (ok t)
+        (checked 0))
+    (flet ((nm (x) (if (symbolp x) (symbol-name x) (princ-to-string x)))
+           (bad (fmt &rest args)
+             (log:error "222 validator: ~?" fmt args)
+             (setf ok nil)))
+      (dolist (p paths)
+        (let* ((forms   (let ((*package* (find-package :crisp-language))) (uiop:read-file-forms p)))
+               (kernels (rest (find :kernels forms :key #'car))))
+          (dolist (k kernels)
+            (let* ((phys  (getf k :physical-signature))
+                   (decls (getf k :declared-signature))
+                   (prev-end nil))
+              (dolist (decl decls)
+                (let* ((range (getf decl :range))
+                       (s (first range))
+                       (e (second range))
+                       (type (getf decl :type)))
+                  ;; contiguity
+                  (when (and prev-end (/= s (1+ prev-end)))
+                    (bad "~a ~a: range ~s does not follow the previous end ~d" (getf k :name) (getf decl :name) range prev-end))
+                  (setf prev-end e)
+                  (when (and (consp type) (string-equal (nm (first type)) "SOA-VECTOR"))
+                    (incf checked)
+                    (let* ((as   (getf decl :address-space))
+                           (alg  (getf decl :align))
+                           (talg (getf (cddr type) :align))
+                           (ptr  (second (assoc s phys))))
+                      (log:info "222 validator: ~a ~a ~s range ~s as ~s align ~s ptr ~s"
+                                (getf k :name) (getf decl :name) type range as alg ptr)
+                      (unless (= (- e s) (1- *soa-vector-physical-width*))
+                        (bad "~a ~a: range ~s is not ~d slots" (getf k :name) (getf decl :name) range *soa-vector-physical-width*))
+                      (unless (and (consp ptr) (string-equal (nm (first ptr)) "C-POINTER")
+                                   (string-equal (nm (car (last ptr))) (nm as)))
+                        (bad "~a ~a: slot ~d is ~s, not a ~a c-pointer" (getf k :name) (getf decl :name) s ptr as))
+                      (loop for i from (1+ s) to e
+                            for ty = (second (assoc i phys))
+                            unless (and (symbolp ty) (string-equal (nm ty) "ULONG"))
+                              do (bad "~a ~a: slot ~d is ~s, not ulong" (getf k :name) (getf decl :name) i ty))
+                      (unless (and alg talg (string-equal (nm alg) (nm talg)))
+                        (bad "~a ~a: :align ~s does not match the type's ~s" (getf k :name) (getf decl :name) alg talg))))))
+              (when (and prev-end (/= prev-end (1- (length phys))))
+                (bad "~a: the last range ends at ~d but there are ~d physical slots" (getf k :name) prev-end (length phys))))))))
+    (when (zerop checked)
+      (log:error "222 validator: no soa-vector parameter found")
+      (setf ok nil))
+    ok))
+
+;; src/metadata.lisp  (replaced) -- 222: soa-vector branch first.
+(defun get-physical-width (type)
+  "Returns the number of physical ABI slots for TYPE.
+   Cell -> 3, Storage -> 2, user-defined records -> recursively counted, others -> 1.
+   BUG 133 (endeavour 190): an (ARRAY ELEM N) parameter is N x ELEM's width -- codegen passes each
+   element as its own kernel parameter."
+  (cond
+   ;; Endeavour 222: a soa-vector -- PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE.
+   ((%soa-vector-parts type) *soa-vector-physical-width*)
+   ((%storage-handle-type-p type)
+     (let* ((canonical (canonicalize-type-specifier type))
+            (base (if (consp canonical) (first canonical) canonical)))
+       (cond
+        ((and (symbolp base) (string-equal (symbol-name base) "CELL"))
+          3)
+        ((and (symbolp base) (string-equal (symbol-name base) "TENSOR"))
+          ;; 2 (ptr + byte-size) + 3N (offsets, strides, extents) + 1 (length) = 3N+3
+          (let ((n (if (integerp (third canonical))
+                       (third canonical)
+                       (parse-integer (symbol-name (third canonical))))))
+            (+ 3 (* 3 n))))
+        (t 1))))
+   ((or (and (symbolp type) (string-equal (symbol-name type) "STORAGE"))
+        (and (consp type) (string-equal (symbol-name (car type)) "STORAGE")))
+     2)
+   ((%user-record-type-p type)
+     (length (%enumerate-physical-types type)))
+   ((nth-value 1 (%physical-array-split type))
+     (length (%enumerate-physical-types type)))
+   (t 1)))
+
+;; src/metadata.lisp  (replaced) -- 222: soa-vector branch before the record branch.
+(defun generate-physical-signature (sig-or-params)
+  "Generates the physical ABI signature from kernel parameters.
+   Records are flattened to primitive scalar entries.
+   Fixed: tensor address-space is at (fourth canonical) in the positional 6-tuple.
+   BUG 133 (endeavour 190): an (ARRAY ELEM N) parameter is flattened like a record's array member --
+   one entry per element, as codegen passes them."
+  (let ((params (if (typep sig-or-params 'function-signature)
+                    (append (function-signature-implicit-parameters sig-or-params)
+                      (function-signature-parameters sig-or-params))
+                    sig-or-params))
+        (physical-args nil)
+        (current-index 0))
+    (dolist (param params)
+      (let ((type (if (typep param 'parameter-def)
+                      (parameter-def-type param)
+                      param)))
+        (unless (and (symbolp type) (string-equal (symbol-name type) "&OUT"))
+          (cond
+           ;; Endeavour 222: a soa-vector, before the record branch (its mangled name is a record).
+           ;; ABI: PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE.
+           ((%soa-vector-parts type)
+             (let* ((as (or (second (%soa-vector-parts type)) :global))
+                    (ptr-type (strip-package-qualifiers `(c-pointer :address-space ,as))))
+               (push (list current-index ptr-type) physical-args) (incf current-index)
+               (dotimes (_ (1- *soa-vector-physical-width*))
+                 (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index))))
+           ((or (and (symbolp type) (string-equal (symbol-name type) "STORAGE"))
+                (and (consp type) (string-equal (symbol-name (car type)) "STORAGE")))
+             (push (list current-index (strip-package-qualifiers '(c-pointer address-space global))) physical-args)
+             (incf current-index)
+             (push (list current-index (strip-package-qualifiers 'ulong)) physical-args)
+             (incf current-index))
+           ((%storage-handle-type-p type)
+             (let* ((canonical (canonicalize-type-specifier type))
+                    (base (if (consp canonical) (first canonical) canonical)))
+               (cond
+                ((and (symbolp base) (string-equal (symbol-name base) "CELL"))
+                  (push (list current-index (strip-package-qualifiers 'ulong)) physical-args)
+                  (incf current-index)
+                  (push (list current-index (strip-package-qualifiers 'voidp)) physical-args)
+                  (incf current-index)
+                  (push (list current-index (strip-package-qualifiers 'ulong)) physical-args)
+                  (incf current-index))
+                ((and (symbolp base) (string-equal (symbol-name base) "TENSOR"))
+                  ;; ABI: PTR, BYTE_SIZE, OFF_0..N-1, STR_0..N-1, EXT_0..N-1, LENGTH
+                  (let* ((n (if (integerp (third canonical))
+                                (third canonical)
+                                (parse-integer (symbol-name (third canonical)))))
+                         ;; 6-tuple: (tensor elem N ADDR aln ct) — addr positionally at index 3
+                         (as (or (fourth canonical) :global))
+                         (ptr-type (strip-package-qualifiers `(c-pointer :address-space ,as))))
+                    (push (list current-index ptr-type) physical-args) (incf current-index)
+                    (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index)
+                    (dotimes (_ n)
+                      (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index))
+                    (dotimes (_ n)
+                      (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index))
+                    (dotimes (_ n)
+                      (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index))
+                    (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index)))
+                (t
+                  (push (list current-index (strip-package-qualifiers type)) physical-args)
+                  (incf current-index)))))
+           ((or (%user-record-type-p type)
+                (nth-value 1 (%physical-array-split type)))
+             (dolist (prim-type (%enumerate-physical-types type))
+               (push (list current-index (strip-package-qualifiers prim-type)) physical-args)
+               (incf current-index)))
+           (t
+             (push (list current-index (strip-package-qualifiers type)) physical-args)
+             (incf current-index))))))
+    (nreverse physical-args)))
+
+;; src/metadata.lisp  (replaced) -- 222: a soa-vector entry carries :address-space and :align.
+(defun generate-declared-signature-base (sig &optional declared-params)
+  "Generates the declared-signature plist for a kernel's metadata.
+   Omits :access — storage handles are always treated as read-write by hoist code.
+
+   Endeavour 208: generate-declared-signature (below) wraps this; it adds :microfloat to a block
+   operand and its scales vector."
+  (let ((declared-args nil)
+        (current-phys-index 0)
+        (out-mode nil)
+        (params-to-use (or declared-params (function-signature-parameters sig))))
+
+    ;; Count implicit params
+    (dolist (p (function-signature-implicit-parameters sig))
+      (incf current-phys-index (get-physical-width (parameter-def-type p))))
+
+    (dolist (param-def params-to-use)
+      (let* ((name (if (consp param-def) (car param-def) (parameter-def-name param-def)))
+             (type (if (consp param-def) (cdr param-def) (parameter-def-type param-def))))
+
+        (if (and (symbolp name) (string-equal (symbol-name name) "&OUT"))
+            (setf out-mode t)
+            (let* ((width (get-physical-width type))
+                   (start current-phys-index)
+                   (end (+ start (max 0 (1- width))))
+                   (entry (list :name (string-downcase (symbol-name name)))))
+
+              (setf entry (append entry (list :type (strip-package-qualifiers (%host-visible-type type)))))
+              (setf entry (append entry (list :direction (if out-mode :out :in))))
+
+              (when (%storage-handle-type-p type)
+                (let* ((canonical (canonicalize-type-specifier type))
+                       (base (if (consp canonical) (first canonical) canonical))
+                       (is-cell   (and (symbolp base) (string-equal (symbol-name base) "CELL")))
+                       (is-tensor (and (symbolp base) (string-equal (symbol-name base) "TENSOR")))
+                       ;; CELL 3-tuple:   (cell elem ADDR)         — addr at index 2
+                       ;; TENSOR 6-tuple: (tensor elem N ADDR aln ct) — addr at index 3
+                       (as (if (and (consp canonical) is-cell (>= (length canonical) 3))
+                               (nth 2 canonical)
+                               (if (consp canonical)
+                                   (let ((found (member :address-space canonical)))
+                                     (if found (second found) :global))
+                                   :global))))
+                  (setf entry (append entry (list :address-space as)))
+                  (when is-tensor
+                    (let* ((n (if (integerp (third canonical))
+                                  (third canonical)
+                                  (parse-integer (symbol-name (third canonical)))))
+                           ;; TENSOR 6-tuple: (tensor T N addr ALN ct) — aln at index 4
+                           (alg (or (nth 4 canonical) :compact)))
+                      (setf entry (append entry (list :rank n :align alg)))))))
+
+              ;; Endeavour 222: a soa-vector carries its address space and align, like a tensor.
+              (let ((soa (%soa-vector-parts type)))
+                (when soa
+                  (setf entry (append entry (list :address-space (or (second soa) :global)
+                                                  :align (or (third soa) :compact))))))
+              (setf entry (append entry (list :range (list start end))))
+              ;; 179: a reduction output the host must set to the identity before every launch.
+              (let ((launch-init (%reduction-launch-init-for (function-signature-name sig) name)))
+                (when launch-init
+                  (setf entry (append entry (list :launch-init launch-init)))))
+              (push entry declared-args)
+              (incf current-phys-index width)))))
+    (nreverse declared-args)))
+

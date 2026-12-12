@@ -1,0 +1,14 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-222-soa-param-metadata
+;;
+;; Endeavour 222, step 2: a soa-vector may be an &out parameter (design doc: any global Storage
+;; Handle).  Here it sits between two vectors, so a wrong width moves the vector after it.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel k_soa_out (xs &out s out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (soa-vector sample :address-space :global :align :compact)
+                   (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) (~ xs 0)))

@@ -3,7 +3,8 @@
 ;;
 ;; Endeavour 222, D6: members are scalars or small vectors only.  A fixed array member would
 ;; need a nested SoA layout, like a struct member.
-;; Positive control: (xs float4) in place of (xs (array float 4)) compiles.
+;; Positive control: four scalars (x0 float) .. (x3 float) in place of (xs (array float 4)) compiles.
+;; ((xs float4) is the natural spelling, but a struct cannot hold a float4 until BUG 183 is fixed.)
 
 (def-struct probe (xs (array float 4)) (w float))
 
