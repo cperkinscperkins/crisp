@@ -133,3 +133,65 @@ The plist keeps its :name plus every registered key, e.g.
     (format stream "                if (_wanted < (1ULL << 20)) std::cout << ((_wanted + 1023) >> 10) << \"K)\" << std::endl;~%")
     (format stream "                else std::cout << ((_wanted + 1048575) >> 20) << \"M)\" << std::endl;~%")
     (format stream "            }~%")))
+
+
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 222 -- soa-vector parameters.  tests/spec/222-soa-vector/soa-vector.md
+;;;; The compiler writes the layout plan into the parameter's declared entry (:soa-layout, one
+;;;; plist per member: :name :type :size :align :pad-p).  The launcher computes the layout in C++
+;;;; from that plan, with the arithmetic of the compiler's %soa-layout-form -- so the allocation,
+;;;; the fill and the print agree with footprint~ and the (x~ sv) view by construction.
+;;;; ----------------------------------------------------------------------
+
+(defun soa-param-layout (param)
+  "Endeavour 222: the :soa-layout plan of a declared-signature PARAM, or NIL when PARAM is not a
+   soa-vector."
+  (getf param :soa-layout))
+
+(defun %soa-emit-layout-lambda (stream base plan)
+  "Endeavour 222: emits the C++ lambda BASE_field_start(k, pitch) -> uint64_t, the byte start of
+   member K's array for field arrays of PITCH elements; K = the member count gives the footprint.
+   Each array starts at the previous end, aligned up only where the plan's :pad-p says so --
+   the arithmetic of the compiler's %soa-layout-form."
+  (format stream "    auto ~a_field_start = [](int k, uint64_t pitch) -> uint64_t {~%" base)
+  (format stream "        uint64_t off = 0;~%")
+  (loop for p in plan
+        for k from 0
+        do (let ((a (getf p :align)))
+             (when (getf p :pad-p)
+               (format stream "        off = (off + ~d) / ~d * ~d;~%" (1- a) a a))
+             (format stream "        if (k == ~d) return off;   // ~a: ~a, ~d bytes~%"
+                     k (getf p :name) (string-downcase (princ-to-string (getf p :type))) (getf p :size))
+             (format stream "        off += pitch * ~d;~%" (getf p :size))))
+  (format stream "        return off;   // the footprint~%")
+  (format stream "    };~%"))
+
+(defun %soa-member-cpp-type (p)
+  "Endeavour 222: the C++ type of one :soa-layout member plist P."
+  (crisp-type-to-cpp-type (getf p :type)))
+
+(defun %soa-emit-fill (stream base host-var plan n encoder-fn)
+  "Endeavour 222: emits the harness fill of a soa-vector's HOST-VAR (a uint8_t* mirror): every
+   member's field array gets 0 .. N-1, each value converted to the member type -- through the
+   C++ function ENCODER-FN returns for a 16-bit float type, a plain cast otherwise."
+  (loop for p in plan
+        for k from 0
+        do (let* ((cpp (%soa-member-cpp-type p))
+                  (enc (funcall encoder-fn (getf p :type))))
+             (format stream "    for (size_t _i = 0; _i < ~d; _i++) ((~a*)(~a + ~a_field_start(~d, ~d)))[_i] = ~a;~%"
+                     n cpp host-var base k n
+                     (if enc (format nil "~a((float)_i)" enc) (format nil "(~a)_i" cpp))))))
+
+(defun %soa-emit-print (stream base host-var plan n name prefix-fn)
+  "Endeavour 222: emits the print of each member's field array of a soa-vector, one line per
+   member: BUFFER NAME.member: v0 v1 ...  PREFIX-FN gives the C++ print prefix of a member type."
+  (loop for p in plan
+        for k from 0
+        do (let ((cpp (%soa-member-cpp-type p)))
+             (format stream "        std::cout << \"BUFFER ~a.~a: \";~%" name (getf p :name))
+             (format stream "        for (size_t i = 0; i < ~d; i++) {~%" n)
+             (format stream "            std::cout << ~a((~a*)(~a + ~a_field_start(~d, ~d)))[i] << (i == ~d - 1 ? \"\" : \" \");~%"
+                     (funcall prefix-fn (getf p :type)) cpp host-var base k n n)
+             (format stream "        }~%")
+             (format stream "        std::cout << std::endl;~%"))))

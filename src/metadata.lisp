@@ -80,6 +80,11 @@
 ;;; Dependency Collection
 ;;; ---------------------
 
+;; Endeavour 222 -- soa-vector.
+(defparameter *soa-vector-physical-width* 7
+  "Endeavour 222: ABI slots of a soa-vector parameter: PTR, BYTE_SIZE, OFFSET, START, LENGTH,
+   PITCH, STRIDE (the storage parent exploded, then the five ulong fields of the record).")
+
 (defun collect-kernel-dependencies (kernel-names)
   "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
    declared parameter types reach, for the .metacrisp.
@@ -87,7 +92,8 @@
    Endeavour 220: after the original walk, every specialization of a templated alias in a declared
    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
-   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases."
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell)."
   (let ((used-aliases (make-hash-table :test 'eq))
         (used-structs (make-hash-table :test 'eq))
         (seen-types (make-hash-table :test 'equal))
@@ -147,7 +153,10 @@
                            (let ((mangled (mangle-template-struct-name base args)))
                              (when (and (gethash mangled *crisp-structs*)
                                         (not (string-equal (symbol-name mangled) "STORAGE"))
-                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled))))
+                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled)))
+                                        ;; Endeavour 222: a soa-vector is a storage handle, not a user
+                                        ;; record -- its element struct is reached through its arguments.
+                                        (not (alexandria:starts-with-subseq "SOA-VECTOR_" (symbol-name mangled))))
                                    (push mangled work-list))))))))))
     ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
     (labels ((visit (spec)
@@ -522,6 +531,8 @@
    BUG 133 (endeavour 190): an (ARRAY ELEM N) parameter is N x ELEM's width -- codegen passes each
    element as its own kernel parameter."
   (cond
+   ;; Endeavour 222: a soa-vector -- PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE.
+   ((%soa-vector-parts type) *soa-vector-physical-width*)
    ((%storage-handle-type-p type)
      (let* ((canonical (canonicalize-type-specifier type))
             (base (if (consp canonical) (first canonical) canonical)))
@@ -565,6 +576,14 @@
                       param)))
         (unless (and (symbolp type) (string-equal (symbol-name type) "&OUT"))
           (cond
+           ;; Endeavour 222: a soa-vector, before the record branch (its mangled name is a record).
+           ;; ABI: PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE.
+           ((%soa-vector-parts type)
+             (let* ((as (or (second (%soa-vector-parts type)) :global))
+                    (ptr-type (strip-package-qualifiers `(c-pointer :address-space ,as))))
+               (push (list current-index ptr-type) physical-args) (incf current-index)
+               (dotimes (_ (1- *soa-vector-physical-width*))
+                 (push (list current-index (strip-package-qualifiers 'ulong)) physical-args) (incf current-index))))
            ((or (and (symbolp type) (string-equal (symbol-name type) "STORAGE"))
                 (and (consp type) (string-equal (symbol-name (car type)) "STORAGE")))
              (push (list current-index (strip-package-qualifiers '(c-pointer address-space global))) physical-args)
@@ -708,6 +727,13 @@
                            (alg (or (nth 4 canonical) :compact)))
                       (setf entry (append entry (list :rank n :align alg)))))))
 
+              ;; Endeavour 222: a soa-vector carries its address space and align, like a tensor.
+              (let ((soa (%soa-vector-parts type)))
+                (when soa
+                  (setf entry (append entry (list :address-space (or (second soa) :global)
+                                                  :align (or (third soa) :compact)
+                                                  ;; Endeavour 222 step 5: the layout plan, for the hoisters.
+                                                  :soa-layout (%soa-layout-metadata (first soa)))))))
               (setf entry (append entry (list :range (list start end))))
               ;; 179: a reduction output the host must set to the identity before every launch.
               (let ((launch-init (%reduction-launch-init-for (function-signature-name sig) name)))
@@ -960,3 +986,39 @@
                       raw-types)))
         (setf (gethash bwd-k-name *kernel-declared-signatures*) semantic-types)
         semantic-types))))
+
+
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; ===========================================================================================
+
+(defun %soa-vector-parts (type)
+  "Endeavour 222: if TYPE is a soa-vector -- a list form, the canonical (soa-vector S addr align),
+   or the mangled record name SOA-VECTOR_S_ADDR_ALIGN -- returns (list S ADDR ALIGN) with ADDR
+   and ALIGN as keywords (NIL when unspecified).  Otherwise NIL."
+  (flet ((kw (x) (and x (symbolp x) (intern (string-upcase (symbol-name x)) :keyword)))
+         (soa-head-p (x) (and (consp x) (symbolp (first x)) (first x)
+                              (string-equal (symbol-name (first x)) "SOA-VECTOR"))))
+    (let ((form (cond
+                  ((soa-head-p type)
+                   (ignore-errors (expand-storage-handle-type-specifier type)))
+                  ((and type (symbolp type) (not (keywordp type))
+                        (let ((n (symbol-name type)))
+                          (and (> (length n) 11) (string-equal (subseq n 0 11) "SOA-VECTOR_"))))
+                   (ignore-errors (unmangle-template-struct-name type)))
+                  (t nil))))
+      (when (soa-head-p form)
+        (list (second form) (kw (third form)) (kw (fourth form)))))))
+
+(defun %soa-layout-metadata (struct-name)
+  "Endeavour 222: the layout plan of STRUCT-NAME (%soa-layout-plan) for a .metacrisp declared
+   entry: one plist per runtime member, (:name \"x\" :type float :size 4 :align 4 :pad-p nil),
+   type symbols stripped of their package so the hoisters can read them."
+  (mapcar (lambda (p)
+            (let ((m (%soa-find-member struct-name (getf p :name))))
+              (list :name (string-downcase (symbol-name (getf p :name)))
+                    :type (strip-package-qualifiers (second m))
+                    :size (getf p :size)
+                    :align (getf p :align)
+                    :pad-p (and (getf p :pad-p) t))))
+          (%soa-layout-plan struct-name)))

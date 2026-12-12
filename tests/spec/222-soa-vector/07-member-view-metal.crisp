@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 3 6 9
+;; HOIST-EXPECT: BUFFER n: 4 4 4 4
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, step 4: (m~ sv) is member m's whole field array -- a vector view over the
+;; soa-vector's storage (D2: :compact-offset here).  It is an ordinary vector: loop-vector-stride
+;; walks it, ~ reads it, length~ is the soa-vector's length.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_view (sv &out out n)
+  (declare #'((soa-vector sample :address-space :global :align :compact-offset)
+              &out (vector float :address-space :global :align :compact)
+              (vector ulong :address-space :global :align :compact)))
+  (let ((ws (w~ sv)))
+    (loop-vector-stride ws (i)
+      (set! (~ out i) (* 3.0 (~ ws i)))
+      (set! (~ n i) (length~ ws)))))

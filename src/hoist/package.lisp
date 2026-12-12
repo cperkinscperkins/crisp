@@ -79,4 +79,7 @@
    #:%193-read-metacrisp-section
    #:%193-c-string
    #:%193-emit-log-value
-   #:%193-emit-log-decode))
+   #:%193-emit-log-decode
+   ;; Endeavour 222: soa-vector parameters
+   #:soa-param-layout #:%soa-emit-layout-lambda #:%soa-member-cpp-type
+   #:%soa-emit-fill #:%soa-emit-print))

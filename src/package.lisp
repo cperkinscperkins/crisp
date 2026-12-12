@@ -298,10 +298,12 @@
    ;; Built-in Types
    #:cell
    #:tensor
+   #:soa-vector              ; endeavour 222
    #:storage
    #:type
    #:make-scratch-cell
    #:make-scratch-vector
+   #:make-scratch-soa-vector   ; endeavour 222
    #:make-scratch-matrix
    #:make-scratch-tensor
    ;; storage-handle rings (138 — pipelining)
@@ -333,6 +335,7 @@
    #:bytes~ #:sizeof #:base-ptr~
    ;; Tensor accessors
    #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+   #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
    ;; Matrix helpers
    #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
    ;; Matrix layout enum
@@ -498,6 +501,7 @@
                 #:type
                 #:make-scratch-cell
                 #:make-scratch-vector
+                #:make-scratch-soa-vector   ; endeavour 222
                 #:make-scratch-matrix
                 #:make-scratch-tensor
                 ;; storage-handle rings (138 — pipelining)
@@ -536,6 +540,7 @@
                 #:bool #:to-bool          ; endeavour 219
                 #:cell
                 #:tensor
+                #:soa-vector              ; endeavour 222
                 #:storage #:c-pointer #:voidp
                 #:uchar #:ushort #:uint #:ulong
                 #:half #:bfloat16 #:float #:double
@@ -565,6 +570,7 @@
                 #:bytes~ #:sizeof #:base-ptr~ #:base-ptr~
                 ;; Tensor accessors
                 #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+                #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
                 ;; Matrix helpers
                 #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
                 ;; Matrix layout enum
@@ -706,15 +712,17 @@
    #:half #:bfloat16 #:float #:double
 
    ;; Loops
-   #:loop-vector-stride #:loop-soa-stride
+   #:loop-vector-stride #:loop-soa-stride #:get-struct   ; get-struct: endeavour 222
    #:thread-stride #:workgroup-stride
    #:dotimes #:dotimes*
 
    ;; Memory
    #:vector #:matrix #:tensor
+   #:soa-vector              ; endeavour 222
    ;; Storage Handle
    #:make-scratch-cell
    #:make-scratch-vector
+   #:make-scratch-soa-vector   ; endeavour 222
    #:make-scratch-matrix
    #:make-scratch-tensor
    ;; storage-handle rings (138 — pipelining)
@@ -733,6 +741,7 @@
    #:bytes~ #:sizeof #:base-ptr~
    ;; Tensor accessors
    #:num-dims~ #:length~ #:strides~ #:extents~ #:contiguous-term~
+   #:start~ #:pitch~ #:stride~ #:footprint~   ; endeavour 222: soa-vector accessors
    ;; Matrix helpers
    #:num-rows #:num-cols #:get-layout #:transpose #:transpose! #:col #:row
    ;; Matrix layout enum

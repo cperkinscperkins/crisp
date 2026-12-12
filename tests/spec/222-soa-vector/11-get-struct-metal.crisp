@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 3 6 9
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, step 6: (get-struct sv i) gathers element i of every field array into one new
+;; struct value (the design doc: "this requires creation of a new structure to hold the value").
+;; The harness fills both arrays with 0 1 2 3: out = x + 2w = 3i.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_get_struct (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+         (s (get-struct sv i)))
+    (set! (~ out i) (+ (x~ s) (* 2.0 (w~ s))))))

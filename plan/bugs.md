@@ -5091,3 +5091,45 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         plain def-type of the same type: the import became an export.  FIX: visit-toplevel-form runs
         valid-type-p on every storage-handle type a def-kernel (before it explodes its handles) or
         def-function declares -- the same call, at the same point, as def-type.  Spec 220/08.
+[ ] 183 A def-struct (OR def-record) WITH A SMALL-VECTOR MEMBER (float4, float3 ...) CANNOT BE DEFINED.
+        Found 2026-12-11 (endeavour 222, soa-vector; predates 222).  The design doc allows small vectors as
+        struct members, and soa-vector (D6) relies on it.  Any struct or record with one fails to compile:
+            (def-struct body (pos float4) (mass float))     ; or (vel float3); or def-record
+        -> "Could not resolve all struct definitions. cycles or unknown types detected: (BODY BODY)".
+        The same kernel with (px float) in place of the float4 compiles (control).
+        MEASURED: get-native-size and get-native-base-alignment (structs.lisp) have no device-vector case:
+        (get-native-size 'float4) -> "Unknown type for size: FLOAT4", and the same for alignment.
+        register-struct-definition catches that error and defers the struct (*defer-struct-validation*);
+        finalize-struct-definitions then reports the misleading "cycles or unknown types".  So there are two
+        problems: the missing case, and the deferral swallowing the real error.
+        NO spec anywhere has a struct with a small-vector member, so this path was never exercised.
+        BEFORE FIXING, understand (open questions):
+          - size / alignment of a 3-wide vector: LLVM's alloc size of <3 x float> is 16 (and view indexing
+            strides by llvm-size-of), but the registry records float3 as 96 bits.  Which governs a struct
+            member's offset?  (222's %soa-field-layout uses the LLVM alloc size: float3 = 16, half3 = 8.)
+          - does compute-native-layout's offset agree with the LLVM struct type ensure-struct-llvm-type
+            builds?  If LLVM pads <3 x float> to 16 and the native layout says 12, every later field moves.
+          - the host side: the hoist's C struct and its float3 typedef must have the same layout.
+          - records (compute-record-layout) and the struct-at-kernel-boundary / shadow-struct A|D paths.
+        Repros: put_temp_files_here/222/bug183/{a-struct-float4, b-struct-float3, c-record-float4,
+        d-struct-scalars-control}.crisp.  Blocked: 222's unit tests small-vector-members-accepted and
+        layout-small-vectors (soa-vector-types.unit.lisp).
+
+[ ] 184 THE L0 / CUDA LAUNCHERS SILENTLY SKIP A KERNEL PARAMETER WHOSE TYPE THEY DO NOT RECOGNISE.
+        Found 2026-12-12 (endeavour 222, step 5).  generate-kernel-arguments-with-usm (src/hoist-l0/main.lisp)
+        and its CUDA twin end in a COND with no fall-through arm: a soa-vector parameter (before 222 taught
+        them) matched no branch, emitted nothing, and every LATER argument shifted down -- `out` landed in the
+        soa-vector's PTR slot.  The C++ compiled; nothing named the problem.  Same family as BUG 181 (a
+        templated def-type that set up no arguments, silently).  FIX (not done): an (t (error ...)) arm
+        naming the parameter and its type -- check every branch first: today a param type that legitimately
+        needs no argument would also land there.
+
+[x] 185 A VIEW TYPE FIRST MET INSIDE A KERNEL BODY, BUILT WITH %marshall-tensor, NEVER GOT ITS ACCESSORS.
+        Found + FIXED 2026-12-12 (endeavour 222, step 4).  BUG 182's sibling: (w~ sv) builds a
+        (tensor float 1 :global :compact-offset :last) view with %marshall-tensor; then length~ of it was an
+        IMPORT and zeKernelCreate failed 0x78000018 (ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).  CAUSE:
+        %marshall-tensor -> %ensure-storage-struct-instantiated EVALs the template, which registers the
+        accessors without compiling them; valid-type-p (182's fix) compiles them, but no one called it for
+        a type that exists only in the body.  FIX (222 overlay): the soa member access calls
+        valid-parameterized-type-p on the view type before %marshall-tensor expands.  Spec 222/07.
+        Any OTHER new caller of %marshall-tensor with a body-only type would hit the same.

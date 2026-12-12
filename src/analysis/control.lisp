@@ -2630,6 +2630,7 @@
   "Analyzes (length~ arr).
    For (array T N): returns compile-time constant N as ulong literal.
    For tensor/vector/matrix types: dispatches to the runtime length~ accessor.
+   Endeavour 222: so does a soa-vector (its record's length field, in elements).
    Signals crisp-compiler-error if argument is none of the above."
   (unless (= (length expr) 2)
     (error 'crisp-compiler-error
@@ -2658,6 +2659,10 @@
                                (symbolp (first expanded))
                                (string-equal (symbol-name (first expanded)) "TENSOR"))))))
     (cond
+     ;; Endeavour 222: soa-vector -- the record's runtime length~ accessor
+     ((%soa-vector-parts (resolve-type-alias arg-type))
+       (log:info "length~~: soa-vector type ~a -> delegating to runtime accessor" arg-type)
+       (analyze-function-call 'length~ expr env context location))
      ;; Tensor / vector / matrix: delegate to the runtime length~ accessor
      (is-tensor
        (log:info "length~~: tensor/vector/matrix type ~a -> delegating to runtime accessor" arg-type)
@@ -2675,7 +2680,7 @@
      ;; Neither: error
      (t
        (error 'crisp-compiler-error
-         :message (format nil "length~~ requires an (array T N), tensor, vector, or matrix type, got ~a"
+         :message (format nil "length~~ requires an (array T N), tensor, vector, matrix or soa-vector type, got ~a"
                     arg-type)
          :source-location location)))))
 
@@ -6358,3 +6363,26 @@
     (if (and se te (%208-block-info se) (%208-sym= te "UCHAR"))
         (log:debug "208 ~a: block codes ~a (~a) staged as bytes into ~a" op-name src se tile)
         (%tlc-check-elem-match-base src tile env op-name location))))
+
+
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; ===========================================================================================
+
+(defun analyze-loop-soa-stride-expression (expr env context location)
+  "Endeavour 222: (loop-soa-stride sv (i) body...) -- each thread gets its indices into the
+   soa-vector SV, exactly as loop-vector-stride over one of its field arrays (they all have
+   length~ sv): it IS (loop-vector-stride (m1~ sv) (i) body...), m1 the struct's first member.
+   Declarations (unroll ...) pass through; the stream default is sized by m1's type."
+  (unless (and (>= (length expr) 3) (listp (third expr)) (= (length (third expr)) 1)
+               (symbolp (first (third expr))))
+    (error 'crisp-compiler-error
+           :message "Malformed loop-soa-stride: expected (loop-soa-stride SOA-VECTOR (VAR) BODY...)"
+           :source-location location))
+  (let* ((sv-form (second expr))
+         (parts   (%soa-operand-parts sv-form env context location "loop-soa-stride"))
+         (first-m (first (%soa-runtime-members (find-struct-definition-by-name (first parts)))))
+         (lvs     (intern "LOOP-VECTOR-STRIDE" :crisp-language))
+         (form    `(,lvs (,(%soa-accessor-symbol (first first-m)) ,sv-form) ,@(cddr expr))))
+    (log:debug "222: loop-soa-stride over ~s => loop-vector-stride over ~s" sv-form (second form))
+    (analyze-expression form env context location)))

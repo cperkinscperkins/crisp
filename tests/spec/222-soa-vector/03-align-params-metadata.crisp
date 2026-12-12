@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--metadata] : validate-222-soa-param-metadata
+;; SKIP-WITH[--differentiate]: "222 step 9 (A|D): a soa-vector input is not yet seen as differentiable"
+;;
+;; Endeavour 222, step 2: :compact-offset and :strided soa-vector parameters.  The ABI is the same
+;; 7 slots for every align (D1: :compact merely promises offset 0, start 0, pitch = length and
+;; stride 1); the .metacrisp records each one's :align.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel k_soa_aligns (a b &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact-offset)
+              (soa-vector sample :address-space :global :align :strided)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

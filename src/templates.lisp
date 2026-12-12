@@ -243,11 +243,25 @@
 
 
 
+(defun %soa-canonical-template-sig (sig)
+  "Endeavour 222: a template signature type (soa-vector S :address-space A :align L) in its
+   canonical positional form (soa-vector S A L) -- the shape an unmangled soa-vector argument type
+   has, so match-template-arg can infer S.  Any other SIG is returned unchanged."
+  (if (and (consp sig) (symbolp (first sig))
+           (string-equal (symbol-name (first sig)) "SOA-VECTOR")
+           (some #'keywordp (cddr sig)))
+      (let ((canon (ignore-errors (%expand-soa-vector-type-specifier (second sig) (cddr sig) sig))))
+        (if canon
+            (progn (log:debug "222: template signature ~s matched as ~s" sig canon) canon)
+            sig))
+      sig))
+
 (defun match-template-arg (raw-sig-type arg-type inference-map template-params)
   "Recursively matches sig-type against arg-type, updating inference-map.
    FIX: Resolves type aliases (e.g., FC-INT -> (FAKE-CELL INT ...)) before matching
-   list structures, so def-type aliases work with template inference."
-  (let ((sig-type (normalize-template-sig-type raw-sig-type)))
+   list structures, so def-type aliases work with template inference.
+   Endeavour 222: a soa-vector signature is matched in its canonical positional form."
+  (let ((sig-type (normalize-template-sig-type (%soa-canonical-template-sig raw-sig-type))))
     (cond
      ;; 1. Template Parameter (e.g. T)
      ((member sig-type template-params)

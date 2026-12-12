@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "has the name of a soa-vector property"
+;;
+;; Endeavour 222, D7: (length~ sv) is the soa-vector's length.  A struct member called length
+;; would make it ambiguous with the member's field array, so such a struct is not a soa-vector
+;; element.  Positive control: the same struct with (len float) compiles.
+
+(def-struct sample (x float) (length float))
+
+(def-kernel k_samples (s &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

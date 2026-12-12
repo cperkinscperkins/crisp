@@ -182,6 +182,14 @@ Use the `TEST-HOIST[L0]` and `HOIST-EXPECT` for that.
 Additionally, the `--differentiate` pass can ALSO be tested on metal using the `VERIFY-AUTODIFF` directive (and its expectation)
 
 
+Docker for OneAPI and NVCC
+--------------------------
+
+This Windows machine does not have MSVC nor OneAPI installed. But it does have Docker Desktop, so for benchmarking and other comparisons to MKL, SYCL-TLA, OneDNN etc we use docker.
+
+We also have the container for the CUDA development tools. We can use that to compile with NVCC etc if needed. But "on metal" CUDA testing requires renting machines from runpod.io. You shoul have the MCP for that and be able to rent (see below).
+
+
 Exploiting Lisp MCP
 -------------------
 Via MCP (see below for exact instructions) you are able to connect directly to SBCL. This means

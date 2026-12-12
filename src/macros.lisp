@@ -2757,3 +2757,32 @@ processes float inputs — integer tensor inputs contribute zero gradient."
       (log:debug "def-microfloat-block ~a expands to:~%~a" nm src)
       (let ((*package* (find-package :crisp-language)))
         (read-from-string src)))))
+
+
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- make-scratch-soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; A macro, so pass 1 (scan-form macroexpands) registers the implicit scratch buffer exactly as
+;;;; for make-scratch-vector, under the let binding's name.
+;;;; ===========================================================================================
+
+(defmacro make-scratch-soa-vector (struct-type n &key (address-space :local))
+  "Endeavour 222: a scratch soa-vector of N elements of the def-struct STRUCT-TYPE, workgroup
+   :local by default (:global allowed, as for make-scratch-vector).  It is :compact: offset 0,
+   start 0, pitch = length = N, stride 1.  Its storage is an implicit scratch buffer of
+   footprint(N) bytes, 8-byte aligned.  N must be a compile-time integer."
+  (let ((nn (%fold-scratch-size-expr n)))
+    (unless (and (integerp nn) (plusp nn))
+      (error 'crisp-compiler-error
+             :message (format nil "make-scratch-soa-vector: the length must be a positive compile-time integer, got ~s" n)))
+    (unless (member address-space '(:local :global))
+      (error 'crisp-compiler-error
+             :message (format nil "make-scratch-soa-vector: :address-space must be :local or :global, got ~s" address-space)))
+    (%check-soa-vector-element struct-type (list 'soa-vector struct-type))
+    (let* ((footprint (nth-value 1 (%soa-field-layout struct-type nn)))
+           (words     (max 1 (ceiling footprint 8)))
+           (mvs       (find-symbol "MAKE-SCRATCH-VECTOR" :crisp.compiler))
+           (ulong-sym (find-symbol "ULONG" :crisp.compiler)))
+      (log:debug "222: make-scratch-soa-vector ~s ~d ~s -> footprint ~d bytes, ~d ulong words"
+                 struct-type nn address-space footprint words)
+      `(%soa-over-scratch ,struct-type ,address-space ,nn
+                          (,mvs ,ulong-sym ,words :address-space ,address-space)))))

@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "the length must be a positive compile-time integer"
+;;
+;; Endeavour 222, step 7: a scratch soa-vector's footprint is allocated by the hoisting code, so its
+;; length must be known at compile time (a literal, or an expression that folds, like (* 2 8)).
+;; :match-workgroup-size and friends are not supported for a soa-vector yet.
+;; Positive control: (make-scratch-soa-vector sample 4) compiles.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel k_samples (n &out out)
+  (declare #'(ulong &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (let ((tile (make-scratch-soa-vector sample n)))
+    (set! (x~ tile 0) 1.0)
+    (set! (~ out 0) (x~ tile 0))))

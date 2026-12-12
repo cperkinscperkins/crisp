@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "soa-vector element type must be a def-struct"
+;;
+;; Endeavour 222, D6: a soa-vector is defined over structs only.  A scalar element has no
+;; members to split into arrays; a (vector float ...) is what is wanted.
+;; Positive control: the same kernel over (vector float ...) compiles.
+
+(def-kernel k_scalars (s &out out)
+  (declare #'((soa-vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 3 6 9
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, steps 4-5: a struct whose members differ in size, so the field arrays need
+;; padding.  For 4 elements (D1):  c char   : 0  .. 4
+;;                                 f float  : 4  .. 20    (4 is already 4-aligned)
+;;                                 d double : 24 .. 56    (20 aligned up to 8)
+;; The launcher and the kernel must agree on those starts: out = c + f + d = 3i.
+
+(def-struct mixed (c char) (f float) (d double))
+
+(def-kernel soa_mixed (sv &out out)
+  (declare #'((soa-vector mixed :address-space :global :align :compact)
+              &out (vector double :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (to-double (c~ sv i)) (to-double (f~ sv i)) (d~ sv i)))))

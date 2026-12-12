@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "soa-vector element type must be a def-struct"
+;;
+;; Endeavour 222, D6: a soa-vector is defined over def-struct only.  There is no soa-vector
+;; of a def-record (design doc, records section).
+;; Positive control: the same kernel with (def-struct pair ...) instead of def-record compiles.
+
+(def-record pair (x float) (y float))
+
+(def-kernel k_pairs (s &out out)
+  (declare #'((soa-vector pair :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :set-to 4))
+  (set! (~ out 0) 1.0))

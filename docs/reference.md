@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-10T06:05:48.890322Z
+Generated on 2026-12-12T18:42:07.356173Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -735,7 +735,7 @@ Generated on 2026-12-10T06:05:48.890322Z
 ### DEFUN `ANALYZE-LENGTH-TILDE-EXPRESSION`
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
-  > Analyzes (length~ arr).  >    For (array T N): returns compile-time constant N as ulong literal.  >    For tensor/vector/matrix types: dispatches to the runtime length~ accessor.  >    Signals crisp-compiler-error if argument is none of the above.
+  > Analyzes (length~ arr).  >    For (array T N): returns compile-time constant N as ulong literal.  >    For tensor/vector/matrix types: dispatches to the runtime length~ accessor.  >    Endeavour 222: so does a soa-vector (its record's length field, in elements).  >    Signals crisp-compiler-error if argument is none of the above.
 
 
 ---
@@ -1469,6 +1469,13 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(SRC TILE ENV OP-NAME LOCATION)`
 
   > Endeavour 208 phase 4 wrapper.  A matrix of a microfloat block holds its packed codes, and the  >    source rewrite stages them into a uchar tile: that pair is the byte copy it looks like, so it is  >    accepted.  Every other pair goes to BUG 057's check.
+
+
+---
+### DEFUN `ANALYZE-LOOP-SOA-STRIDE-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 222: (loop-soa-stride sv (i) body...) -- each thread gets its indices into the  >    soa-vector SV, exactly as loop-vector-stride over one of its field arrays (they all have  >    length~ sv): it IS (loop-vector-stride (m1~ sv) (i) body...), m1 the struct's first member.  >    Declarations (unroll ...) pass through; the stream default is sized by m1's type.
 
 
 ---
@@ -3894,7 +3901,7 @@ Generated on 2026-12-10T06:05:48.890322Z
 ### DEFUN `ANALYZE-INCOMPLETE-TYPE-ACCESSOR`
 - **Args**: `(OP EXPR ENV CONTEXT LOCATION)`
 
-  > Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).  >    Returns a semantic-node (literal) if resolved, or NIL if not applicable.  >   >    Fix: float values now return value-type 'float instead of 'quote.
+  > Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).  >    Returns a semantic-node (literal) if resolved, or NIL if not applicable.  >   >    Fix: float values now return value-type 'float instead of 'quote.  >    Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access).
 
 
 ---
@@ -4132,6 +4139,48 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
   > Analyzes (transpose! M). Expands to (set! M (transpose M)).  >    Signals a type error if M's type is :compact (result is :strided, incompatible).
+
+
+---
+### DEFUN `ANALYZE-%SOA-LAYOUT-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 222: analyzes the internal (%soa-layout S pitch [member]) -- the byte start of  >    MEMBER's array in a soa block of struct S with field arrays of PITCH elements, or with no  >    member the block's footprint.  Expands to plain ulong arithmetic (%soa-layout-form) and  >    analyzes that.  Written by the system templates (footprint~), not by users.
+
+
+---
+### DEFUN `%222-SOA-MEMBER-ACCESS`
+- **Args**: `(OP MEMBER-NAME EXPR OBJ-TYPE ENV CONTEXT LOCATION)`
+
+  > Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element  >    struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and  >    (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not  >    a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).  >    The view's tensor type is instantiated through the compiler first, so its accessors are  >    compiled into the module even when the type appears nowhere else.
+
+
+---
+### DEFUN `%SOA-OPERAND-PARTS`
+- **Args**: `(FORM ENV CONTEXT LOCATION WHO)`
+
+  > Endeavour 222: analyzes FORM and returns its soa-vector parts (S addr align), or signals a  >    crisp-compiler-error naming WHO when FORM is not a soa-vector.
+
+
+---
+### DEFUN `%SOA-ACCESSOR-SYMBOL`
+- **Args**: `(MEMBER-NAME)`
+
+  > Endeavour 222: the NAME~ accessor symbol for MEMBER-NAME, in MEMBER-NAME's package (where  >    the struct's own accessors live).
+
+
+---
+### DEFUN `ANALYZE-GET-STRUCT-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 222: (get-struct sv i) -- element I of the soa-vector SV as a new struct value,  >    gathered member by member: (%construct-struct S (m1~ sv i) ...).  SV must be free of side  >    effects (it is evaluated once per member).
+
+
+---
+### DEFUN `ANALYZE-%SOA-OVER-SCRATCH-EXPRESSION`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N  >    elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.  >    The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd  >    template leaves its accessors uncompiled).
 
 
 ---
@@ -9195,6 +9244,12 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `%222-REGISTER-SOA-VECTOR-RECORD`
+
+  > Endeavour 222 (D1, D5): registers the builtin soa-vector record template and its  >    system-generated bytes~ / footprint~, and footprint~ for tensor.  >    offset is in BYTES (the soa block's start in parent); start, length, pitch and stride are in  >    ELEMENTS.  :compact = offset 0, start 0, pitch = length, stride 1.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\enums.lisp`
 
 ### DEFMACRO `DEF-ENUMERATION`
@@ -9978,6 +10033,13 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `%CUDA-EMIT-SOA-ARG`
+- **Args**: `(STREAM PARAM PARAM-NAME ARG-INDEX)`
+
+  > Endeavour 222: emit the 7 kernel arguments of a soa-vector parameter -- PTR, BYTE_SIZE,  >    OFFSET (bytes), START, LENGTH, PITCH, STRIDE -- over ONE device buffer of footprint bytes.  >    The harness view is compact (offset 0, start 0, pitch = length = 4, stride 1), also for a  >    :strided parameter, as for a tensor.  Every member's field array is filled with 0 .. 3.  >    The layout comes from the declared entry's :soa-layout, through the C++ lambda  >    NAME_field_start (src/hoist/common.lisp).  Returns (values next-arg-index arg-names alloc).
+
+
+---
 ### DEFUN `%CUDA-EMIT-STRUCT-ARG`
 - **Args**: `(STREAM PARAM-NAME PARAM-TYPE ALIASES ARG-INDEX)`
 
@@ -10719,6 +10781,13 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `%L0-EMIT-SOA-ARG`
+- **Args**: `(STREAM PARAM PARAM-NAME CONTEXT-VAR DEVICE-VAR ARG-INDEX)`
+
+  > Endeavour 222: emit the 7 kernel arguments of a soa-vector parameter -- PTR, BYTE_SIZE,  >    OFFSET (bytes), START, LENGTH, PITCH, STRIDE -- over ONE device buffer of footprint bytes.  >    The harness view is compact (offset 0, start 0, pitch = length = 4, stride 1), also for a  >    :strided parameter, as for a tensor.  Every member's field array is filled with 0 .. 3.  >    The layout comes from the declared entry's :soa-layout, through the C++ lambda  >    NAME_field_start (src/hoist/common.lisp).  Returns (values next-arg-index allocation).
+
+
+---
 ### DEFUN `%L0-EMIT-STRUCT-ARG`
 - **Args**: `(STREAM PARAM PARAM-NAME PARAM-TYPE ALIASES ARG-INDEX)`
 
@@ -11031,6 +11100,41 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(STREAM)`
 
   > Endeavour 193.  C++ that decodes the host copy of the log (uint32_t* _log) with the site table  >    and prints each message as LOG <file>:<line> group <g> local <l>: <message>, then LOG FULL if  >    the launch claimed more than the capacity.
+
+
+---
+### DEFUN `SOA-PARAM-LAYOUT`
+- **Args**: `(PARAM)`
+
+  > Endeavour 222: the :soa-layout plan of a declared-signature PARAM, or NIL when PARAM is not a  >    soa-vector.
+
+
+---
+### DEFUN `%SOA-EMIT-LAYOUT-LAMBDA`
+- **Args**: `(STREAM BASE PLAN)`
+
+  > Endeavour 222: emits the C++ lambda BASE_field_start(k, pitch) -> uint64_t, the byte start of  >    member K's array for field arrays of PITCH elements; K = the member count gives the footprint.  >    Each array starts at the previous end, aligned up only where the plan's :pad-p says so --  >    the arithmetic of the compiler's %soa-layout-form.
+
+
+---
+### DEFUN `%SOA-MEMBER-CPP-TYPE`
+- **Args**: `(P)`
+
+  > Endeavour 222: the C++ type of one :soa-layout member plist P.
+
+
+---
+### DEFUN `%SOA-EMIT-FILL`
+- **Args**: `(STREAM BASE HOST-VAR PLAN N ENCODER-FN)`
+
+  > Endeavour 222: emits the harness fill of a soa-vector's HOST-VAR (a uint8_t* mirror): every  >    member's field array gets 0 .. N-1, each value converted to the member type -- through the  >    C++ function ENCODER-FN returns for a 16-bit float type, a plain cast otherwise.
+
+
+---
+### DEFUN `%SOA-EMIT-PRINT`
+- **Args**: `(STREAM BASE HOST-VAR PLAN N NAME PREFIX-FN)`
+
+  > Endeavour 222: emits the print of each member's field array of a soa-vector, one line per  >    member: BUFFER NAME.member: v0 v1 ...  PREFIX-FN gives the C++ print prefix of a member type.
 
 
 ---
@@ -12166,6 +12270,13 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFMACRO `MAKE-SCRATCH-SOA-VECTOR`
+- **Args**: `(STRUCT-TYPE N &KEY (ADDRESS-SPACE LOCAL))`
+
+  > Endeavour 222: a scratch soa-vector of N elements of the def-struct STRUCT-TYPE, workgroup  >    :local by default (:global allowed, as for make-scratch-vector).  It is :compact: offset 0,  >    start 0, pitch = length = N, stride 1.  Its storage is an implicit scratch buffer of  >    footprint(N) bytes, 8-byte aligned.  N must be a compile-time integer.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\main.lisp`
 
 ### DEFUN `PRINT-COMPILER-ERROR`
@@ -13072,6 +13183,13 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `VALIDATE-222-SOA-PARAM-METADATA`
+- **Args**: `(METADATA-PATH)`
+
+  > Endeavour 222 spec validator.  METADATA-PATH is a .metacrisp path, or a list of them.  >    For every kernel parameter whose :type is a soa-vector:  >      - its :range spans 7 slots (PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE);  >      - the physical signature has (c-pointer :address-space AS) at the range start, AS being the  >        parameter's :address-space, then 6 ulongs;  >      - its :align is the :align of its :type.  >    For every kernel: the declared ranges are contiguous and end at the last physical slot.  >    Fails if no soa-vector parameter was checked.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\metadata.lisp`
 
 ### DEFUN `%MODULE-USES-CLUSTER-REACH-P`
@@ -13100,10 +13218,16 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(METADATA-PATH)`
 
 ---
+### DEFPARAMETER `*SOA-VECTOR-PHYSICAL-WIDTH*`
+
+  > Endeavour 222: ABI slots of a soa-vector parameter: PTR, BYTE_SIZE, OFFSET, START, LENGTH,  >    PITCH, STRIDE (the storage parent exploded, then the five ulong fields of the record).
+
+
+---
 ### DEFUN `COLLECT-KERNEL-DEPENDENCIES`
 - **Args**: `(KERNEL-NAMES)`
 
-  > Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their  >    declared parameter types reach, for the .metacrisp.  >   >    Endeavour 220: after the original walk, every specialization of a templated alias in a declared  >    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the  >    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is  >    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+  > Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their  >    declared parameter types reach, for the .metacrisp.  >   >    Endeavour 220: after the original walk, every specialization of a templated alias in a declared  >    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the  >    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is  >    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.  >    Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
 
 
 ---
@@ -13278,6 +13402,20 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(BWD-K-NAME)`
 
   > Reads BWD-K-NAME's entry in *kernel-declared-signatures*, resolves  >    aliases to inline types, and updates the entry in place.
+
+
+---
+### DEFUN `%SOA-VECTOR-PARTS`
+- **Args**: `(TYPE)`
+
+  > Endeavour 222: if TYPE is a soa-vector -- a list form, the canonical (soa-vector S addr align),  >    or the mangled record name SOA-VECTOR_S_ADDR_ALIGN -- returns (list S ADDR ALIGN) with ADDR  >    and ALIGN as keywords (NIL when unspecified).  Otherwise NIL.
+
+
+---
+### DEFUN `%SOA-LAYOUT-METADATA`
+- **Args**: `(STRUCT-NAME)`
+
+  > Endeavour 222: the layout plan of STRUCT-NAME (%soa-layout-plan) for a .metacrisp declared  >    entry: one plist per runtime member, (:name "x" :type float :size 4 :align 4 :pad-p nil),  >    type symbols stripped of their package so the hoisters can read them.
 
 
 ---
@@ -15948,6 +16086,55 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `%SOA-MEMBER-SIZE-ALIGN`
+- **Args**: `(TYPE)`
+
+  > Endeavour 222: (values size align) in bytes of a soa-vector member TYPE.  >    A small vector takes its LLVM alloc size -- the store size rounded up to a power of two  >    (float3 = 16, half3 = 8) -- and is aligned to it; this is the stride view indexing uses.  >    A scalar takes its native size and alignment.
+
+
+---
+### DEFUN `%SOA-LAYOUT-PLAN`
+- **Args**: `(STRUCT-NAME)`
+
+  > Endeavour 222 (D1): the SoA layout plan of STRUCT-NAME, one plist per runtime member in  >    declaration order: (:name N :size BYTES :align BYTES :pad-p BOOL).  :pad-p is NIL when the  >    member's array start is already aligned for ANY pitch -- every earlier member's size is a  >    multiple of this member's alignment -- so the aligning-up arithmetic can be left out.  >    The one source for %soa-field-layout (numbers) and %soa-layout-form (a Crisp form).
+
+
+---
+### DEFUN `%SOA-FIELD-LAYOUT`
+- **Args**: `(STRUCT-NAME PITCH)`
+
+  > Endeavour 222 (D1, D5): the SoA layout of STRUCT-NAME for field arrays of PITCH elements.  >    Returns (values FIELD-STARTS FOOTPRINT), in bytes from the (16-byte aligned) block base:  >    the arrays in declaration order, each aligned up to its member's natural alignment, and the  >    footprint = the end of the last array.  Numeric twin of %soa-layout-form; both read  >    %soa-layout-plan, so footprint~, the (x~ sv) field view and the hoisting code agree.
+
+
+---
+### DEFUN `%SOA-ULONG-LITERAL`
+- **Args**: `(N)`
+
+  > Endeavour 222: the Crisp ulong literal symbol for the non-negative integer N (e.g. 4UL).  >    Typed literals are parsed by symbol name, so the package does not matter; crisp.compiler is  >    used so that nothing is minted in crisp-language.
+
+
+---
+### DEFUN `%SOA-LAYOUT-FORM`
+- **Args**: `(STRUCT-NAME PITCH-FORM &OPTIONAL MEMBER)`
+
+  > Endeavour 222 (D1): a Crisp form computing, in bytes from the soa block base, the start of  >    MEMBER's array (a member name, compared by name) -- or, with no MEMBER, the footprint (the end  >    of the last array) -- for field arrays of PITCH-FORM elements (a ulong Crisp expression).  >    Each start is the previous end aligned up, (* (/ (+ end a-1) a) a), only where  >    %soa-layout-plan says it is needed.  Signals crisp-compiler-error for an unknown MEMBER.
+
+
+---
+### DEFUN `%SOA-FIND-MEMBER`
+- **Args**: `(STRUCT-NAME MEMBER-NAME)`
+
+  > Endeavour 222: the runtime member spec (name type ...) of STRUCT-NAME whose name is  >    MEMBER-NAME (compared by name), or NIL.
+
+
+---
+### DEFUN `%SOA-MEMBER-VIEW-FORM`
+- **Args**: `(SV-FORM STRUCT-NAME ADDR ALIGN MEMBER-NAME)`
+
+  > Endeavour 222 (D2): a Crisp form building the field array of MEMBER-NAME of the soa-vector  >    SV-FORM (element STRUCT-NAME, address space ADDR, align ALIGN) as a 1-D tensor view over the  >    soa-vector's parent storage.  :strided stays :strided (stride = stride~); :compact and  >    :compact-offset give :compact-offset.  The view's offset, in elements of the member type, is  >    (offset~ + field start at pitch~) / member size + start~; extent and length are length~.  >    SV-FORM is evaluated more than once: it must be free of side effects (a variable, usually).
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\templates.lisp`
 
 ### DEFVAR `*PARTIAL-TEMPLATE-INSTANTIATIONS*`
@@ -16005,10 +16192,17 @@ Generated on 2026-12-10T06:05:48.890322Z
 
 
 ---
+### DEFUN `%SOA-CANONICAL-TEMPLATE-SIG`
+- **Args**: `(SIG)`
+
+  > Endeavour 222: a template signature type (soa-vector S :address-space A :align L) in its  >    canonical positional form (soa-vector S A L) -- the shape an unmangled soa-vector argument type  >    has, so match-template-arg can infer S.  Any other SIG is returned unchanged.
+
+
+---
 ### DEFUN `MATCH-TEMPLATE-ARG`
 - **Args**: `(RAW-SIG-TYPE ARG-TYPE INFERENCE-MAP TEMPLATE-PARAMS)`
 
-  > Recursively matches sig-type against arg-type, updating inference-map.  >    FIX: Resolves type aliases (e.g., FC-INT -> (FAKE-CELL INT ...)) before matching  >    list structures, so def-type aliases work with template inference.
+  > Recursively matches sig-type against arg-type, updating inference-map.  >    FIX: Resolves type aliases (e.g., FC-INT -> (FAKE-CELL INT ...)) before matching  >    list structures, so def-type aliases work with template inference.  >    Endeavour 222: a soa-vector signature is matched in its canonical positional form.
 
 
 ---
@@ -16819,10 +17013,16 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(BASE ELEMENT-TYPE REST-ARGS SPEC)`
 
 ---
+### DEFPARAMETER `*SOA-VECTOR-PROPERTY-NAMES*`
+
+  > Endeavour 222 (D7): the soa-vector property names (each read as NAME~).  A struct member with  >    one of these names would make (NAME~ sv) ambiguous, so such a struct is not a soa-vector element.
+
+
+---
 ### DEFUN `EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER`
 - **Args**: `(SPEC)`
 
-  > Expands storage handle type specs into canonical positional forms.  >    Cell   → (cell  elem addr)              [3-tuple].  >    Vector → (tensor elem 1 addr align ct)  [6-tuple, sugar for tensor N=1].  >    Matrix → (tensor elem 2 addr align ct)  [6-tuple, sugar for tensor N=2].  >    Tensor → (tensor elem N addr align ct)  [6-tuple].  >    ct defaults to :last; :row-major/:col-major are matrix-only aliases for :last/:first.
+  > Expands storage handle type specs into canonical positional forms.  >    Cell   → (cell  elem addr)              [3-tuple].  >    Vector → (tensor elem 1 addr align ct)  [6-tuple, sugar for tensor N=1].  >    Matrix → (tensor elem 2 addr align ct)  [6-tuple, sugar for tensor N=2].  >    Tensor → (tensor elem N addr align ct)  [6-tuple].  >    Soa-vector → (soa-vector S addr align)  [4-tuple, endeavour 222].  >    ct defaults to :last; :row-major/:col-major are matrix-only aliases for :last/:first.
 
 
 ---
@@ -16985,6 +17185,48 @@ Generated on 2026-12-10T06:05:48.890322Z
 - **Args**: `(ARGS NUM-PARAMS)`
 
   > Extract NUM-PARAMS positional template args from ARGS when (length ARGS) > NUM-PARAMS.  >   >    Two conventions are supported:  >    1. Labeled style: (:label value) pairs identify template params by a descriptive name.  >       e.g. (int :address-space :global :access :read-write) with arity 3  >            => (int :global :read-write)  >    2. Positional+c-t style: first NUM-PARAMS args are positional template args;  >       any remaining args are compile-time field overrides handled elsewhere.  >       e.g. (int :blue :stitching-c :black) with arity 2  >            => (int :blue)  >   >    Disambiguation: label-strip the entire list.  If the result has exactly  >    NUM-PARAMS elements, the labeled convention was used and that result is  >    returned.  Otherwise the positional+c-t convention was used and the first  >    NUM-PARAMS elements of ARGS are returned unchanged.
+
+
+---
+### DEFUN `%SOA-TYPE-ENTRY`
+- **Args**: `(TYPE)`
+
+  > Endeavour 222: the *crisp-types* entry for the symbol TYPE (either package), or NIL.
+
+
+---
+### DEFUN `%SOA-CLASSIFY-MEMBER`
+- **Args**: `(TYPE)`
+
+  > Endeavour 222 (D6): classifies the type of a soa-vector member.  >    :ok    -- a scalar number type (or a type derived from one) or a small vector (float4 etc.)  >    :brand -- a brand declared in the struct (deferred until after 1.0)  >    :bool  -- bool (containers of bool are deferred, 219)  >    :bad   -- anything else: a struct, record, array, storage handle, enum, pointer ...
+
+
+---
+### DEFUN `%SOA-RUNTIME-MEMBERS`
+- **Args**: `(STRUCT-DEF)`
+
+  > Endeavour 222: the runtime members (name type ...) of STRUCT-DEF, in declaration order;  >    compile-time (:c-t) members take no storage and are skipped.
+
+
+---
+### DEFUN `%EXPAND-SOA-VECTOR-TYPE-SPECIFIER`
+- **Args**: `(ELEMENT-TYPE REST-ARGS SPEC)`
+
+  > Endeavour 222: expands (soa-vector S &key address-space align) to the canonical positional  >    (soa-vector S addr align) -- the template order of the builtin soa-vector def-record.  >    Like vector, :address-space and :align have no default (NIL = incomplete).  The canonical  >    form re-expands to itself: bare address-space and align values are accepted, as for cell.  >    :direction (220's in-/out- aliases) is accepted and dropped.  No :length, no :cache.
+
+
+---
+### DEFUN `%CHECK-SOA-VECTOR-ELEMENT`
+- **Args**: `(ELEMENT-TYPE SPEC)`
+
+  > Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose  >    members are all scalars or small vectors.  An element we cannot resolve yet (a template  >    parameter, a templated struct, a struct registered later) is let through: it is checked  >    again when the type is used.
+
+
+---
+### DEFUN `%CHECK-SOA-VECTOR-MEMBERS`
+- **Args**: `(STRUCT-NAME SPEC)`
+
+  > Endeavour 222 (D6, D7): signals crisp-compiler-error unless every runtime member of STRUCT-NAME  >    is a scalar or a small vector (D6) and none is named like a soa-vector property (D7).  >    SPEC is the soa-vector type spec, for the log.
 
 
 ---

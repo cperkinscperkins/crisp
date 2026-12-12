@@ -1,0 +1,18 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 4 6
+;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;;
+;; Endeavour 222, step 4: (m~ sv i) reads element i of member m's field array (D3: it is
+;; (~ (m~ sv) i), the vector lowering).  The harness fills every field array with 0 1 2 3
+;; (step 5: one buffer of footprint~ bytes, x array then w array), so out = x + w = 0 2 4 6.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_get (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (x~ sv i) (w~ sv i)))))
