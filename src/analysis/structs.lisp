@@ -783,7 +783,8 @@
   "Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).
    Returns a semantic-node (literal) if resolved, or NIL if not applicable.
 
-   Fix: float values now return value-type 'float instead of 'quote."
+   Fix: float values now return value-type 'float instead of 'quote.
+   Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access)."
   (let ((op-name (symbol-name op)))
     (when (and (> (length op-name) 1) (alexandria:ends-with #\~ op-name))
           (let* ((member-name (intern (string-trim "~" op-name) (symbol-package op)))
@@ -791,6 +792,9 @@
             (when obj-expr
                   (let* ((obj-node (analyze-expression obj-expr env context (append location '(1))))
                          (obj-type (semantic-node-type obj-node)))
+                    ;; Endeavour 222: a member of a soa-vector's element struct.
+                    (let ((soa (%222-soa-member-access op member-name expr obj-type env context location)))
+                      (when soa (return-from analyze-incomplete-type-accessor soa)))
                     (when (and (consp obj-type) (valid-type-p obj-type))
                           (let* ((canon (canonicalize-type-specifier obj-type))
                                  (base (first canon))
@@ -1519,7 +1523,18 @@
   (def-expression-analyzer make-tensor analyze-make-view-expression)
 
   ;; storage-handle rings (138 — pipelining)
-  (def-expression-analyzer ring-get analyze-ring-get-expression))
+  (def-expression-analyzer ring-get analyze-ring-get-expression)
+
+  ;; Endeavour 222: the internal %soa-layout / %soa-over-scratch forms, get-struct, loop-soa-stride.
+  (setf (gethash '%soa-layout *expression-analyzers*) 'analyze-%soa-layout-expression)
+  (setf (gethash '%soa-over-scratch *expression-analyzers*) 'analyze-%soa-over-scratch-expression)
+  (dolist (entry '(("GET-STRUCT" . analyze-get-struct-expression)
+                   ("LOOP-SOA-STRIDE" . analyze-loop-soa-stride-expression)))
+    (let ((sym-cl (find-symbol (car entry) :crisp-language))
+          (sym-cc (find-symbol (car entry) :crisp.compiler)))
+      (when sym-cl (setf (gethash sym-cl *expression-analyzers*) (cdr entry)))
+      (when (and sym-cc (not (eq sym-cc sym-cl)))
+        (setf (gethash sym-cc *expression-analyzers*) (cdr entry))))))
 
 
 (defun %083-require-2d-tensor (raw-type location)
@@ -1638,3 +1653,113 @@
     (analyze-expression `(set! ,m (transpose ,m)) env context location)))
 
 
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; ===========================================================================================
+
+(defun analyze-%soa-layout-expression (expr env context location)
+  "Endeavour 222: analyzes the internal (%soa-layout S pitch [member]) -- the byte start of
+   MEMBER's array in a soa block of struct S with field arrays of PITCH elements, or with no
+   member the block's footprint.  Expands to plain ulong arithmetic (%soa-layout-form) and
+   analyzes that.  Written by the system templates (footprint~), not by users."
+  (unless (<= 3 (length expr) 4)
+    (error 'crisp-compiler-error
+           :message "%soa-layout expects (%soa-layout struct pitch [member])"
+           :source-location location))
+  (destructuring-bind (struct pitch-form &optional member) (rest expr)
+    (let ((form (%soa-layout-form (resolve-type-alias struct) pitch-form member)))
+      (log:debug "222: (%soa-layout ~s ~s ~s) => ~s" struct pitch-form member form)
+      (analyze-expression form env context location))))
+
+(defun %222-soa-member-access (op member-name expr obj-type env context location)
+  "Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element
+   struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and
+   (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not
+   a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).
+   The view's tensor type is instantiated through the compiler first, so its accessors are
+   compiled into the module even when the type appears nowhere else."
+  (let* ((ty    (if (and (consp obj-type) (= (length obj-type) 1) (consp (first obj-type)))
+                    (first obj-type) obj-type))
+         (parts (ignore-errors (%soa-vector-parts ty))))
+    (when (and parts
+               (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
+               (%soa-find-member (first parts) member-name))
+      (destructuring-bind (struct addr align) parts
+        (let ((nargs (length (rest expr))))
+          (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
+          (case nargs
+            (1 (let* ((mtype (second (%soa-find-member struct member-name)))
+                      (vtype `(tensor ,mtype 1 ,addr ,(if (eq align :strided) :strided :compact-offset) :last)))
+                 (unless (valid-parameterized-type-p vtype)
+                   (error 'crisp-compiler-error
+                          :message (format nil "soa-vector: cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                           vtype member-name)
+                          :source-location location))
+                 (log:debug "222: view type ~s instantiated" vtype)
+                 (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
+                                     env context location)))
+            (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+            (t (error 'crisp-compiler-error
+                      :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
+                                       op nargs)
+                      :source-location location))))))))
+
+(defun %soa-operand-parts (form env context location who)
+  "Endeavour 222: analyzes FORM and returns its soa-vector parts (S addr align), or signals a
+   crisp-compiler-error naming WHO when FORM is not a soa-vector."
+  (let* ((node (analyze-expression form env context (append location '(1))))
+         (ty   (semantic-node-type node))
+         (ty   (if (and (consp ty) (= (length ty) 1) (consp (first ty))) (first ty) ty))
+         (parts (ignore-errors (%soa-vector-parts ty))))
+    (unless parts
+      (error 'crisp-compiler-error
+             :message (format nil "~(~a~) expects a soa-vector, got ~(~a~) of type ~(~s~)" who form ty)
+             :source-location location))
+    parts))
+
+(defun %soa-accessor-symbol (member-name)
+  "Endeavour 222: the NAME~ accessor symbol for MEMBER-NAME, in MEMBER-NAME's package (where
+   the struct's own accessors live)."
+  (intern (format nil "~a~~" (symbol-name member-name)) (symbol-package member-name)))
+
+(defun analyze-get-struct-expression (expr env context location)
+  "Endeavour 222: (get-struct sv i) -- element I of the soa-vector SV as a new struct value,
+   gathered member by member: (%construct-struct S (m1~ sv i) ...).  SV must be free of side
+   effects (it is evaluated once per member)."
+  (unless (= (length expr) 3)
+    (error 'crisp-compiler-error
+           :message "get-struct expects (get-struct soa-vector index)"
+           :source-location location))
+  (destructuring-bind (sv-form index-form) (rest expr)
+    (let* ((parts   (%soa-operand-parts sv-form env context location "get-struct"))
+           (struct  (first parts))
+           (members (%soa-runtime-members (find-struct-definition-by-name struct)))
+           (form    `(%construct-struct ,struct
+                       ,@(mapcar (lambda (m) `(,(%soa-accessor-symbol (first m)) ,sv-form ,index-form))
+                                 members))))
+      (log:debug "222: ~s => ~s" expr form)
+      (analyze-expression form env context location))))
+
+(defun analyze-%soa-over-scratch-expression (expr env context location)
+  "Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N
+   elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.
+   The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd
+   template leaves its accessors uncompiled)."
+  (destructuring-bind (struct addr n scratch-form) (rest expr)
+    (let* ((head    (find-symbol "SOA-VECTOR" :crisp.compiler))
+           (keys    (list :address-space addr :align :compact))
+           (spec    (%expand-soa-vector-type-specifier struct keys (list* head struct keys)))
+           (mangled (progn
+                      (unless (valid-parameterized-type-p spec)
+                        (error 'crisp-compiler-error
+                               :message (format nil "make-scratch-soa-vector: cannot instantiate ~(~s~)" spec)
+                               :source-location location))
+                      (mangle-template-struct-name (first spec) (rest spec))))
+           (parent~ (find-symbol "PARENT~" :crisp.compiler))
+           (form    `(%construct-struct ,mangled
+                                        (,parent~ ,scratch-form)
+                                        ,(%soa-ulong-literal 0) ,(%soa-ulong-literal 0)
+                                        ,(%soa-ulong-literal n) ,(%soa-ulong-literal n)
+                                        ,(%soa-ulong-literal 1))))
+      (log:debug "222: %soa-over-scratch ~s => ~s" spec form)
+      (analyze-expression form env context location))))

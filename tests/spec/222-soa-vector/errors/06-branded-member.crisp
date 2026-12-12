@@ -1,5 +1,5 @@
 ;; TEST-EXPECT: FAIL
-;; CHECK-FAIL: "branded members are not supported in a soa-vector"
+;; CHECK-FAIL: "Branded members are not supported in a soa-vector"
 ;;
 ;; Endeavour 222, D6: branded members are deferred until after 1.0 (no ready use case).
 ;; Allowing them later breaks nothing; allowing them now and changing our minds would.

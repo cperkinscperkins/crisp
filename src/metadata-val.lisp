@@ -2624,3 +2624,66 @@ Checks:
       (log:error "220 validator: no storage-handle parameter found in ~a" metadata-path)
       (setf ok nil))
     ok))
+
+
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; ===========================================================================================
+
+(defun validate-222-soa-param-metadata (metadata-path)
+  "Endeavour 222 spec validator.  METADATA-PATH is a .metacrisp path, or a list of them.
+   For every kernel parameter whose :type is a soa-vector:
+     - its :range spans 7 slots (PTR, BYTE_SIZE, OFFSET, START, LENGTH, PITCH, STRIDE);
+     - the physical signature has (c-pointer :address-space AS) at the range start, AS being the
+       parameter's :address-space, then 6 ulongs;
+     - its :align is the :align of its :type.
+   For every kernel: the declared ranges are contiguous and end at the last physical slot.
+   Fails if no soa-vector parameter was checked."
+  (let ((paths (if (listp metadata-path) metadata-path (list metadata-path)))
+        (ok t)
+        (checked 0))
+    (flet ((nm (x) (if (symbolp x) (symbol-name x) (princ-to-string x)))
+           (bad (fmt &rest args)
+             (log:error "222 validator: ~?" fmt args)
+             (setf ok nil)))
+      (dolist (p paths)
+        (let* ((forms   (let ((*package* (find-package :crisp-language))) (uiop:read-file-forms p)))
+               (kernels (rest (find :kernels forms :key #'car))))
+          (dolist (k kernels)
+            (let* ((phys  (getf k :physical-signature))
+                   (decls (getf k :declared-signature))
+                   (prev-end nil))
+              (dolist (decl decls)
+                (let* ((range (getf decl :range))
+                       (s (first range))
+                       (e (second range))
+                       (type (getf decl :type)))
+                  ;; contiguity
+                  (when (and prev-end (/= s (1+ prev-end)))
+                    (bad "~a ~a: range ~s does not follow the previous end ~d" (getf k :name) (getf decl :name) range prev-end))
+                  (setf prev-end e)
+                  (when (and (consp type) (string-equal (nm (first type)) "SOA-VECTOR"))
+                    (incf checked)
+                    (let* ((as   (getf decl :address-space))
+                           (alg  (getf decl :align))
+                           (talg (getf (cddr type) :align))
+                           (ptr  (second (assoc s phys))))
+                      (log:info "222 validator: ~a ~a ~s range ~s as ~s align ~s ptr ~s"
+                                (getf k :name) (getf decl :name) type range as alg ptr)
+                      (unless (= (- e s) (1- *soa-vector-physical-width*))
+                        (bad "~a ~a: range ~s is not ~d slots" (getf k :name) (getf decl :name) range *soa-vector-physical-width*))
+                      (unless (and (consp ptr) (string-equal (nm (first ptr)) "C-POINTER")
+                                   (string-equal (nm (car (last ptr))) (nm as)))
+                        (bad "~a ~a: slot ~d is ~s, not a ~a c-pointer" (getf k :name) (getf decl :name) s ptr as))
+                      (loop for i from (1+ s) to e
+                            for ty = (second (assoc i phys))
+                            unless (and (symbolp ty) (string-equal (nm ty) "ULONG"))
+                              do (bad "~a ~a: slot ~d is ~s, not ulong" (getf k :name) (getf decl :name) i ty))
+                      (unless (and alg talg (string-equal (nm alg) (nm talg)))
+                        (bad "~a ~a: :align ~s does not match the type's ~s" (getf k :name) (getf decl :name) alg talg))))))
+              (when (and prev-end (/= prev-end (1- (length phys))))
+                (bad "~a: the last range ends at ~d but there are ~d physical slots" (getf k :name) prev-end (length phys))))))))
+    (when (zerop checked)
+      (log:error "222 validator: no soa-vector parameter found")
+      (setf ok nil))
+    ok))

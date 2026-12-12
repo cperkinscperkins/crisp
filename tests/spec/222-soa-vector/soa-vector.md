@@ -260,6 +260,8 @@ Step 4 must still TEST these, the nested one included.
   09 char/float/double padding (0 3 6 9), 10 footprint~ 56, bytes~ 16, length~ 4, pitch~ 4.
 - CUDA: no nvcc here -- the generated .cu (09) read by hand: same lambda / fill / 13 params / print.
   CI's CUDA phase will be the first real run.
+  2026-12-12 morning: the generated .cu of 06 (in-place soa) and 09 (char/float/double) compile clean
+  with `nvcc -std=c++17 -c` in docker nvidia/cuda:12.8.1-devel-ubuntu22.04 (compile only -- no GPU run).
 
 ## Steps 6-9 status (2026-12-12)
 - **6** get-struct, loop-soa-stride (overlay "step 6"; `#:get-struct` added to crisp-language's exports
@@ -280,6 +282,21 @@ full E2E run with it is recorded below.
 
 Regression after steps 4-8 (2026-12-12): unit 392/392, negative 516/516, E2E 1911/1911 WITH ci-stop =
 222-soa-vector (1888 + the 23 222 specs, both 222 unit files PASS).  Filtered 222 --differentiate: 22/22.
+
+## FOLDED (2026-12-12)
+The overlay is folded into src and emptied (back to its 312-line header).  Scripts:
+put_temp_files_here/222/fold.py (paren-aware: the LAST copy of each definition; replaced in place when
+src has it, else appended under a 222 banner; new special variables placed before the first replaced
+form of their file) and fold_wrappers.py (the three wrappers dissolved: register-builtins calls
+%222-register-soa-vector-record at its end; register-struct-analyzers registers %soa-layout,
+%soa-over-scratch, get-struct, loop-soa-stride; match-template-arg calls the new
+%soa-canonical-template-sig; make-scratch-soa-vector moved to src/macros.lisp).
+Build with the overlay still loaded, then emptied: no new warnings (5 duplicate-definition warnings gone).
+Suites on the folded, overlay-empty build (ci-stop = 222-soa-vector): unit 392/392, E2E 1911/1911,
+negative 525/525, 222 --differentiate 23/23.
+The negative suite at first was 523/525: errors/03 and /06's CHECK-FAIL text differed from the message in
+CASE ("a bool" / "A bool") -- run-error-specs matches case-sensitively, run-specs does not.  They had never
+been run by run-error-specs (ci-stop slip).  Fixed in the specs.
 
 ## FILES TOUCHED (for folding)
 - src/package.lisp (patched): soa-vector, start~ pitch~ stride~ footprint~, make-scratch-soa-vector

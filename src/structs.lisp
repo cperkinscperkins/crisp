@@ -520,3 +520,128 @@
           (nreverse ordered-values)))))
 
 
+;;;; ===========================================================================================
+;;;; Endeavour 222 -- soa-vector.  tests/spec/222-soa-vector/soa-vector.md
+;;;; ===========================================================================================
+
+(defun %soa-member-size-align (type)
+  "Endeavour 222: (values size align) in bytes of a soa-vector member TYPE.
+   A small vector takes its LLVM alloc size -- the store size rounded up to a power of two
+   (float3 = 16, half3 = 8) -- and is aligned to it; this is the stride view indexing uses.
+   A scalar takes its native size and alignment."
+  (let* ((resolved (or (ignore-errors (resolve-type-alias type)) type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved))))
+    (if (and entry (eq (crisp-type-category entry) :device-vector))
+        (let* ((store (ceiling (crisp-type-size entry) 8))
+               (alloc (ash 1 (integer-length (1- store)))))
+          (values alloc alloc))
+        (values (get-native-size type) (get-native-base-alignment type)))))
+
+(defun %soa-layout-plan (struct-name)
+  "Endeavour 222 (D1): the SoA layout plan of STRUCT-NAME, one plist per runtime member in
+   declaration order: (:name N :size BYTES :align BYTES :pad-p BOOL).  :pad-p is NIL when the
+   member's array start is already aligned for ANY pitch -- every earlier member's size is a
+   multiple of this member's alignment -- so the aligning-up arithmetic can be left out.
+   The one source for %soa-field-layout (numbers) and %soa-layout-form (a Crisp form)."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (unless def
+      (error 'crisp-compiler-error
+             :message (format nil "soa-vector layout: no struct named ~(~a~)" struct-name)))
+    ;; KNOWN: the largest power of two the running offset is a multiple of for any pitch
+    ;; (NIL = offset is still 0: aligned for anything).
+    (let ((known nil)
+          (plan '()))
+      (dolist (m (%soa-runtime-members def))
+        (multiple-value-bind (size align) (%soa-member-size-align (second m))
+          (let ((pad-p (and known (> align known))))
+            (push (list :name (first m) :size size :align align :pad-p pad-p) plan)
+            (let ((after-pad (if known (max known align) nil))
+                  (size-bit  (logand size (- size))))
+              (setf known (if after-pad (min after-pad size-bit) size-bit))))))
+      (setf plan (nreverse plan))
+      (log:debug "222: layout plan of ~s: ~s" struct-name plan)
+      plan)))
+
+(defun %soa-field-layout (struct-name pitch)
+  "Endeavour 222 (D1, D5): the SoA layout of STRUCT-NAME for field arrays of PITCH elements.
+   Returns (values FIELD-STARTS FOOTPRINT), in bytes from the (16-byte aligned) block base:
+   the arrays in declaration order, each aligned up to its member's natural alignment, and the
+   footprint = the end of the last array.  Numeric twin of %soa-layout-form; both read
+   %soa-layout-plan, so footprint~, the (x~ sv) field view and the hoisting code agree."
+  (let ((offset 0)
+        (starts '()))
+    (dolist (p (%soa-layout-plan struct-name))
+      (incf offset (calculate-native-padding offset (getf p :align)))
+      (push offset starts)
+      (incf offset (* pitch (getf p :size))))
+    (log:debug "222: layout ~s pitch ~d -> starts ~s footprint ~d" struct-name pitch (reverse starts) offset)
+    (values (nreverse starts) offset)))
+
+(defun %soa-ulong-literal (n)
+  "Endeavour 222: the Crisp ulong literal symbol for the non-negative integer N (e.g. 4UL).
+   Typed literals are parsed by symbol name, so the package does not matter; crisp.compiler is
+   used so that nothing is minted in crisp-language."
+  (intern (format nil "~dUL" n) :crisp.compiler))
+
+(defun %soa-layout-form (struct-name pitch-form &optional member)
+  "Endeavour 222 (D1): a Crisp form computing, in bytes from the soa block base, the start of
+   MEMBER's array (a member name, compared by name) -- or, with no MEMBER, the footprint (the end
+   of the last array) -- for field arrays of PITCH-FORM elements (a ulong Crisp expression).
+   Each start is the previous end aligned up, (* (/ (+ end a-1) a) a), only where
+   %soa-layout-plan says it is needed.  Signals crisp-compiler-error for an unknown MEMBER."
+  (let ((start (%soa-ulong-literal 0))
+        (end nil))
+    (dolist (p (%soa-layout-plan struct-name))
+      (let ((a (getf p :align)))
+        (when end
+          (setf start (if (getf p :pad-p)
+                          `(* (/ (+ ,end ,(%soa-ulong-literal (1- a))) ,(%soa-ulong-literal a))
+                              ,(%soa-ulong-literal a))
+                          end)))
+        (when (and member (string-equal (symbol-name (getf p :name)) (symbol-name member)))
+          (log:debug "222: %soa-layout-form ~s ~s -> ~s" struct-name member start)
+          (return-from %soa-layout-form start))
+        (let ((bytes `(* ,pitch-form ,(%soa-ulong-literal (getf p :size)))))
+          (setf end (if (and (symbolp start) (string= (symbol-name start) "0UL"))
+                        bytes
+                        `(+ ,start ,bytes))))))
+    (when member
+      (error 'crisp-compiler-error
+             :message (format nil "soa-vector layout: struct ~(~a~) has no member ~(~a~)"
+                              struct-name member)))
+    (let ((footprint (or end (%soa-ulong-literal 0))))
+      (log:debug "222: %soa-layout-form ~s footprint -> ~s" struct-name footprint)
+      footprint)))
+
+(defun %soa-find-member (struct-name member-name)
+  "Endeavour 222: the runtime member spec (name type ...) of STRUCT-NAME whose name is
+   MEMBER-NAME (compared by name), or NIL."
+  (let ((def (find-struct-definition-by-name struct-name)))
+    (and def
+         (find (symbol-name member-name) (%soa-runtime-members def)
+               :key (lambda (m) (symbol-name (first m))) :test #'string=))))
+
+(defun %soa-member-view-form (sv-form struct-name addr align member-name)
+  "Endeavour 222 (D2): a Crisp form building the field array of MEMBER-NAME of the soa-vector
+   SV-FORM (element STRUCT-NAME, address space ADDR, align ALIGN) as a 1-D tensor view over the
+   soa-vector's parent storage.  :strided stays :strided (stride = stride~); :compact and
+   :compact-offset give :compact-offset.  The view's offset, in elements of the member type, is
+   (offset~ + field start at pitch~) / member size + start~; extent and length are length~.
+   SV-FORM is evaluated more than once: it must be free of side effects (a variable, usually)."
+  (let* ((m      (%soa-find-member struct-name member-name))
+         (mtype  (second m))
+         (size   (nth-value 0 (%soa-member-size-align mtype)))
+         (strided (eq align :strided))
+         (vtype  `(tensor ,mtype 1 ,addr ,(if strided :strided :compact-offset) :last))
+         (fstart (%soa-layout-form struct-name `(pitch~ ,sv-form) member-name))
+         (elem-offset `(+ (/ (+ (offset~ ,sv-form) ,fstart) ,(%soa-ulong-literal size))
+                          (start~ ,sv-form)))
+         (form `(%marshall-tensor ,vtype
+                                  (byte-size~ (parent~ ,sv-form))
+                                  (address~ (parent~ ,sv-form))
+                                  ,elem-offset
+                                  ,(if strided `(stride~ ,sv-form) (%soa-ulong-literal 1))
+                                  (length~ ,sv-form)
+                                  (length~ ,sv-form))))
+    (log:debug "222: view of ~s member ~s (~s, ~s) => ~s" struct-name member-name addr align form)
+    form))
