@@ -1,0 +1,29 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER sv_grad.x: 0 2 8 18
+;; HOIST-EXPECT: BUFFER sv_grad.w: 0 3 6 9
+;;
+;; Endeavour 223, step 1: the backward of 01 (soa_sq), written BY HAND as an ordinary forward
+;; kernel.  This is the oracle and the shortcut: it pins the ABI the generated soa_sq_grad must
+;; have -- the vector convention (A C C_GRAD &out A_GRAD) with a soa-vector in A's place, and
+;; (Option A) the gradient soa-vector of the SAME struct and layout as the input.
+;;
+;;     out = x*x + 3w   =>   sv_grad.x[i] = 2 x[i] out_grad[i],   sv_grad.w[i] = 3 out_grad[i]
+;;
+;; `out` is unused -- it is here because the generated backward receives the forward's output.
+;; The harness fills every input array (sv's field arrays and out_grad) with 0 1 2 3, so
+;; sv_grad.x = 2 i i = 0 2 8 18 and sv_grad.w = 3 i = 0 3 6 9.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_sq_grad_by_hand (sv out out_grad &out sv_grad)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              &out (soa-vector sample :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (g (~ out_grad i)))
+    (set! (x~ sv_grad i) (* 2.0 (* (x~ sv i) g)))
+    (set! (w~ sv_grad i) (* 3.0 g))))
