@@ -310,3 +310,257 @@
 
 
 (in-package :crisp.compiler)
+
+;;;; ===========================================================================
+;;;; Endeavour 223 -- soa-vector A|D.  Gap 1: the kernel boundary (E1: sv_GRAD is the
+;;;; same view over the 101 shadow struct S_ADJ).  tests/spec/223-soa-vector-autodiff/
+;;;; ===========================================================================
+
+;; src/autodiff.lisp
+(defun %223-soa-vector-adjoint-type (type-spec)
+  "Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow
+   struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int
+   members to float (as an integer tensor's gradient is a float tensor), and is minted for every
+   def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,
+   length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when
+   TYPE-SPEC is not a soa-vector."
+  (let ((parts (%soa-vector-parts type-spec)))
+    (when parts
+      (destructuring-bind (s addr aln) parts
+        (let* ((adj (intern (format nil "~A_ADJ" (symbol-name s)) (symbol-package s)))
+               (result (append (list 'soa-vector adj)
+                               (when addr (list :address-space addr))
+                               (when aln (list :align aln)))))
+          (log:debug "223: soa-vector adjoint type ~s -> ~s" type-spec result)
+          result)))))
+
+;; src/autodiff.lisp
+(defun %promote-to-float-adjoint (type-spec)
+  "Generalised float-adjoint type promotion for AD output gradient slots.
+   - integer scalar      → float / double scalar
+   - enum scalar         → float (an enum is an i32; ADV-007)
+   - integer tensor      → float / double tensor (element-type promoted)
+   - integer cell        → cell of float / double
+   - soa-vector of S     → soa-vector of S_ADJ, same addr / align (endeavour 223, E1)
+   - everything else     → unchanged (already float, or non-numeric)
+   Used to produce caller-supplied _GRAD seed types and input _GRAD output
+   types that mirror the input shape with float adjoint values."
+  (cond
+   ((%soa-vector-parts type-spec) (%223-soa-vector-adjoint-type type-spec))
+   ((%crisp-integer-tensor-type-p type-spec) (%integer-tensor-elem-to-float type-spec))
+   ((%crisp-integer-cell-type-p type-spec) (%integer-cell-elem-to-float type-spec))
+   ((%crisp-integer-scalar-type-p type-spec) (%integer-scalar-to-float-scalar type-spec))
+   ((%ad-enum-type-p type-spec) 'float)
+   (t type-spec)))
+
+;; src/macros.lisp
+(defun %compute-backward-kernel-params (flat-inputs flat-input-types outputs output-types
+                                                    record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)
+  "Computes the parameter lists and type lists for the backward (gradient) kernel.
+085: integer tensor inputs now also receive _GRAD outputs, typed as float tensors
+(64-bit integers → double, all others → float). The backward walk still only
+processes float inputs — integer tensor inputs contribute zero gradient."
+  (let* ((record-exploded-syms
+          (loop for orig in inputs
+                  append (cl:let ((flds (gethash orig record-subs-ht)))
+                           (when flds (mapcar #'cdr flds)))))
+
+         ;; Backward-walk participation: per the 101 endeavor, float AND
+         ;; integer scalars, float AND integer tensors, cells (any element
+         ;; type).  Integer-scalar inputs used purely as indices end up
+         ;; with always-zero adjoints automatically — index operators
+         ;; (aref, cell read at index) have no gradient rule for the
+         ;; index argument, so the chain rule never reaches them.
+         (differentiable-non-rec-p
+          (lambda (t-spec)
+            (cl:let ((canonical (canonicalize-type-specifier t-spec)))
+              (or (%crisp-float-type-p t-spec)
+                  ;; Endeavour 223: a soa-vector is differentiable (E1: its gradient is the
+                  ;; same view over S_ADJ; int members get float adjoints, never refused).
+                  (%soa-vector-parts t-spec)
+                  (%crisp-integer-scalar-type-p t-spec)
+                  (%crisp-float-tensor-type-p t-spec)
+                  (%crisp-integer-tensor-type-p t-spec)
+                  (and (consp canonical)
+                       (string-equal (symbol-name (first canonical)) "CELL"))))))
+
+         ;; Gets-grad-output: same set as differentiable-non-rec-p.
+         ;; Integer-typed inputs receive float-typed _GRAD slots.  Index
+         ;; uses produce always-zero gradients (correct semantics, free).
+         (has-grad-output-p
+          (lambda (t-spec) (funcall differentiable-non-rec-p t-spec)))
+
+         (non-rec-scalar-in-grad-params
+          (loop for p in flat-inputs
+                for t-spec in flat-input-types
+                  unless (or (%crisp-record-type-p t-spec)
+                             (member p record-exploded-syms :test #'eq)
+                             (not (funcall has-grad-output-p t-spec)))
+                collect (intern (format nil "~a_GRAD" (symbol-name p)) pkg)))
+
+         ;; Promote each input's _GRAD type to a writeable float-adjoint slot.
+         ;; - integer/float tensor      → element-promoted tensor (read-write)
+         ;; - integer/float cell        → element-promoted cell (keyword form)
+         ;; - integer/float bare scalar → wrap in (cell <float-elem> :address-space :global)
+         ;;   so the gradient can flow back to the caller via pointer indirection
+         ;;   (bare scalar &out can't carry a value back).
+         (non-rec-scalar-in-grad-types
+          (loop for p in flat-inputs
+                for t-spec in flat-input-types
+                  unless (or (%crisp-record-type-p t-spec)
+                             (member p record-exploded-syms :test #'eq)
+                             (not (funcall has-grad-output-p t-spec)))
+                collect (cond
+                         ;; Endeavour 223 (E1): soa-vector of S -> soa-vector of S_ADJ.
+                         ((%soa-vector-parts t-spec)
+                           (%promote-to-float-adjoint t-spec))
+                         ((%crisp-integer-tensor-type-p t-spec)
+                           (%integer-tensor-elem-to-float t-spec))
+                         ((%crisp-narrow-float-tensor-type-p t-spec)
+                           (%narrow-float-tensor-elem-to-float t-spec))
+                         ((%crisp-float-tensor-type-p t-spec)
+                           (%ensure-tensor-read-write t-spec))
+                         ((%crisp-integer-cell-type-p t-spec)
+                           (%integer-cell-elem-to-float t-spec))
+                         ((let ((c (canonicalize-type-specifier t-spec)))
+                            (and (consp c) (symbolp (first c))
+                                 (string-equal (symbol-name (first c)) "CELL")))
+                           ;; Float-element cell: pass through unchanged.
+                           t-spec)
+                         ((%crisp-integer-scalar-type-p t-spec)
+                           (list 'cell (%integer-scalar-to-float-scalar t-spec)
+                                 :address-space :global))
+                         ((%crisp-float-type-p t-spec)
+                           (list 'cell (if (%crisp-narrow-float-scalar-p t-spec) 'float t-spec)
+                                 :address-space :global))
+                         (t (%ensure-tensor-read-write t-spec)))))
+
+         (all-grad-out-params (append rec-grad-out-params non-rec-scalar-in-grad-params))
+         (all-grad-out-types (append rec-grad-out-types non-rec-scalar-in-grad-types))
+         (out-grads
+          (loop for p in outputs
+                collect (intern (format nil "~a_GRAD" (symbol-name p)) pkg)))
+         ;; Output _GRAD seeds (passed in by caller, parallel to outputs).
+         ;; Promote element type to float adjoint when the output is integer-typed.
+         (out-grad-types
+          (mapcar (lambda (t-spec) (%promote-to-float-adjoint t-spec)) output-types))
+         (bwd-params (append flat-inputs outputs out-grads
+                       (when all-grad-out-params (list '&out))
+                       all-grad-out-params))
+         (bwd-types (append flat-input-types output-types out-grad-types
+                      (when all-grad-out-params (list '&out))
+                      all-grad-out-types))
+
+         ;; diff-flat-inputs: only float scalars and tensors — integers excluded.
+         (diff-flat-inputs
+          (loop for p in flat-inputs
+                for t-spec in flat-input-types
+                  when (if (member p record-exploded-syms :test #'eq)
+                           (%crisp-float-type-p t-spec)
+                           (funcall differentiable-non-rec-p t-spec))
+                collect p))
+         (diff-flat-input-types
+          (loop for p in flat-inputs
+                for t-spec in flat-input-types
+                  when (if (member p record-exploded-syms :test #'eq)
+                           (%crisp-float-type-p t-spec)
+                           (funcall differentiable-non-rec-p t-spec))
+                collect t-spec)))
+    (log:debug "223: backward kernel params ~s types ~s; differentiable inputs ~s"
+               bwd-params bwd-types diff-flat-inputs)
+    (values bwd-params bwd-types diff-flat-inputs diff-flat-input-types)))
+
+;;;; ===========================================================================
+;;;; BUG 186 (found in endeavour 223) -- a struct whose name contains #\_ cannot be the element of a
+;;;; vector / tensor / soa-vector: unmangle-template-struct-name split the mangled name on EVERY #\_,
+;;;; so SOA-VECTOR_MY_PT_GLOBAL_COMPACT came back as (SOA-VECTOR MY PT GLOBAL COMPACT).
+;;;; Fix: mangle-template-struct-name RECORDS the name's tokens; the unmangler uses them when present,
+;;;; else splits as before.  Reconstruction (arity regrouping, integers, keywords, %unmangled-symbol)
+;;;; is unchanged, so every name whose parts have no #\_ unmangles exactly as it did.
+;;;; ===========================================================================
+
+;; src/mangling.lisp
+(defvar *186-mangled-name-tokens* (make-hash-table :test 'equal)
+  "BUG 186.  Mangled template-instance NAME (string) -> its token strings, base first, as
+   mangle-template-struct-name built it.  A param that is a registered type (a def-struct such as
+   MY_PT or the 101 shadow struct SAMPLE_ADJ) is ONE token even when its name contains #\\_.
+   Never cleared: a mangled name's tokens do not depend on the compile that produced it.")
+
+;; src/mangling.lisp
+(defun %186-param-tokens (mangled-param)
+  "BUG 186.  The token strings one already-mangled template param contributes to its parent's name.
+   In order: a recorded mangled name -> its recorded tokens (so POINT_FLOAT still regroups to
+   (POINT FLOAT) by arity); a registered type name (def-struct, alias) -> one whole token, even with
+   #\\_ in it; anything else -> the old split on #\\_ (today's behaviour)."
+  (cl:let* ((str (format nil "~a" mangled-param))
+            (recorded (gethash str *186-mangled-name-tokens*)))
+    (cl:cond
+      (recorded recorded)
+      ((not (find #\_ str)) (list str))
+      ((and (symbolp mangled-param)
+            (or (gethash mangled-param *crisp-types*)
+                (gethash mangled-param *crisp-type-aliases*)))
+       (log:debug "186: param ~s is a registered type -- one token" mangled-param)
+       (list str))
+      (t (split-string str #\_)))))
+
+;; src/mangling.lisp
+(defun mangle-template-struct-name (name params)
+  "Generates the mangled name for a struct template instance. e.g. POINT (FLOAT) -> POINT_FLOAT
+   BUG 186: also records the name's tokens in *186-mangled-name-tokens*, so the unmangler need not
+   guess where a param with #\\_ in its name (MY_PT, SAMPLE_ADJ) begins and ends."
+  (log:debug "mangle-template-struct-name: name=~s (type=~a) params=~s" name (type-of name) params)
+  (unless name (return-from mangle-template-struct-name nil))
+  (let ((mangled-params (mapcar (lambda (p)
+                                     (if (consp p)
+                                         (mangle-template-struct-name (first p) (rest p))
+                                         p))
+                               params)))
+    (if mangled-params
+        (common-lisp:let* ((pkg (common-lisp:symbol-package name))
+                           (pkg-name (common-lisp:package-name pkg))
+                           (mangled-str (common-lisp:format nil "~a_~{~a~^_~}" name mangled-params))
+                           (tokens (cons (common-lisp:format nil "~a" name)
+                                         (common-lisp:loop for mp in mangled-params
+                                                           append (%186-param-tokens mp)))))
+          ;; Record only when the tokens re-join to exactly the name (they always should).
+          (common-lisp:if (common-lisp:string= (common-lisp:format nil "~{~a~^_~}" tokens) mangled-str)
+                          (common-lisp:unless (common-lisp:equal (gethash mangled-str *186-mangled-name-tokens*) tokens)
+                            (log:debug "186: record ~a -> ~s" mangled-str tokens)
+                            (common-lisp:setf (gethash mangled-str *186-mangled-name-tokens*) tokens))
+                          (log:warn "186: tokens ~s do not re-join to ~a -- not recorded" tokens mangled-str))
+          ;; Avoid interning in locked packages (CL, KEYWORD) by name string
+          (common-lisp:if (common-lisp:or (common-lisp:string= pkg-name "COMMON-LISP")
+                            (common-lisp:string= pkg-name "KEYWORD"))
+                          (common-lisp:intern mangled-str *package*)
+                          (common-lisp:intern mangled-str pkg)))
+        name)))
+
+;; src/mangling.lisp
+(defun unmangle-template-struct-name (symbol)
+  "Attempts to reverse mangling for known parameterized types like CELL.
+   Returns the list form (e.g. (CELL FLOAT :GLOBAL :READ-WRITE)) or NIL.
+   Returns NIL immediately for uninterned symbols (gensyms produced by
+   brand instance differentiation) since they cannot be mangled struct names.
+   BUG 186: the tokens come from *186-mangled-name-tokens* when mangle-template-struct-name
+   recorded the name; otherwise from splitting on every #\\_ (the old way)."
+  (when (symbolp symbol)
+    ;; Uninterned gensyms (brand instance types like #:TOKEN-T-204) have no
+    ;; package and can never be a mangled struct name.  Return NIL early to
+    ;; avoid the (intern name NIL) crash that follows.
+    (unless (symbol-package symbol)
+      (return-from unmangle-template-struct-name nil))
+    (let* ((name (symbol-name symbol))
+           (recorded (gethash name *186-mangled-name-tokens*)))
+      (if (or recorded (find #\_ name))
+          (let* ((parts (or recorded (split-string name #\_)))
+                    (base (first parts))
+                    (reconstructed (reconstruct-template-args (rest parts) (symbol-package symbol))))
+            (when (and recorded (not (equal recorded (split-string name #\_))))
+              (log:debug "186: unmangle ~a by recorded tokens ~s -> ~s" name recorded reconstructed))
+            (if base
+                (let ((base-sym (intern base (symbol-package symbol))))
+                  `(,base-sym ,@reconstructed))
+                nil))
+          ;; No underscore: symbol is a bare type name (e.g. SHIRT -> (SHIRT))
+          `(,(intern name (symbol-package symbol)))))))

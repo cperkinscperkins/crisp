@@ -5133,3 +5133,21 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         a type that exists only in the body.  FIX (222 overlay): the soa member access calls
         valid-parameterized-type-p on the view type before %marshall-tensor expands.  Spec 222/07.
         Any OTHER new caller of %marshall-tensor with a body-only type would hit the same.
+
+[ ] 186 A STRUCT WHOSE NAME CONTAINS AN UNDERSCORE CANNOT BE THE ELEMENT OF A VECTOR / TENSOR / SOA-VECTOR.
+        Found 2026-12-13 (endeavour 223, gap 1).  Forward compile, no --differentiate:
+          (def-struct my_pt ..) + (vector my_pt ..) param, (x~ (~ v i))
+              -> "No matching function overload found for 'X~' with argument types (MY)."
+          (def-struct my_pt ..) + (soa-vector my_pt ..) param, (x~ s i)
+              -> "No matching function overload found for 'X~' with argument types
+                  (SOA-VECTOR_MY_PT_GLOBAL_COMPACT ULONG)."
+        The same two kernels with the struct named `pt` compile (positive control).
+        LIKELY CAUSE (hypothesis): unmangle-template-struct-name (src/mangling.lisp) splits the mangled
+        name on EVERY #\_, so SOA-VECTOR_MY_PT_GLOBAL_COMPACT -> (SOA-VECTOR MY PT GLOBAL COMPACT): the
+        struct name is cut and every later argument shifts.  ~18 callers (analysis, codegen, metadata,
+        templates, type-checker, mma).
+        WHY IT MATTERS NOW: the 101 shadow struct is always NAME_ADJ, and 223's E1 makes a soa-vector's
+        gradient (soa-vector S_ADJ ..).  With 223's gap-1 overlay, 222/02-out-param-metadata under
+        --differentiate compiles but the s_grad pointer slot of k_soa_out_grad's physical signature is
+        (c-pointer :address-space ADJ) -- SILENTLY wrong; validate-222-soa-param-metadata catches it.
+        Repros: put_temp_files_here/223/bug186/{us,vs}.crisp (fail), {uc,vc}.crisp (controls).

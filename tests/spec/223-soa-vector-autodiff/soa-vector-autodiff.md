@@ -14,9 +14,19 @@ facts make the derivative fall out with no new math:
 So the backward of `(x~ sv i)` is "accumulate into `(x~ sv_GRAD i)`".  The work is at the edges.
 
 ## Decisions
-- **E1. `sv_GRAD` has the SAME struct and layout as `sv` (Option A).**  Not the 101 shadow struct
-  `S_ADJ` (which promotes int -> float and diverges in layout for sub-32-bit members).  Reuses the
-  222 layout, metadata and C++ lambda unchanged; int members' gradient slots stay zero.
+- **E1 (REVISED 2026-12-13). `sv_GRAD` is the same view over the 101 shadow struct:
+  `(soa-vector S addr align)` -> `(soa-vector S_ADJ addr align)`.**  First cut was "same struct S"
+  (Option A), with int members refused -- Chris: Crisp never refuses ints, an int input gets a float
+  gradient (085).  So E1 is exactly the integer-tensor rule one level down, and it lives in
+  `%promote-to-float-adjoint` (the one source of truth), which gives input grads AND output seeds.
+  S_ADJ is minted for every def-struct under --differentiate; 222's layout code is per-struct, so
+  S_ADJ gets its own layout / metadata / lambda.  For all-32/64-bit members the bytes are identical
+  to S; only sub-32-bit members diverge.  View geometry is in elements and carries over (`:offset`
+  is BYTES -- matters only if a gradient view is ever derived in-kernel).
+  Side gaps noticed: `%adj-type-for-field` does not promote int SMALL VECTORS (int4 stays int4), and
+  keeps `half` (a narrow-float tensor's gradient goes to float).  To probe before filing.
+  02 keeps `(soa-vector sample)` for sv_grad: sample_ADJ does not exist in the default pass, and for
+  an all-float struct the layout is identical.
 - **E2. ABI = the vector convention** `(A C C_GRAD &out A_GRAD)` with a soa-vector in A's place:
   `soa_sq_grad (sv out out_grad &out sv_grad)`.  Read off the metadata of the vector twin
   (093/04): `a, c, c_grad (in), a_grad (out)`.
@@ -38,6 +48,31 @@ So the backward of `(x~ sv i)` is "accumulate into `(x~ sv_GRAD i)`".  The work 
 
 Probe separately: 222/13 (scratch soa tile read across threads after a sync -- the cross-thread
 pattern A|D cannot see).  Expected to fall out: 11 get-struct, 09 mixed layout, 14 templated.
+
+## Gap 1 -- DONE in the overlay (2026-12-13), but blocked by BUG 186
+First theory (sv exploded as a record, since soa-vector IS a def-record template) was WRONG: probe
+(put_temp_files_here/223/probe-predicates.lisp) -- every boundary predicate is NIL; sv passes the
+record explosion untouched and `differentiable-non-rec-p` simply did not list it.
+Overlay (crisp-compiler-overlay.lisp): `%223-soa-vector-adjoint-type` (new), `%promote-to-float-
+adjoint` (+ soa branch), `%compute-backward-kernel-params` (soa is differentiable; its _GRAD type
+via the promote).  01 now gets `soa_sq_grad (sv out out_grad &out sv_grad)`, sv_grad :
+`(soa-vector sample_ADJ :global :compact)`, and stops at gap 2 (`W~ is not differentiable`).
+**Regression:** 222/02-out-param-metadata under --differentiate (was PASS): its backward's s_grad
+pointer slot is `(c-pointer :address-space ADJ)` -- **BUG 186**: a struct name with `_` cannot be
+the element of any vector / tensor / soa-vector (the mangled name is split on every `_`).  S_ADJ
+always has one, so BUG 186 blocks E1.  Fix it before gap 2.
+
+## BUG 186 fix (overlay, 2026-12-13) -- Option 1: record the tokens at mangle time
+`mangle-template-struct-name` records each name's tokens in `*186-mangled-name-tokens*`;
+`unmangle-template-struct-name` uses them when present, else splits on `_` as before.  A param's
+tokens (`%186-param-tokens`): a recorded mangled name -> its tokens (POINT_FLOAT still regroups by
+arity); a registered type (def-struct / alias, e.g. MY_PT, SAMPLE_ADJ) -> ONE token; else the old
+split.  Reconstruction is untouched, so a name whose parts have no `_` unmangles exactly as before.
+Not covered: the user-level `NAME-TYPE` helper macro (templates.lisp:171) formats its own name --
+a macro, cannot be overlaid; it falls back to today's split.
+Verified: the repros compile, and `my_pt` IR == `pt` IR byte for byte (modulo module name), for
+both vector and soa-vector.  222 --differentiate back to 23/23 (02's validator PASS).
+Proof that it is otherwise inert: IR corpus A (without 186) vs B (with), then unit / E2E / negative.
 
 ## Specs
 - **01** `soa_sq`: soa-vector in, float vector out, `out = x*x + 3w`.  On metal: 0 4 10 18.
