@@ -73,6 +73,21 @@ a macro, cannot be overlaid; it falls back to today's split.
 Verified: the repros compile, and `my_pt` IR == `pt` IR byte for byte (modulo module name), for
 both vector and soa-vector.  222 --differentiate back to 23/23 (02's validator PASS).
 Proof that it is otherwise inert: IR corpus A (without 186) vs B (with), then unit / E2E / negative.
+RESULT: 9172/9180 byte-identical, no exit code changed; the 8 that differ are 10 DEAD loads in the
+101 struct-boundary backward, now typed `%S_ADJ` instead of `%S` (BUG 186 was live there, harmless).
+Unit 392/392, E2E 1913/1913, negative 525/525.  Regression spec 03 (underscore struct, on metal).
+
+## Gap 2 -- plan (not started; to agree first)
+For a tensor input, the backward of `(~ A i)` is `(atomic-add! (~ A_GRAD i) adj)`
+(`%handle-tilde-backward`).  A soa member read is the same with the member accessor in place of `~`:
+`(x~ sv i)` -> `(atomic-add! (x~ sv_GRAD i) adj)`.  No desugaring, no views; S_ADJ has the accessors.
+1. `%gbw-float-tensor-inputs` also takes soa-vector inputs (also keeps sv from minting a SCALAR
+   adjoint -- the line-996 guard in `%handle-single-value-backward`).
+2. One clause in `%handle-single-value-backward`'s cond (the one whose last clause refuses): a 2-arg
+   `(m~ sv i)`, sv a soa-vector input, m a member of S (`%soa-find-member`).
+Later: writes into a soa-vector `&out` (seed read `(m~ out_GRAD i)`), `loop-soa-stride` in the stride
+pre-pass (the resolver there is built from inputs only), get-struct (11), scratch soa tile (13),
+small-vector members (atomics on float4?; BUG 183 blocks defining them).
 
 ## Specs
 - **01** `soa_sq`: soa-vector in, float vector out, `out = x*x + 3w`.  On metal: 0 4 10 18.

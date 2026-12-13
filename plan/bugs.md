@@ -5134,7 +5134,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         valid-parameterized-type-p on the view type before %marshall-tensor expands.  Spec 222/07.
         Any OTHER new caller of %marshall-tensor with a body-only type would hit the same.
 
-[ ] 186 A STRUCT WHOSE NAME CONTAINS AN UNDERSCORE CANNOT BE THE ELEMENT OF A VECTOR / TENSOR / SOA-VECTOR.
+[x] 186 A STRUCT WHOSE NAME CONTAINS AN UNDERSCORE CANNOT BE THE ELEMENT OF A VECTOR / TENSOR / SOA-VECTOR.
         Found 2026-12-13 (endeavour 223, gap 1).  Forward compile, no --differentiate:
           (def-struct my_pt ..) + (vector my_pt ..) param, (x~ (~ v i))
               -> "No matching function overload found for 'X~' with argument types (MY)."
@@ -5151,3 +5151,18 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         --differentiate compiles but the s_grad pointer slot of k_soa_out_grad's physical signature is
         (c-pointer :address-space ADJ) -- SILENTLY wrong; validate-222-soa-param-metadata catches it.
         Repros: put_temp_files_here/223/bug186/{us,vs}.crisp (fail), {uc,vc}.crisp (controls).
+        FIXED 2026-12-13 (223 overlay, belongs in src/mangling.lisp): the cause above was right.
+        mangle-template-struct-name now RECORDS each name's tokens (*186-mangled-name-tokens*); the
+        unmangler uses them when present, else splits as before.  A param that is a registered type
+        (MY_PT, SAMPLE_ADJ) is one token; a recorded mangled param (POINT_FLOAT) contributes its own
+        tokens, so arity regrouping is unchanged.  NOT covered: the user-level NAME-TYPE helper macro
+        (templates.lisp:171) formats its own name -- it still splits.
+        PROOF: my_pt IR == pt IR byte for byte (vector and soa-vector).  IR corpus without/with the fix
+        (1358 specs x 4 modes): 9172/9180 byte-identical, no exit code changed.  The 8 that differ are
+        --differentiate outputs of struct-at-boundary specs (009/12, 056/01 03 04 05 07 08, 103/02) and
+        show BUG 186 had been live in the 101 path all along: the shadow-struct gradient cell
+        (cell POINT_ADJ) unmangled as (cell POINT ..), so the backward's set! into it emitted
+        `load %POINT` from a cell holding %POINT_ADJ ({float,i32} vs {float,float} in 056/03).  All 10
+        such loads are DEAD (only use is the def; the next instruction stores) -- no gradient changed;
+        they are now `load %POINT_ADJ`.  Unit 392/392, E2E 1913/1913, negative 525/525.
+        Regression spec: 223/03-underscore-struct-metal (on metal, L0).
