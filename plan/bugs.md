@@ -5181,3 +5181,19 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         ("parameter A_GRAD collides with the gradient of A; rename it").  Renaming the generated
         names instead would change the backward ABI every hoist/VERIFY-AUTODIFF caller relies on.
         Repro: put_temp_files_here/223/clash/c1.crisp.
+
+
+[ ] 188 A FLOAT TENSOR INPUT OF A KERNEL WITH A DOUBLE OUTPUT GETS ITS GRADIENT FROM AN 8-BYTE f64 ATOMIC INTO A 4-BYTE FLOAT ARRAY.
+        Found in 223 (222/09, soa members c/f), but NOT soa-specific.  Repro (plain vectors):
+            (def-kernel vec_f_to_d (a &out out)   ; a (vector float), out (vector double)
+              ... (set! (~ out i) (* 2.0d0 (to-double (~ a i)))))
+        Under --differentiate the adjoint chain is double (124 C: %ad-any-output-double), A_GRAD is
+        declared (vector float) -- and the backward's scatter is `atom.global.add.f64` at
+        A_GRAD + 4*i.  Each add writes 8 bytes over a 4-byte element (clobbering the neighbour) and
+        at odd i the address is not 8-aligned.  Compiles cleanly.
+        124/06 (mixed precision) covers only a CELL input, whose grad write IS narrowed (fptrunc at
+        the grad-cell store); the tensor atomic-add! path never narrows.
+        CANDIDATE FIX (not yet agreed): narrow the value to the gradient element type where AD emits
+        the atomic-add! (%handle-tilde-backward, and 223's soa member read), e.g.
+        (atomic-add! (~ A_GRAD i) (to-float adj)) when A_GRAD's element is float.
+        Repro: put_temp_files_here/223/g4/vd.crisp; soa: 222/09 (s09_grad.ptx).

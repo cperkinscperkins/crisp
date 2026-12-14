@@ -179,3 +179,25 @@ way.  Unit 392/392.
 - **02** `soa_sq_grad_by_hand (sv out dout &out dsv)`: 01's backward by hand -- and a soa-vector
   OUTPUT.  Metal dsv.x 0 2 8 18, dsv.w 0 3 6 9; VERIFY-AUTODIFF (L0, output-soa) 4 / 0 / 9.
 - **03** `soa_sq_underscore`: BUG 186 regression (struct my_pt).  Metal 0 4 10 18; VERIFY-AUTODIFF 6 / 3.
+
+## Sweep of the 222 D12 skips (2026-12-13)
+| 222 spec | what | status |
+|---|---|---|
+| 01 param-metadata | constant out | skip REMOVED; VERIFY-AUTODIFF (L0) zero gradient |
+| 03 align-params | 2 soa inputs (:compact-offset, :strided), constant out | skip REMOVED; zero gradients.  Nonzero offsets proven by 223/05 |
+| 05 member-get | out = x + w | skip REMOVED; VERIFY-AUTODIFF 1 / 1 |
+| 07 member-view | (w~ sv) view + loop-vector-stride, 2 &outs | skip KEPT: member views are a SILENT ZERO (223/04) |
+| 09 mixed-layout | char/float/double members, double out | skip KEPT: BUG 188 (f64 atomics into float gradient members); runner lacks char/double |
+| 10 properties | footprint~ etc., ulong out | skip KEPT for now: backward has no stores at all (zero by construction); VERIFY-AUTODIFF cannot read a ulong output |
+
+New 223 specs: **04** member view (FAILS on metal: analytical 0.0 vs FD 2.5 / 3.0), **05** two soa
+inputs (PASS: 2.5 / 1 / 0 / 2).
+
+### Member views -- silent zero, why
+`(let ((ws (w~ sv))) .. (~ ws i) ..)`: `(~ ws i)` reaches `%handle-tilde-backward`; ws is not a view
+alias (`%ad-view-constructor-p` knows ring-get / make-matrix|vector|tensor|cell only), not a tensor
+input, not a scratch tile -> the last branch, a SCALAR `WS_ADJ += adj`.  The binding `(ws (w~ sv))`
+then takes the 1-arg accessor path, which knows no soa-vector.  Nothing reaches SV_GRAD.
+222/07 compiled under --differentiate (corpus C) -- hollow, like 02 before gap 2b.
+
+### BUG 188 (general) found via 09 -- see plan/bugs.md

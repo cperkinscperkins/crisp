@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 6 12
+;; VERIFY-AUTODIFF: soa=a,b a.x=[1.0 2.0 3.0 4.0] a.w=[0.5 1.5 2.5 3.5] b.x=[2.0 3.0 4.0 5.0] b.w=[1.5 2.5 3.5 4.5] at.a=1 at.b=1 output-vec=4 group=4 atol=1e-2 expect.a.x=2.5 expect.a.w=1.0 expect.b.x=0.0 expect.b.w=2.0
+;;
+;; Endeavour 223: two soa-vector inputs, so the second one's 7 slots and both gradients' 7 slots
+;; sit at offsets the runner and the backward must agree on (222/03 checks this only with zero
+;; gradients).  out = a.x * b.w + a.w, so at element 1 (a.x=2, b.w=2.5):
+;;     d/da.x = b.w = 2.5,  d/da.w = 1,  d/db.x = 0,  d/db.w = a.x = 2.
+;; The harness fills every field with 0 1 2 3: out = i*i + i = 0 2 6 12.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_two_in (a b &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              (soa-vector sample :address-space :global :align :strided)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (x~ a i) (w~ b i)) (w~ a i)))))

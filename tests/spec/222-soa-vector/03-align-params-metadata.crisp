@@ -1,6 +1,7 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-WITH[--metadata] : validate-222-soa-param-metadata
-;; SKIP-WITH[--differentiate]: "222 step 9 (A|D): a soa-vector input is not yet seen as differentiable"
+;; VERIFY-AUTODIFF: soa=a,b a.x=[1.0 2.0 3.0 4.0] a.w=[0.5 1.5 2.5 3.5] b.x=[2.0 3.0 4.0 5.0] b.w=[1.5 2.5 3.5 4.5] at.a=1 at.b=2 output-vec=4 group=4 atol=1e-2 expect.a.x=0.0 expect.a.w=0.0 expect.b.x=0.0 expect.b.w=0.0
+;;   (223) two soa-vector inputs, 14 slots before out; out depends on neither: zero gradients on metal.
 ;;
 ;; Endeavour 222, step 2: :compact-offset and :strided soa-vector parameters.  The ABI is the same
 ;; 7 slots for every align (D1: :compact merely promises offset 0, start 0, pitch = length and
