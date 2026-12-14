@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-12T18:42:07.356173Z
+Generated on 2026-12-14T07:22:10.824474Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -4709,11 +4709,53 @@ Generated on 2026-12-12T18:42:07.356173Z
 
 
 ---
+### DEFUN `%189-SCALAR-ADJ-KIND`
+- **Args**: `(TYPE-SPEC)`
+
+  > BUG 189: :DOUBLE or :FLOAT when TYPE-SPEC is the scalar adjoint type double / float (any  >    package -- crisp.compiler shadows both names), else NIL (a struct, tensor, or unknown type,  >    which the boundary conversion leaves alone).
+
+
+---
+### DEFUN `%189-AGREED-KIND`
+- **Args**: `(KINDS)`
+
+  > BUG 189: the one scalar adjoint kind shared by every element of KINDS (one per companion  >    overload), or NIL when KINDS is empty, has a NIL, or disagrees.
+
+
+---
+### DEFUN `%189-COMPANION-BOUNDARY-KINDS`
+- **Args**: `(BKWD-FN N-SEEDS N-DELTAS)`
+
+  > BUG 189: the companion BKWD-FN's boundary types, read from its compiled signatures in  >    *function-table*.  Returns (values SEED-KINDS DELTA-KINDS): for seed i the kind  >    (%189-scalar-adj-kind) of its T_GRAD<i> parameter, for delta j that of its j-th return type  >    -- each :DOUBLE / :FLOAT when every overload of BKWD-FN agrees, else NIL (convert nothing).  >    An unregistered companion gives all NILs.
+
+
+---
+### DEFUN `%189-CALLER-ADJ-DOUBLE-P`
+- **Args**: `(ARG)`
+
+  > BUG 189: T when the CALLER's adjoint of ARG is DOUBLE.  The kernel walk zeroes a kernel INPUT's  >    adjoint at (or (%ad-promotes-to-double-p in-type) any-output-double) and every other adjoint at  >    the chain type (%gbw-assemble-backward), and the sub-function walk zeroes all of them at its  >    chain type.  So: the chain type (*ad-any-output-double*), or a kernel input param (from  >    *195-ad-param-types*, bound by generate-backward-walk) whose own adjoint promotes to double.
+
+
+---
+### DEFUN `%189-SEED-AT-COMPANION-KIND`
+- **Args**: `(FORM KIND)`
+
+  > BUG 189: the caller's seed FORM (an adjoint at the caller's chain type) as the companion's  >    T_GRAD of KIND: (to-double FORM) for :DOUBLE under a FLOAT chain (an integer / double return),  >    (to-float FORM) for :FLOAT under a DOUBLE chain, else FORM (incl. KIND NIL: unknown).
+
+
+---
+### DEFUN `%189-DELTA-AT-CALLER-TYPE`
+- **Args**: `(DELTA KIND ARG)`
+
+  > BUG 189: the returned DELTA (of KIND per the companion's signatures) as it is accumulated into  >    ARG's caller-side adjoint: (to-float DELTA) when KIND is :DOUBLE and that adjoint is FLOAT  >    (set! does not narrow a (+ float double)), else DELTA.
+
+
+---
 ### DEFUN `%EMIT-SUB-FN-BACKWARD`
 - **Args**: `(FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN
               &OPTIONAL (SYM-PREFIX BW))`
 
-  > Emits the call to BKWD-FN and routes returned deltas / passed-through  >    &out grad-tensors per the AD convention.  >   >    - Scalar arg: one delta from multi-value return → accumulated into  >      (local-adj arg).  >    - Record/struct arg (looked up via *record-param-field-adjs*): N deltas  >      in declaration order → accumulated into each per-field synth adj.  >    - Tensor arg (identified via fn's :tensor-param-indices registry slot):  >      pairs with an &out arg in the call.  The kernel's corresponding  >      `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside  >      the sub-fn body.  No scalar delta to accumulate.  >   >    The call is emitted whenever there's any accumulation OR any tensor  >    arg (the tensor case writes via &out, not via accumulation, but the  >    call itself still needs to happen).
+  > Emits the call to BKWD-FN and routes returned deltas / passed-through  >    &out grad-tensors per the AD convention.  >   >    - Scalar arg: one delta from multi-value return → accumulated into  >      (local-adj arg).  >    - Record/struct arg (looked up via *record-param-field-adjs*): N deltas  >      in declaration order → accumulated into each per-field synth adj.  >    - Tensor arg (identified via fn's :tensor-param-indices registry slot):  >      pairs with an &out arg in the call.  The kernel's corresponding  >      `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside  >      the sub-fn body.  No scalar delta to accumulate.  >   >    BUG 189: the call boundary converts between the caller's adjoint chain and  >    the companion's types, read from BKWD-FN's signatures  >    (%189-companion-boundary-kinds): each seed is passed at its T_GRAD type  >    (%189-seed-at-companion-kind) and a DOUBLE delta is narrowed into a FLOAT  >    caller adjoint (%189-delta-at-caller-type).  A position the companion's  >    overloads disagree on converts nothing, as before.  >   >    The call is emitted whenever there's any accumulation OR any tensor  >    arg (the tensor case writes via &out, not via accumulation, but the  >    call itself still needs to happen).
 
 
 ---
@@ -4840,10 +4882,136 @@ Generated on 2026-12-12T18:42:07.356173Z
 
 
 ---
+### DEFUN `%223-SOA-VIEW-CANDIDATES`
+- **Args**: `(BODY SOA-PARAMS)`
+
+  > Endeavour 223: (SYM ACC SV) for every 2-element LET binding (SYM (ACC SV)) in BODY where SV is a  >    soa-vector parameter (SOA-PARAMS: alist SV -> struct name) and ACC is m~ for a member m of its  >    struct -- i.e. SYM is bound to a member VIEW (222 D2).  Only LET binding lists are looked at, so a  >    call (f (m~ sv)) is not mistaken for a binding.
+
+
+---
+### DEFUN `%223-COUNT-CAR`
+- **Args**: `(SYM FORM)`
+
+  > Endeavour 223: how many conses in FORM have SYM as their CAR -- a binding (SYM ..), a loop  >    variable list (SYM), a call (SYM ..).  Used to prove a view symbol is bound exactly once.
+
+
+---
+### DEFUN `%223-SET!-TARGET-P`
+- **Args**: `(SYM FORM)`
+
+  > Endeavour 223: T when FORM contains (set! SYM ..) -- a view symbol that is reassigned.
+
+
+---
+### DEFUN `%223-REWRITE-VIEW-ACCESSES`
+- **Args**: `(FORM ALIAS-HT)`
+
+  > Endeavour 223: FORM with every (~ VIEW i), VIEW a key of ALIAS-HT -> (ACC SV), replaced by  >    (ACC SV i).  Reads and set! places alike: (set! (~ ws i) v) becomes (set! (w~ out i) v).
+
+
+---
+### DEFUN `%223-CANONICALIZE-SOA-MEMBER-VIEWS`
+- **Args**: `(BODY PARAMS TYPES)`
+
+  > Endeavour 223: the backward pass's BODY with soa member VIEWS turned back into member accesses.  >    222 D3 defines (m~ sv i) as (~ (m~ sv) i); this is the inverse, in the AD path only:  >        (let ((ws (w~ sv))) .. (~ ws i) ..)   ->   .. (w~ sv i) ..  >    so a view read is a member read (gap 2a: atomic-add! into (w~ sv_GRAD i)) and a view write into  >    a soa &out is a member write (gap 2b).  Before this the read reached %handle-tilde-backward as a  >    plain symbol, fell to a SCALAR ws_ADJ, and the gradient was silently ZERO (223/04).  >    PARAMS / TYPES: every kernel parameter (inputs AND outputs) and its type.  >    Conservative: a view symbol is rewritten only if it is the car of exactly ONE cons in BODY (its  >    binding -- so never rebound, never a loop variable), is never set!, and its soa-vector is never  >    rebound.  Anything else is left alone (and logged).  The ws binding itself stays: the stride  >    macros' expansions still use it for the extent.
+
+
+---
+### DEFUN `%223-GET-STRUCT-CANDIDATES`
+- **Args**: `(BODY SOA-INPUTS)`
+
+  > Endeavour 223: (BINDING S SV IDX LET-FORM) for every 2-element LET binding (S (get-struct SV IDX))  >    in BODY with SV a soa-vector INPUT (SOA-INPUTS: alist SV -> struct name) and IDX a symbol or an  >    integer literal.  BINDING is the binding cons itself and LET-FORM the enclosing LET, both by  >    identity, so the rewrite can drop exactly that binding.
+
+
+---
+### DEFUN `%223-MEMBER-ACCESSOR-OF-P`
+- **Args**: `(FORM S STRUCT)`
+
+  > Endeavour 223: the accessor m~ when FORM is (m~ S) with m a member of STRUCT, else NIL.
+
+
+---
+### DEFUN `%223-ONLY-MEMBER-READS-P`
+- **Args**: `(S STRUCT BINDING BODY)`
+
+  > Endeavour 223: T when every occurrence of S in BODY, apart from its BINDING (by identity), is a  >    member READ (m~ S) -- never the place of a set!, never an argument to anything else, never  >    bare.  Only then is (m~ S) interchangeable with (m~ SV IDX).
+
+
+---
+### DEFUN `%223-REWRITE-GET-STRUCT`
+- **Args**: `(FORM ALIAS-HT DROP-BINDINGS)`
+
+  > Endeavour 223: FORM with every (m~ S), S a key of ALIAS-HT -> (SV IDX), replaced by (m~ SV IDX),  >    and every binding cons in DROP-BINDINGS (by identity) removed from its LET.
+
+
+---
+### DEFUN `%223-CANONICALIZE-SOA-GET-STRUCT`
+- **Args**: `(BODY INPUTS INPUT-TYPES)`
+
+  > Endeavour 223: the backward pass's BODY with get-struct copies of a soa-vector INPUT turned  >    into member reads:  >        (let (.. (s (get-struct sv i)) ..) .. (x~ s) ..)   ->   (let (..) .. (x~ sv i) ..)  >    so gap 2a's member-read rule (atomic-add! into (x~ sv_GRAD i)) applies.  Sound because sv is an  >    INPUT -- read-only under --differentiate -- so the copy can never go stale.  Conservative, and  >    otherwise a no-op that leaves the honest 'GET-STRUCT is not differentiable' refusal in place:  >    s is the car of exactly one cons (its binding), never set!, and used ONLY as (m~ s); sv is never  >    rebound; IDX is an integer or a symbol that is bound at most once and never set!; dropping the  >    binding must not empty its LET.
+
+
+---
+### DEFUN `%223-SCRATCH-SOA-CTOR-PARTS`
+- **Args**: `(FORM)`
+
+  > Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --  >    (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion  >    (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL.
+
+
+---
+### DEFUN `%223-SCRATCH-SOA-USES-OK-P`
+- **Args**: `(TILE STRUCT BINDING BODY)`
+
+  > Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is  >    an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A  >    member view (m~ TILE), a property, an argument or a bare use makes it NIL.
+
+
+---
+### DEFUN `%223-REWRITE-SCRATCH-SOA`
+- **Args**: `(FORM TILES)`
+
+  > Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of  >    (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.  >    The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in  >    place; (m~ TILE i ..) becomes (~ SYM_m i ..).
+
+
+---
+### DEFUN `%223-CANONICALIZE-SCRATCH-SOA-VECTORS`
+- **Args**: `(BODY)`
+
+  > Endeavour 223: the backward pass's BODY with every scratch soa-vector split into one scratch  >    VECTOR per member -- the shortcut of reusing an existing derivative:  >        (let ((tile (make-scratch-soa-vector S 4)) ..) .. (set! (x~ tile i) a) .. (w~ tile j) ..)  >     -> (let ((tile__X (make-scratch-vector float 4)) (tile__W (make-scratch-vector float 4)) ..)  >          .. (set! (~ tile__X i) a) .. (~ tile__W j) ..)  >    Scratch is private to the kernel, so the backward kernel may lay it out as it likes; the  >    scratch-vector A|D (BUG 032's consume/reset, BUG 041's adjoint zeroing, the barriers) then  >    applies unchanged, cross-thread reads included (223/08 is that baseline, on metal).  >    Conservative, otherwise a no-op: TILE is the car of exactly one cons (its LET binding), never  >    set!, used ONLY as (m~ TILE i ..); no new name already occurs in BODY.
+
+
+---
+### DEFUN `%223-TREE-MENTIONS-P`
+- **Args**: `(SYM FORM)`
+
+  > Endeavour 223: T when SYM occurs anywhere in FORM.
+
+
+---
+### DEFUN `%187-REFUSE-GRAD-NAME-COLLISIONS`
+- **Args**: `(KERNEL-NAME PARAM-NAMES)`
+
+  > BUG 187: signals an error when one of PARAM-NAMES (a kernel's inputs and outputs) is spelled  >    <P>_GRAD, case-insensitively, for another of them P -- the name the backward kernel gives P's  >    gradient.  Otherwise returns NIL.
+
+
+---
+### DEFUN `%223-LOOP-SOA-STRIDE-FORM-P`
+- **Args**: `(FORM)`
+
+  > Endeavour 223: T when FORM is (loop-soa-stride SV (VAR) BODY...) with a symbol SV.
+
+
+---
+### DEFUN `%223-CANONICALIZE-LOOP-SOA-STRIDE`
+- **Args**: `(BODY PARAMS TYPES)`
+
+  > Endeavour 223: BODY with every (loop-soa-stride SV (VAR) BODY...) whose SV is one of PARAMS of  >    a soa-vector type in TYPES rewritten to (loop-vector-stride (M1~ SV) (VAR) BODY...), M1 the  >    first runtime member of SV's struct -- the rewrite analyze-loop-soa-stride-expression does for  >    the forward.  Any other loop-soa-stride is left alone (and fails as before).
+
+
+---
 ### DEFUN `%HANDLE-TILDE-BACKWARD`
 - **Args**: `(V EXPR EMIT-FN LOCAL-ADJ-FN TENSOR-INPUTS-HT SCRATCH-TILE-SYMS)`
 
-  > Handles the tilde (~) indexing operation.  >   >    Endeavor 146: the source may be an ANF temp aliasing a VIEW (see *ad-view-alias-map*).  >    Before this, such a source was not a symbol the branches below recognised and the whole  >    `when` simply fell through — dropping the gradient SILENTLY rather than erroring, which is  >    the worst of the two.  A view source now scatters into the same view of the adjoint.
+  > Handles the tilde (~) indexing operation.  >   >    Endeavor 146: the source may be an ANF temp aliasing a VIEW (see *ad-view-alias-map*).  >    Before this, such a source was not a symbol the branches below recognised and the whole  >    `when` simply fell through — dropping the gradient SILENTLY rather than erroring, which is  >    the worst of the two.  A view source now scatters into the same view of the adjoint.  >   >    BUG 188: a tensor input's atomic-add! now narrows the adjoint to the gradient's element type  >    (%188-narrow-to-grad-elem) -- under a double chain a float A_GRAD got an 8-byte f64 atomic.
 
 
 ---
@@ -4925,6 +5093,41 @@ Generated on 2026-12-12T18:42:07.356173Z
 - **Args**: `(V EXPR EMIT-FN LOCAL-ADJ-FN)`
 
   > Backward rules for the endeavour-185 P1 ops, matched by NAME.  Returns T when EXPR is one of  >    them (the clause handled it), else NIL.  >    Endeavour 206: %mf-block-scale is a constant and %mf-ste is straight-through.
+
+
+---
+### DEFUN `%223-SOA-MEMBER-READ-PARTS`
+- **Args**: `(EXPR TENSOR-INPUTS-HT)`
+
+  > Endeavour 223: when EXPR is a member read (m~ sv i ...) of a soa-vector INPUT sv (one in  >    TENSOR-INPUTS-HT, see %gbw-float-tensor-inputs) and m is a member of its struct, returns  >    (values sv accessor indices).  Otherwise NIL.  A 1-arg (m~ sv) -- the member VIEW -- and the  >    properties (length~ sv ...) are not member reads and return NIL.
+
+
+---
+### DEFUN `%188-TENSOR-GRAD-ELEM-TYPE`
+- **Args**: `(TYPE-SPEC)`
+
+  > BUG 188: the element type of the GRADIENT of a tensor-like input of TYPE-SPEC -- the element of  >    its float-promoted adjoint type, canonicalized (as %ad-promotes-to-double-p reads it).  NIL when  >    it cannot be told.
+
+
+---
+### DEFUN `%188-NARROW-TO-GRAD-ELEM`
+- **Args**: `(VALUE ELEM-TYPE)`
+
+  > BUG 188: VALUE (an adjoint expression) as it must be atomic-added into a gradient element of  >    ELEM-TYPE.  Under a DOUBLE adjoint chain (*ad-any-output-double*, endeavour 124 C) a FLOAT  >    element gets (to-float VALUE): unlike set!, atomic-add! does not narrow, and an f64 atomic into  >    a float array writes 8 bytes over a 4-byte element (and is misaligned at odd indices).  >    Otherwise VALUE unchanged.
+
+
+---
+### DEFUN `%223-SOA-GRAD-MEMBER-TYPE`
+- **Args**: `(SV-TYPE ACC)`
+
+  > Endeavour 223 / BUG 188: the type of member ACC (an accessor m~) in the GRADIENT of a soa-vector  >    of SV-TYPE -- i.e. in S_ADJ, where an int member's adjoint is a float.  NIL when not found.
+
+
+---
+### DEFUN `%223-HANDLE-SOA-MEMBER-READ-BACKWARD`
+- **Args**: `(V EXPR EMIT-FN LOCAL-ADJ-FN TENSOR-INPUTS-HT)`
+
+  > Endeavour 223: the backward of v := (m~ sv i) for a soa-vector input sv -- exactly the tensor  >    input rule of %handle-tilde-backward with the member accessor in place of ~:  >        (atomic-add! (m~ sv_GRAD i) v_adj)  >    sv_GRAD is (soa-vector S_ADJ ..) (E1); S_ADJ has the same member accessors.  Atomic for the same  >    reason as a tensor input: several threads may read the same element.  >    BUG 188: v_adj is narrowed to the S_ADJ member's type (a double chain into a float member).
 
 
 ---
@@ -5059,11 +5262,18 @@ Generated on 2026-12-12T18:42:07.356173Z
 
 
 ---
+### DEFUN `%223-SOA-MEMBER-PLACE-PARTS`
+- **Args**: `(PLACE)`
+
+  > Endeavour 223 gap 2b: when PLACE is a member place (m~ sv i ...) and sv is a kernel parameter  >    whose type (from *195-ad-param-types*, bound by generate-backward-walk) is a soa-vector and m  >    is a member of its struct, returns (values sv accessor indices).  Otherwise NIL.  The 1-arg  >    member VIEW (m~ sv) is not a place and returns NIL.
+
+
+---
 ### DEFUN `%GFW-PROCESS-SET!`
 - **Args**: `(FORM EMIT-FN LOCAL-ADJ-FN INPUTS OUTPUTS SCRATCH-TILE-SYMS
               INTERMEDIATE-ZERO KERNEL-PKG)`
 
-  > Backward of a SET! statement.  >      (set! (~ OUT i..) v)      -- OUT an output: v_adj += OUT_GRAD[i..]  >      (set! (~ IN i..) v)       -- IN an input: refused (only outputs may be written)  >      (set! (~ TILE i..) v)     -- a scratch tile: v_adj += TILE_ADJ[i..], then TILE_ADJ[i..] := 0  >      (set! V x)                -- ENDEAVOUR 178: a scalar local.  x_adj += V_adj, then V_adj := 0  >                                   (V is overwritten, so its adjoint before the write is zero).  >    A scalar set! reaches here only where BUG 100's versioning could not turn it into a binding --  >    in practice a LOOP-CARRIED variable; see %ad-check-loop-carried-primals for the limit.
+  > Backward of a SET! statement.  >      (set! (~ OUT i..) v)      -- OUT an output: v_adj += OUT_GRAD[i..]  >      (set! (~ IN i..) v)       -- IN an input: refused (only outputs may be written)  >      (set! (~ TILE i..) v)     -- a scratch tile: v_adj += TILE_ADJ[i..], then TILE_ADJ[i..] := 0  >      (set! (m~ SV i..) v)      -- ENDEAVOUR 223: SV a soa-vector OUTPUT: v_adj += (m~ SV_GRAD i..);  >                                   SV a soa-vector INPUT: refused, as for (~ IN ..).  >      (set! V x)                -- ENDEAVOUR 178: a scalar local.  x_adj += V_adj, then V_adj := 0  >                                   (V is overwritten, so its adjoint before the write is zero).  >    A scalar set! reaches here only where BUG 100's versioning could not turn it into a binding --  >    in practice a LOOP-CARRIED variable; see %ad-check-loop-carried-primals for the limit.
 
 
 ---
@@ -5214,7 +5424,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%GBW-FLOAT-TENSOR-INPUTS`
 - **Args**: `(INPUTS INPUT-TYPES)`
 
-  > The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE.
+  > The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE.  >    Endeavour 223: a soa-vector input too.  Like a tensor input it has a <sv>_GRAD buffer (E1: the  >    same view over S_ADJ), so it must never mint a SCALAR adjoint, and its member reads (m~ sv i)  >    route into (m~ sv_GRAD i) -- see %223-soa-member-read-parts.
 
 
 ---
@@ -5271,7 +5481,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 - **Args**: `(INPUTS INPUT-TYPES ANY-OUTPUT-DOUBLE KERNEL-PKG EMIT-FN
               LOCAL-ADJ-FN)`
 
-  > After the reverse walk: write each scalar / cell input's adjoint to its <INPUT>_GRAD.  Tensor inputs  >    are written by the walk itself.  Endeavor 124 (AD issues) C: under ANY-OUTPUT-DOUBLE the adjoint  >    runs in double, but a float/small-int input's grad cell is float -- down-cast at the write to match.
+  > After the reverse walk: write each scalar / cell input's adjoint to its <INPUT>_GRAD.  Tensor (and,  >    endeavour 223, soa-vector) inputs are written by the walk itself.  Endeavor 124 (AD issues) C: under ANY-OUTPUT-DOUBLE the adjoint  >    runs in double, but a float/small-int input's grad cell is float -- down-cast at the write to match.
 
 
 ---
@@ -5404,7 +5614,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%COLLECT-TENSOR-PARAM-INFO`
 - **Args**: `(ENV PKG)`
 
-  > Handle params (tensors + cells) + their grad-out info, in declaration order.
+  > Handle params (tensors + cells + -- endeavour 223 -- soa-vectors) + their grad-out info, in  >    declaration order.  A soa-vector's grad-out is (soa-vector S_ADJ ..).
 
 
 ---
@@ -5530,10 +5740,17 @@ Generated on 2026-12-12T18:42:07.356173Z
 
 
 ---
+### DEFUN `%223-SOA-VECTOR-ADJOINT-TYPE`
+- **Args**: `(TYPE-SPEC)`
+
+  > Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow  >    struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int  >    members to float (as an integer tensor's gradient is a float tensor), and is minted for every  >    def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,  >    length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when  >    TYPE-SPEC is not a soa-vector.
+
+
+---
 ### DEFUN `%PROMOTE-TO-FLOAT-ADJOINT`
 - **Args**: `(TYPE-SPEC)`
 
-  > Generalised float-adjoint type promotion for AD output gradient slots.  >    - integer scalar      → float / double scalar  >    - enum scalar         → float (an enum is an i32; ADV-007)  >    - integer tensor      → float / double tensor (element-type promoted)  >    - integer cell        → cell of float / double  >    - everything else     → unchanged (already float, or non-numeric)  >    Used to produce caller-supplied _GRAD seed types and input _GRAD output  >    types that mirror the input shape with float adjoint values.
+  > Generalised float-adjoint type promotion for AD output gradient slots.  >    - integer scalar      → float / double scalar  >    - enum scalar         → float (an enum is an i32; ADV-007)  >    - integer tensor      → float / double tensor (element-type promoted)  >    - integer cell        → cell of float / double  >    - soa-vector of S     → soa-vector of S_ADJ, same addr / align (endeavour 223, E1)  >    - everything else     → unchanged (already float, or non-numeric)  >    Used to produce caller-supplied _GRAD seed types and input _GRAD output  >    types that mirror the input shape with float adjoint values.
 
 
 ---
@@ -5607,7 +5824,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%ACTIVE-SCALAR-VARS`
 - **Args**: `(EXPR ENV)`
 
-  > Set (list) of scalar symbols that DIFFERENTIABLY affect EXPR's value. ENV is an  >    alist mapping a let-bound symbol to its own active-scalar-var set.
+  > Set (list) of scalar symbols that DIFFERENTIABLY affect EXPR's value. ENV is an  >    alist mapping a let-bound symbol to its own active-scalar-var set.  >    Endeavour 223: an indexed accessor (m~ obj i ..) propagates nothing, as ~ does.
 
 
 ---
@@ -5642,7 +5859,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%CRISP-HANDLE-PARAM-TYPE-P`
 - **Args**: `(PD-TYPE)`
 
-  > Returns T for any sub-fn param type that flows grad via &out grad-handle:  >    tensors AND cells.  Both go through the same convention — paired with  >    an &out grad-handle of matching shape, body atomic-adds into it.
+  > Returns T for any sub-fn param type that flows grad via &out grad-handle:  >    tensors AND cells.  Both go through the same convention — paired with  >    an &out grad-handle of matching shape, body atomic-adds into it.  >    Endeavour 223: soa-vectors too.  222 registers a soa-vector as a def-RECORD (its 7 ABI slots),  >    so without this a soa param of a def-function was SROA'd into six scalar adjoints and its member  >    reads had no rule; as a handle it pairs with an &out (soa-vector S_ADJ ..) like a tensor.
 
 
 ---
@@ -5663,7 +5880,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%ADJ-TYPE-FOR-FIELD`
 - **Args**: `(FORWARD-TYPE &OPTIONAL STRUCT-NAME-SET)`
 
-  > Returns the adjoint type for a forward struct field's TYPE, per  >    the 101 promotion rules.  >   >    STRUCT-NAME-SET (optional hash table, symbol->T) covers struct types  >    that will be defined by upcoming def-struct forms in the same  >    compilation unit but haven't been registered in *crisp-types* yet.  >    At shadow-injection time (before any macro expansion), this is the  >    only way to know which symbols are struct types.
+  > Returns the adjoint type for a forward struct field's TYPE, per  >    the 101 promotion rules.  >   >    - half / bfloat16      -> float (endeavour 163: 16-bit values, 32-bit gradients; BUG 191)  >    - other float scalar   -> same  >    - integer scalar       -> float (or double for long/ulong)  >    - branded primitive    -> base type, then promote (same rules)  >    - nested struct        -> <INNER>_ADJ  >   >    STRUCT-NAME-SET (optional hash table, symbol->T) covers struct types  >    that will be defined by upcoming def-struct forms in the same  >    compilation unit but haven't been registered in *crisp-types* yet.  >    At shadow-injection time (before any macro expansion), this is the  >    only way to know which symbols are struct types.
 
 
 ---
@@ -6238,7 +6455,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%175-VJP-ATOMIC-LINEAR`
 - **Args**: `(FORM CTX SIGN OP-NAME)`
 
-  > Backward rule for an atomic that is LINEAR in its value argument.  >    SIGN is +1 for add!, -1 for sub!.
+  > Backward rule for an atomic that is LINEAR in its value argument.  >    SIGN is +1 for add!, -1 for sub!.  >    Endeavour 223: a soa-vector member place (m~ SV i..) (%223-soa-member-place-parts) is handled  >    too: SV an output gives x_adj +/-= (m~ SV_GRAD i..); SV an input is refused.
 
 
 ---
@@ -11798,7 +12015,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `%GENERATE-BACKWARD-KERNEL-AST`
 - **Args**: `(NAME PARAMS SIGNATURE-TYPES RAW-BODY)`
 
-  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".
+  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".  >    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and  >    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one  >    scratch vector per member.
 
 
 ---
@@ -12460,10 +12677,23 @@ Generated on 2026-12-12T18:42:07.356173Z
 
 
 ---
+### DEFVAR `*186-MANGLED-NAME-TOKENS*`
+
+  > BUG 186.  Mangled template-instance NAME (string) -> its token strings, base first, as  >    mangle-template-struct-name built it.  A param that is a registered type (a def-struct such as  >    MY_PT or the 101 shadow struct SAMPLE_ADJ) is ONE token even when its name contains #\_.  >    Never cleared: a mangled name's tokens do not depend on the compile that produced it.
+
+
+---
+### DEFUN `%186-PARAM-TOKENS`
+- **Args**: `(MANGLED-PARAM)`
+
+  > BUG 186.  The token strings one already-mangled template param contributes to its parent's name.  >    In order: a recorded mangled name -> its recorded tokens (so POINT_FLOAT still regroups to  >    (POINT FLOAT) by arity); a registered type name (def-struct, alias) -> one whole token, even with  >    #\_ in it; anything else -> the old split on #\_ (today's behaviour).
+
+
+---
 ### DEFUN `MANGLE-TEMPLATE-STRUCT-NAME`
 - **Args**: `(NAME PARAMS)`
 
-  > Generates the mangled name for a struct template instance. e.g. POINT (FLOAT) -> POINT_FLOAT
+  > Generates the mangled name for a struct template instance. e.g. POINT (FLOAT) -> POINT_FLOAT  >    BUG 186: also records the name's tokens in *186-mangled-name-tokens*, so the unmangler need not  >    guess where a param with #\_ in its name (MY_PT, SAMPLE_ADJ) begins and ends.
 
 
 ---
@@ -12498,7 +12728,7 @@ Generated on 2026-12-12T18:42:07.356173Z
 ### DEFUN `UNMANGLE-TEMPLATE-STRUCT-NAME`
 - **Args**: `(SYMBOL)`
 
-  > Attempts to reverse mangling for known parameterized types like CELL.  >    Returns the list form (e.g. (CELL FLOAT :GLOBAL :READ-WRITE)) or NIL.  >    Returns NIL immediately for uninterned symbols (gensyms produced by  >    brand instance differentiation) since they cannot be mangled struct names.
+  > Attempts to reverse mangling for known parameterized types like CELL.  >    Returns the list form (e.g. (CELL FLOAT :GLOBAL :READ-WRITE)) or NIL.  >    Returns NIL immediately for uninterned symbols (gensyms produced by  >    brand instance differentiation) since they cannot be mangled struct names.  >    BUG 186: the tokens come from *186-mangled-name-tokens* when mangle-template-struct-name  >    recorded the name; otherwise from splitting on every #\_ (the old way).
 
 
 ---

@@ -351,3 +351,38 @@ its scatter is `atom.global.add.f32` at a 2-byte stride (BUG 188's shape).  Ende
   forward only).
 - Corpus (--differentiate, 1358 specs): 1357 byte-identical; 222/04's `MIX_ADJ` becomes
   `{float, float, double}`.
+
+## On NVIDIA: 222 and 223 on an RTX 4090 (2026-12-13)
+
+One pod-session rental, at commit 04fb17b9 (origin/soa-vector-AD): an RTX 4090 (sm_89, driver
+595.112.07), about 3.5 minutes at $0.89/hr.  The pod was confirmed terminated and no pods were left.
+Batch: `put_temp_files_here/223/cuda/run-batch.sh`.  Logs: `put_temp_files_here/223/cuda/results-222346/`.
+
+- **Normal pass:** 39/39.  All 23 CUDA host runs (TEST-HOIST[CUDA]) passed; the L0 and SPIR-V
+  checks skip on the pod.
+- **--differentiate:** 39/39.  All 21 gradient checks passed on CUDA, with the same values as on
+  BMG: 14 and 15 exact, and 12 and 13 identical to the L0 numbers.  The error spec 223/errors/01
+  refuses as expected.
+- **How the gradient checks reached CUDA:** a bare `VERIFY-AUTODIFF:` never selects CUDA (147), and
+  the runner takes one per spec.  So the pod's own clone pinned them to `[CUDA]` with sed and
+  committed it there, never pushed.  The repo's specs still check on L0 only.  Permanent NVIDIA
+  gradient coverage would need either `[CUDA]` twin specs or a runner that takes several
+  VERIFY-AUTODIFF lines per spec.
+
+## Folded into src (2026-12-13)
+
+The compiler overlay is folded into src/autodiff.lisp, src/macros.lisp and src/mangling.lisp: 49 forms, copied
+verbatim by a script (`put_temp_files_here/223-fold/fold.py`).  The overlay is back to its main-branch content.
+- Duplicates: `%generate-backward-kernel-ast` had 4 copies and `%223-handle-soa-member-read-backward` had 2.
+  The LAST copy of each was taken.  Each later copy contains all the fixes of the ones before it, so no earlier
+  copy was still live.  There were no capture wrappers.
+- New helpers sit in front of the function that leads their group, under nine `Endeavour 223` banners that
+  point here.  Replaced functions were swapped in place.
+- gen-specials now proclaims `*186-mangled-name-tokens*`, plus two 222 globals that had never been proclaimed
+  (`*soa-vector-physical-width*`, `*soa-vector-property-names*`).  The hand-folded tail of specials.lisp is
+  unchanged.
+- Proof: a corpus of 2537 IR jobs (every non-error spec, plus a `--differentiate` run of each) and 305 CUDA hoist
+  jobs, compared before and after the fold.  Byte-identical with the overlay emptied, and again after the
+  specials were regenerated (the second run differs only in the source path embedded in the .metacrisp).
+  Unit 392/392, E2E 1927/1927, negative 526/526.
+- reference.md, call_graph.md and the globals matrices were regenerated.

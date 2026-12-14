@@ -18,8 +18,38 @@
         collect (subseq string i j)
         while j))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- BUG 186: a templated struct over a soa-vector mangles and unmangles
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defvar *186-mangled-name-tokens* (make-hash-table :test 'equal)
+  "BUG 186.  Mangled template-instance NAME (string) -> its token strings, base first, as
+   mangle-template-struct-name built it.  A param that is a registered type (a def-struct such as
+   MY_PT or the 101 shadow struct SAMPLE_ADJ) is ONE token even when its name contains #\\_.
+   Never cleared: a mangled name's tokens do not depend on the compile that produced it.")
+
+(defun %186-param-tokens (mangled-param)
+  "BUG 186.  The token strings one already-mangled template param contributes to its parent's name.
+   In order: a recorded mangled name -> its recorded tokens (so POINT_FLOAT still regroups to
+   (POINT FLOAT) by arity); a registered type name (def-struct, alias) -> one whole token, even with
+   #\\_ in it; anything else -> the old split on #\\_ (today's behaviour)."
+  (cl:let* ((str (format nil "~a" mangled-param))
+            (recorded (gethash str *186-mangled-name-tokens*)))
+    (cl:cond
+      (recorded recorded)
+      ((not (find #\_ str)) (list str))
+      ((and (symbolp mangled-param)
+            (or (gethash mangled-param *crisp-types*)
+                (gethash mangled-param *crisp-type-aliases*)))
+       (log:debug "186: param ~s is a registered type -- one token" mangled-param)
+       (list str))
+      (t (split-string str #\_)))))
+
 (defun mangle-template-struct-name (name params)
-  "Generates the mangled name for a struct template instance. e.g. POINT (FLOAT) -> POINT_FLOAT"
+  "Generates the mangled name for a struct template instance. e.g. POINT (FLOAT) -> POINT_FLOAT
+   BUG 186: also records the name's tokens in *186-mangled-name-tokens*, so the unmangler need not
+   guess where a param with #\\_ in its name (MY_PT, SAMPLE_ADJ) begins and ends."
   (log:debug "mangle-template-struct-name: name=~s (type=~a) params=~s" name (type-of name) params)
   (unless name (return-from mangle-template-struct-name nil))
   (let ((mangled-params (mapcar (lambda (p)
@@ -29,12 +59,22 @@
                                params)))
     (if mangled-params
         (common-lisp:let* ((pkg (common-lisp:symbol-package name))
-                           (pkg-name (common-lisp:package-name pkg)))
+                           (pkg-name (common-lisp:package-name pkg))
+                           (mangled-str (common-lisp:format nil "~a_~{~a~^_~}" name mangled-params))
+                           (tokens (cons (common-lisp:format nil "~a" name)
+                                         (common-lisp:loop for mp in mangled-params
+                                                           append (%186-param-tokens mp)))))
+          ;; Record only when the tokens re-join to exactly the name (they always should).
+          (common-lisp:if (common-lisp:string= (common-lisp:format nil "~{~a~^_~}" tokens) mangled-str)
+                          (common-lisp:unless (common-lisp:equal (gethash mangled-str *186-mangled-name-tokens*) tokens)
+                            (log:debug "186: record ~a -> ~s" mangled-str tokens)
+                            (common-lisp:setf (gethash mangled-str *186-mangled-name-tokens*) tokens))
+                          (log:warn "186: tokens ~s do not re-join to ~a -- not recorded" tokens mangled-str))
           ;; Avoid interning in locked packages (CL, KEYWORD) by name string
           (common-lisp:if (common-lisp:or (common-lisp:string= pkg-name "COMMON-LISP")
                             (common-lisp:string= pkg-name "KEYWORD"))
-                          (common-lisp:intern (common-lisp:format nil "~a_~{~a~^_~}" name mangled-params) *package*)
-                          (common-lisp:intern (common-lisp:format nil "~a_~{~a~^_~}" name mangled-params) pkg)))
+                          (common-lisp:intern mangled-str *package*)
+                          (common-lisp:intern mangled-str pkg)))
         name)))
 
 ;;; The Helper Functions for Unmangling (from types.lisp)
@@ -135,18 +175,23 @@
   "Attempts to reverse mangling for known parameterized types like CELL.
    Returns the list form (e.g. (CELL FLOAT :GLOBAL :READ-WRITE)) or NIL.
    Returns NIL immediately for uninterned symbols (gensyms produced by
-   brand instance differentiation) since they cannot be mangled struct names."
+   brand instance differentiation) since they cannot be mangled struct names.
+   BUG 186: the tokens come from *186-mangled-name-tokens* when mangle-template-struct-name
+   recorded the name; otherwise from splitting on every #\\_ (the old way)."
   (when (symbolp symbol)
     ;; Uninterned gensyms (brand instance types like #:TOKEN-T-204) have no
     ;; package and can never be a mangled struct name.  Return NIL early to
     ;; avoid the (intern name NIL) crash that follows.
     (unless (symbol-package symbol)
       (return-from unmangle-template-struct-name nil))
-    (let ((name (symbol-name symbol)))
-      (if (find #\_ name)
-          (let* ((parts (split-string name #\_))
+    (let* ((name (symbol-name symbol))
+           (recorded (gethash name *186-mangled-name-tokens*)))
+      (if (or recorded (find #\_ name))
+          (let* ((parts (or recorded (split-string name #\_)))
                     (base (first parts))
                     (reconstructed (reconstruct-template-args (rest parts) (symbol-package symbol))))
+            (when (and recorded (not (equal recorded (split-string name #\_))))
+              (log:debug "186: unmangle ~a by recorded tokens ~s -> ~s" name recorded reconstructed))
             (if base
                 (let ((base-sym (intern base (symbol-package symbol))))
                   `(,base-sym ,@reconstructed))

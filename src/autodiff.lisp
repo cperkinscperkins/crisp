@@ -75,6 +75,85 @@
                   *ad-output-syms*))
 
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- BUG 189: adjoint types converted at the sub-function call boundary
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %189-scalar-adj-kind (type-spec)
+  "BUG 189: :DOUBLE or :FLOAT when TYPE-SPEC is the scalar adjoint type double / float (any
+   package -- crisp.compiler shadows both names), else NIL (a struct, tensor, or unknown type,
+   which the boundary conversion leaves alone)."
+  (when (and type-spec (symbolp type-spec))
+    (cl:cond
+      ((string-equal (symbol-name type-spec) "DOUBLE") :double)
+      ((string-equal (symbol-name type-spec) "FLOAT") :float)
+      (t nil))))
+
+(defun %189-agreed-kind (kinds)
+  "BUG 189: the one scalar adjoint kind shared by every element of KINDS (one per companion
+   overload), or NIL when KINDS is empty, has a NIL, or disagrees."
+  (and kinds
+       (car kinds)
+       (every (lambda (k) (eq k (car kinds))) (cdr kinds))
+       (car kinds)))
+
+(defun %189-companion-boundary-kinds (bkwd-fn n-seeds n-deltas)
+  "BUG 189: the companion BKWD-FN's boundary types, read from its compiled signatures in
+   *function-table*.  Returns (values SEED-KINDS DELTA-KINDS): for seed i the kind
+   (%189-scalar-adj-kind) of its T_GRAD<i> parameter, for delta j that of its j-th return type
+   -- each :DOUBLE / :FLOAT when every overload of BKWD-FN agrees, else NIL (convert nothing).
+   An unregistered companion gives all NILs."
+  (let ((sigs (and bkwd-fn (gethash bkwd-fn *function-table*))))
+    (flet ((seed-kind (sig i)
+             (let* ((want (format nil "T_GRAD~A" i))
+                    (pd (find-if (lambda (p)
+                                   (let ((nm (parameter-def-name p)))
+                                     (and (symbolp nm) (string-equal (symbol-name nm) want))))
+                                 (function-signature-parameters sig))))
+               (and pd (%189-scalar-adj-kind (parameter-def-type pd)))))
+           (delta-kind (sig j)
+             (%189-scalar-adj-kind (nth j (function-signature-return-types sig)))))
+      (values
+       (loop for i from 0 below n-seeds
+             collect (and sigs (%189-agreed-kind (mapcar (lambda (s) (seed-kind s i)) sigs))))
+       (loop for j from 0 below n-deltas
+             collect (and sigs (%189-agreed-kind (mapcar (lambda (s) (delta-kind s j)) sigs))))))))
+
+(defun %189-caller-adj-double-p (arg)
+  "BUG 189: T when the CALLER's adjoint of ARG is DOUBLE.  The kernel walk zeroes a kernel INPUT's
+   adjoint at (or (%ad-promotes-to-double-p in-type) any-output-double) and every other adjoint at
+   the chain type (%gbw-assemble-backward), and the sub-function walk zeroes all of them at its
+   chain type.  So: the chain type (*ad-any-output-double*), or a kernel input param (from
+   *195-ad-param-types*, bound by generate-backward-walk) whose own adjoint promotes to double."
+  (let ((param (and (symbolp arg) (assoc arg *195-ad-param-types*))))
+    (and (or *ad-any-output-double*
+             (and param (%ad-promotes-to-double-p (cdr param))))
+         t)))
+
+(defun %189-seed-at-companion-kind (form kind)
+  "BUG 189: the caller's seed FORM (an adjoint at the caller's chain type) as the companion's
+   T_GRAD of KIND: (to-double FORM) for :DOUBLE under a FLOAT chain (an integer / double return),
+   (to-float FORM) for :FLOAT under a DOUBLE chain, else FORM (incl. KIND NIL: unknown)."
+  (cl:cond
+    ((and (eq kind :double) (not *ad-any-output-double*))
+     (log:debug "BUG 189: seed ~s widened to the companion's DOUBLE T_GRAD" form)
+     `(to-double ,form))
+    ((and (eq kind :float) *ad-any-output-double*)
+     (log:debug "BUG 189: seed ~s narrowed to the companion's FLOAT T_GRAD" form)
+     `(to-float ,form))
+    (t form)))
+
+(defun %189-delta-at-caller-type (delta kind arg)
+  "BUG 189: the returned DELTA (of KIND per the companion's signatures) as it is accumulated into
+   ARG's caller-side adjoint: (to-float DELTA) when KIND is :DOUBLE and that adjoint is FLOAT
+   (set! does not narrow a (+ float double)), else DELTA."
+  (cl:cond
+    ((and (eq kind :double) (not (%189-caller-adj-double-p arg)))
+     (log:debug "BUG 189: DOUBLE delta ~s for ~s narrowed to the caller's FLOAT adjoint" delta arg)
+     `(to-float ,delta))
+    (t delta)))
+
 (defun %emit-sub-fn-backward (fn args bkwd-fn t-adj-forms n-fp pkg emit-fn local-adj-fn &optional (sym-prefix "BW"))
   "Emits the call to BKWD-FN and routes returned deltas / passed-through
    &out grad-tensors per the AD convention.
@@ -88,68 +167,86 @@
      `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside
      the sub-fn body.  No scalar delta to accumulate.
 
+   BUG 189: the call boundary converts between the caller's adjoint chain and
+   the companion's types, read from BKWD-FN's signatures
+   (%189-companion-boundary-kinds): each seed is passed at its T_GRAD type
+   (%189-seed-at-companion-kind) and a DOUBLE delta is narrowed into a FLOAT
+   caller adjoint (%189-delta-at-caller-type).  A position the companion's
+   overloads disagree on converts nothing, as before.
+
    The call is emitted whenever there's any accumulation OR any tensor
    arg (the tensor case writes via &out, not via accumulation, but the
    call itself still needs to happen)."
-  (let* ((info (and fn (gethash fn *differentiable-functions*)))
-         (tensor-indices (and info (getf info :tensor-param-indices)))
-         (has-tensor-args (consp tensor-indices))
-         (deltas (loop for i from 0 below n-fp
-                       collect (intern (format nil "%~A_D~a" sym-prefix i) pkg)))
-         (accum-forms nil)
-         (delta-idx 0))
-    (dolist (arg args)
-      (cond
-       ;; Record arg with per-field adjs: distribute the next N deltas
-       ;; across the arg's fields in declaration order (alist iteration).
-       ((and (symbolp arg)
-             *record-param-field-adjs*
-             (gethash arg *record-param-field-adjs*))
-         (let ((field-alist (gethash arg *record-param-field-adjs*)))
-           (loop for (field-name-str . field-adj-sym) in field-alist
-                   when (< delta-idx n-fp)
-                 do (push `(set! ,field-adj-sym
-                                 (+ ,field-adj-sym ,(nth delta-idx deltas)))
-                          accum-forms)
-                   (incf delta-idx))))
-       ;; Scalar symbol arg: single delta accumulation (existing behavior).
-       ((symbolp arg)
-         (when (< delta-idx n-fp)
-               (push `(set! ,(funcall local-adj-fn arg)
-                            (+ ,(funcall local-adj-fn arg) ,(nth delta-idx deltas)))
-                     accum-forms)
-               (incf delta-idx)))
-       (t nil)))
-    (setf accum-forms (nreverse accum-forms))
-    (cond
-     ;; Tensor-arg case: emit the call with grad-tensors appended.
-     ;; The grad-tensor for each tensor arg is the kernel-side `<arg>_GRAD`
-     ;; symbol (convention used at the kernel level for grad-out cells).
-     ;; `&out` appears in the signature, not the call form.
-     (has-tensor-args
-       (let* ((grad-args
-               (loop for i in tensor-indices
-                     for arg = (nth i args)
-                       when (symbolp arg)
-                     collect (intern (format nil "~A_GRAD" (symbol-name arg))
-                                     (symbol-package arg))))
-              (call-form `(,bkwd-fn ,@args ,@t-adj-forms ,@grad-args)))
-         (cond
-          ;; Has scalar deltas too: multi-value bind, then accumulate, plus call.
-          ((or accum-forms (> n-fp 0))
-            (funcall emit-fn
-              `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
-                 (let (,(append deltas (list call-form)))
-                   ,@accum-forms))))
-          ;; Tensor-only: just emit the call as a statement.
-          (t (funcall emit-fn call-form)))))
-     ;; No tensors, has scalar accumulations: existing multi-value-bind path.
-     (accum-forms
-       (funcall emit-fn
-         `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
-            (let (,(append deltas (list `(,bkwd-fn ,@args ,@t-adj-forms))))
-              ,@accum-forms))))
-     (t nil))))
+  (multiple-value-bind (seed-kinds delta-kinds)
+      (%189-companion-boundary-kinds bkwd-fn (length t-adj-forms) n-fp)
+   (let* ((info (and fn (gethash fn *differentiable-functions*)))
+          (tensor-indices (and info (getf info :tensor-param-indices)))
+          (has-tensor-args (consp tensor-indices))
+          (t-adj-forms (loop for form in t-adj-forms
+                             for kind in seed-kinds
+                             collect (%189-seed-at-companion-kind form kind)))
+          (deltas (loop for i from 0 below n-fp
+                        collect (intern (format nil "%~A_D~a" sym-prefix i) pkg)))
+          (accum-forms nil)
+          (delta-idx 0))
+     (log:debug "BUG 189: ~a backward call ~a: seed-kinds=~s delta-kinds=~s chain-double=~a"
+                fn bkwd-fn seed-kinds delta-kinds *ad-any-output-double*)
+     (dolist (arg args)
+       (cond
+        ;; Record arg with per-field adjs: distribute the next N deltas
+        ;; across the arg's fields in declaration order (alist iteration).
+        ((and (symbolp arg)
+              *record-param-field-adjs*
+              (gethash arg *record-param-field-adjs*))
+          (let ((field-alist (gethash arg *record-param-field-adjs*)))
+            (loop for (field-name-str . field-adj-sym) in field-alist
+                    when (< delta-idx n-fp)
+                  do (push `(set! ,field-adj-sym
+                                  (+ ,field-adj-sym ,(nth delta-idx deltas)))
+                           accum-forms)
+                    (incf delta-idx))))
+        ;; Scalar symbol arg: single delta accumulation, converted to the
+        ;; caller's adjoint type at the boundary (BUG 189).
+        ((symbolp arg)
+          (when (< delta-idx n-fp)
+                (push `(set! ,(funcall local-adj-fn arg)
+                             (+ ,(funcall local-adj-fn arg)
+                                ,(%189-delta-at-caller-type (nth delta-idx deltas)
+                                                            (nth delta-idx delta-kinds)
+                                                            arg)))
+                      accum-forms)
+                (incf delta-idx)))
+        (t nil)))
+     (setf accum-forms (nreverse accum-forms))
+     (cond
+      ;; Tensor-arg case: emit the call with grad-tensors appended.
+      ;; The grad-tensor for each tensor arg is the kernel-side `<arg>_GRAD`
+      ;; symbol (convention used at the kernel level for grad-out cells).
+      ;; `&out` appears in the signature, not the call form.
+      (has-tensor-args
+        (let* ((grad-args
+                (loop for i in tensor-indices
+                      for arg = (nth i args)
+                        when (symbolp arg)
+                      collect (intern (format nil "~A_GRAD" (symbol-name arg))
+                                      (symbol-package arg))))
+               (call-form `(,bkwd-fn ,@args ,@t-adj-forms ,@grad-args)))
+          (cond
+           ;; Has scalar deltas too: multi-value bind, then accumulate, plus call.
+           ((or accum-forms (> n-fp 0))
+             (funcall emit-fn
+               `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
+                  (let (,(append deltas (list call-form)))
+                    ,@accum-forms))))
+           ;; Tensor-only: just emit the call as a statement.
+           (t (funcall emit-fn call-form)))))
+      ;; No tensors, has scalar accumulations: existing multi-value-bind path.
+      (accum-forms
+        (funcall emit-fn
+          `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
+             (let (,(append deltas (list `(,bkwd-fn ,@args ,@t-adj-forms))))
+               ,@accum-forms))))
+      (t nil)))))
 
 
 (defvar *ffi-baseptr-src* nil
@@ -522,13 +619,459 @@
               (third view)))
       view))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- member views: (m~ sv) bound in a let is rewritten to member reads before the walk
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-soa-view-candidates (body soa-params)
+  "Endeavour 223: (SYM ACC SV) for every 2-element LET binding (SYM (ACC SV)) in BODY where SV is a
+   soa-vector parameter (SOA-PARAMS: alist SV -> struct name) and ACC is m~ for a member m of its
+   struct -- i.e. SYM is bound to a member VIEW (222 D2).  Only LET binding lists are looked at, so a
+   call (f (m~ sv)) is not mistaken for a binding."
+  (let ((found nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (when (and (symbolp (car x)) (car x)
+                            (string= (symbol-name (car x)) "LET")
+                            (consp (cdr x)) (listp (cadr x)))
+                   (dolist (b (cadr x))
+                     (when (and (consp b) (consp (cdr b)) (null (cddr b))
+                                (symbolp (first b)) (first b)
+                                (consp (second b)) (consp (cdr (second b))) (null (cddr (second b)))
+                                (symbolp (first (second b))) (symbolp (second (second b))))
+                       (let* ((acc (first (second b)))
+                              (sv (second (second b)))
+                              (struct (cdr (assoc sv soa-params)))
+                              (aname (symbol-name acc)))
+                         (when (and struct
+                                    (> (length aname) 1)
+                                    (cl:char= (cl:char aname (1- (length aname))) #\~)
+                                    (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname))))))
+                           (push (list (first b) acc sv) found))))))
+                 (loop for y on x do (walk (car y))))))
+      (walk body))
+    (nreverse found)))
+
+(defun %223-count-car (sym form)
+  "Endeavour 223: how many conses in FORM have SYM as their CAR -- a binding (SYM ..), a loop
+   variable list (SYM), a call (SYM ..).  Used to prove a view symbol is bound exactly once."
+  (if (consp form)
+      (+ (if (eq (car form) sym) 1 0)
+         (loop for y on form sum (%223-count-car sym (car y))))
+      0))
+
+(defun %223-set!-target-p (sym form)
+  "Endeavour 223: T when FORM contains (set! SYM ..) -- a view symbol that is reassigned."
+  (and (consp form)
+       (or (and (symbolp (car form)) (car form)
+                (string= (symbol-name (car form)) "SET!")
+                (consp (cdr form)) (eq (second form) sym))
+           (loop for y on form thereis (%223-set!-target-p sym (car y))))))
+
+(defun %223-rewrite-view-accesses (form alias-ht)
+  "Endeavour 223: FORM with every (~ VIEW i), VIEW a key of ALIAS-HT -> (ACC SV), replaced by
+   (ACC SV i).  Reads and set! places alike: (set! (~ ws i) v) becomes (set! (w~ out i) v)."
+  (cl:cond
+    ((atom form) form)
+    ((and (symbolp (car form)) (car form)
+          (string= (symbol-name (car form)) "~")
+          (consp (cdr form)) (symbolp (second form))
+          (consp (cddr form)) (null (cdddr form))
+          (gethash (second form) alias-ht))
+     (destructuring-bind (acc sv) (gethash (second form) alias-ht)
+       (list acc sv (%223-rewrite-view-accesses (third form) alias-ht))))
+    (t
+     (let ((head nil) (tail nil))
+       (loop for y on form
+             do (let ((cell (list (%223-rewrite-view-accesses (car y) alias-ht))))
+                  (if tail (setf (cdr tail) cell) (setf head cell))
+                  (setf tail cell))
+             finally (when (and tail (cdr (last form))) (setf (cdr tail) (cdr (last form)))))
+       head))))
+
+(defun %223-canonicalize-soa-member-views (body params types)
+  "Endeavour 223: the backward pass's BODY with soa member VIEWS turned back into member accesses.
+   222 D3 defines (m~ sv i) as (~ (m~ sv) i); this is the inverse, in the AD path only:
+       (let ((ws (w~ sv))) .. (~ ws i) ..)   ->   .. (w~ sv i) ..
+   so a view read is a member read (gap 2a: atomic-add! into (w~ sv_GRAD i)) and a view write into
+   a soa &out is a member write (gap 2b).  Before this the read reached %handle-tilde-backward as a
+   plain symbol, fell to a SCALAR ws_ADJ, and the gradient was silently ZERO (223/04).
+   PARAMS / TYPES: every kernel parameter (inputs AND outputs) and its type.
+   Conservative: a view symbol is rewritten only if it is the car of exactly ONE cons in BODY (its
+   binding -- so never rebound, never a loop variable), is never set!, and its soa-vector is never
+   rebound.  Anything else is left alone (and logged).  The ws binding itself stays: the stride
+   macros' expansions still use it for the extent."
+  (let ((soa-params (loop for p in params
+                          for ty in types
+                          for parts = (and p (symbolp p) (%soa-vector-parts ty))
+                          when parts collect (cons p (first parts)))))
+    (if (null soa-params)
+        body
+        (let ((alias-ht (make-hash-table :test 'eq)))
+          (dolist (c (%223-soa-view-candidates body soa-params))
+            (destructuring-bind (sym acc sv) c
+              (cl:cond
+                ((/= 1 (%223-count-car sym body))
+                 (log:debug "223: view ~s = (~s ~s) is bound or used as a car more than once -- not rewritten" sym acc sv))
+                ((%223-set!-target-p sym body)
+                 (log:debug "223: view ~s = (~s ~s) is set! -- not rewritten" sym acc sv))
+                ((/= 0 (%223-count-car sv body))
+                 (log:debug "223: view ~s = (~s ~s): ~s is rebound -- not rewritten" sym acc sv sv))
+                (t
+                 (log:debug "223: soa member view ~s = (~s ~s): (~~ ~s i) -> (~s ~s i)" sym acc sv sym acc sv)
+                 (setf (gethash sym alias-ht) (list acc sv))))))
+          (if (zerop (hash-table-count alias-ht))
+              body
+              (mapcar (lambda (f) (%223-rewrite-view-accesses f alias-ht)) body))))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- get-struct on a soa-vector, rewritten to member reads before the walk
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-get-struct-candidates (body soa-inputs)
+  "Endeavour 223: (BINDING S SV IDX LET-FORM) for every 2-element LET binding (S (get-struct SV IDX))
+   in BODY with SV a soa-vector INPUT (SOA-INPUTS: alist SV -> struct name) and IDX a symbol or an
+   integer literal.  BINDING is the binding cons itself and LET-FORM the enclosing LET, both by
+   identity, so the rewrite can drop exactly that binding."
+  (let ((found nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (when (and (symbolp (car x)) (car x)
+                            (string= (symbol-name (car x)) "LET")
+                            (consp (cdr x)) (listp (cadr x)))
+                   (dolist (b (cadr x))
+                     (when (and (consp b) (consp (cdr b)) (null (cddr b))
+                                (symbolp (first b)) (first b)
+                                (consp (second b))
+                                (symbolp (first (second b))) (first (second b))
+                                (string= (symbol-name (first (second b))) "GET-STRUCT")
+                                (= (length (second b)) 3))
+                       (let ((sv (second (second b)))
+                             (idx (third (second b))))
+                         (when (and (symbolp sv) (assoc sv soa-inputs)
+                                    (or (integerp idx) (and (symbolp idx) idx)))
+                           (push (list b (first b) sv idx x) found))))))
+                 (loop for y on x do (walk (car y))))))
+      (walk body))
+    (nreverse found)))
+
+(defun %223-member-accessor-of-p (form s struct)
+  "Endeavour 223: the accessor m~ when FORM is (m~ S) with m a member of STRUCT, else NIL."
+  (and (consp form) (consp (cdr form)) (null (cddr form))
+       (eq (second form) s)
+       (symbolp (car form)) (car form)
+       (let ((aname (symbol-name (car form))))
+         (and (> (length aname) 1)
+              (cl:char= (cl:char aname (1- (length aname))) #\~)
+              (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname)))))
+              (car form)))))
+
+(defun %223-only-member-reads-p (s struct binding body)
+  "Endeavour 223: T when every occurrence of S in BODY, apart from its BINDING (by identity), is a
+   member READ (m~ S) -- never the place of a set!, never an argument to anything else, never
+   bare.  Only then is (m~ S) interchangeable with (m~ SV IDX)."
+  (labels ((ok (x)
+             (cl:cond
+               ((eq x s) nil)
+               ((atom x) t)
+               ((eq x binding) t)
+               ((%223-member-accessor-of-p x s struct) t)
+               ((and (symbolp (car x)) (car x) (string= (symbol-name (car x)) "SET!")
+                     (consp (cdr x)) (%223-member-accessor-of-p (second x) s struct))
+                nil)
+               (t (loop for y on x
+                        always (and (ok (car y))
+                                    (or (listp (cdr y)) (not (eq (cdr y) s)))))))))
+    (ok body)))
+
+(defun %223-rewrite-get-struct (form alias-ht drop-bindings)
+  "Endeavour 223: FORM with every (m~ S), S a key of ALIAS-HT -> (SV IDX), replaced by (m~ SV IDX),
+   and every binding cons in DROP-BINDINGS (by identity) removed from its LET."
+  (cl:cond
+    ((atom form) form)
+    ((and (consp (cdr form)) (null (cddr form)) (symbolp (second form))
+          (gethash (second form) alias-ht)
+          (symbolp (car form)) (car form))
+     (destructuring-bind (sv idx) (gethash (second form) alias-ht)
+       (list (car form) sv idx)))
+    ((and (symbolp (car form)) (car form) (string= (symbol-name (car form)) "LET")
+          (consp (cdr form)) (listp (cadr form))
+          (some (lambda (b) (member b drop-bindings :test #'eq)) (cadr form)))
+     (list* (car form)
+            (loop for b in (cadr form)
+                  unless (member b drop-bindings :test #'eq)
+                    collect (%223-rewrite-get-struct b alias-ht drop-bindings))
+            (mapcar (lambda (f) (%223-rewrite-get-struct f alias-ht drop-bindings)) (cddr form))))
+    (t
+     (let ((head nil) (tail nil))
+       (loop for y on form
+             do (let ((cell (list (%223-rewrite-get-struct (car y) alias-ht drop-bindings))))
+                  (if tail (setf (cdr tail) cell) (setf head cell))
+                  (setf tail cell))
+             finally (when (and tail (cdr (last form))) (setf (cdr tail) (cdr (last form)))))
+       head))))
+
+(defun %223-canonicalize-soa-get-struct (body inputs input-types)
+  "Endeavour 223: the backward pass's BODY with get-struct copies of a soa-vector INPUT turned
+   into member reads:
+       (let (.. (s (get-struct sv i)) ..) .. (x~ s) ..)   ->   (let (..) .. (x~ sv i) ..)
+   so gap 2a's member-read rule (atomic-add! into (x~ sv_GRAD i)) applies.  Sound because sv is an
+   INPUT -- read-only under --differentiate -- so the copy can never go stale.  Conservative, and
+   otherwise a no-op that leaves the honest 'GET-STRUCT is not differentiable' refusal in place:
+   s is the car of exactly one cons (its binding), never set!, and used ONLY as (m~ s); sv is never
+   rebound; IDX is an integer or a symbol that is bound at most once and never set!; dropping the
+   binding must not empty its LET."
+  (let ((soa-inputs (loop for p in inputs
+                          for ty in input-types
+                          for parts = (and p (symbolp p) (%soa-vector-parts ty))
+                          when parts collect (cons p (first parts)))))
+    (if (null soa-inputs)
+        body
+        (let ((alias-ht (make-hash-table :test 'eq))
+              (drop nil))
+          (dolist (c (%223-get-struct-candidates body soa-inputs))
+            (destructuring-bind (binding s sv idx let-form) c
+              (let ((struct (cdr (assoc sv soa-inputs))))
+                (cl:cond
+                  ((/= 1 (%223-count-car s body))
+                   (log:debug "223: get-struct ~s: bound or used as a car more than once -- not rewritten" s))
+                  ((%223-set!-target-p s body)
+                   (log:debug "223: get-struct ~s: set! -- not rewritten" s))
+                  ((/= 0 (%223-count-car sv body))
+                   (log:debug "223: get-struct ~s: ~s rebound -- not rewritten" s sv))
+                  ((and (symbolp idx) (or (> (%223-count-car idx body) 1) (%223-set!-target-p idx body)))
+                   (log:debug "223: get-struct ~s: index ~s rebound or set! -- not rewritten" s idx))
+                  ((null (remove binding (cadr let-form) :test #'eq))
+                   (log:debug "223: get-struct ~s: its LET would be left with no bindings -- not rewritten" s))
+                  ((not (%223-only-member-reads-p s struct binding body))
+                   (log:debug "223: get-struct ~s: used other than as (m~~ ~s) -- not rewritten" s s))
+                  (t
+                   (log:debug "223: get-struct ~s = (get-struct ~s ~s): (m~~ ~s) -> (m~~ ~s ~s)" s sv idx s sv idx)
+                   (setf (gethash s alias-ht) (list sv idx))
+                   (push binding drop))))))
+          (if (zerop (hash-table-count alias-ht))
+              body
+              (mapcar (lambda (f) (%223-rewrite-get-struct f alias-ht drop)) body))))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- scratch soa-vectors, rewritten to one scratch vector per member before the walk
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-scratch-soa-ctor-parts (form)
+  "Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --
+   (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion
+   (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL."
+  (when (and (consp form) (symbolp (car form)) (car form))
+    (let ((head (symbol-name (car form))))
+      (cl:cond
+        ((and (string= head "MAKE-SCRATCH-SOA-VECTOR")
+              (consp (cdr form)) (consp (cddr form))
+              (symbolp (second form)) (integerp (third form)))
+         (let ((as (or (getf (cdddr form) :address-space) :local)))
+           (values (second form) (third form) as)))
+        ((and (string= head "%SOA-OVER-SCRATCH")
+              (= (length form) 5)
+              (symbolp (second form)) (keywordp (third form)) (integerp (fourth form)))
+         (values (second form) (fourth form) (third form)))
+        (t nil)))))
+
+(defun %223-scratch-soa-uses-ok-p (tile struct binding body)
+  "Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is
+   an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A
+   member view (m~ TILE), a property, an argument or a bare use makes it NIL."
+  (labels ((member-access-p (x)
+             (and (consp x) (consp (cdr x)) (eq (second x) tile) (consp (cddr x))
+                  (symbolp (car x)) (car x)
+                  (let ((aname (symbol-name (car x))))
+                    (and (> (length aname) 1)
+                         (cl:char= (cl:char aname (1- (length aname))) #\~)
+                         (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname)))))))))
+           (ok (x)
+             (cl:cond
+               ((eq x tile) nil)
+               ((atom x) t)
+               ((eq x binding) t)
+               ((member-access-p x) (every #'ok (cddr x)))
+               (t (loop for y on x
+                        always (and (ok (car y))
+                                    (or (listp (cdr y)) (not (eq (cdr y) tile)))))))))
+    (ok body)))
+
+(defun %223-rewrite-scratch-soa (form tiles)
+  "Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of
+   (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.
+   The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in
+   place; (m~ TILE i ..) becomes (~ SYM_m i ..)."
+  (cl:cond
+    ((atom form) form)
+    ;; (m~ TILE i ..)
+    ((and (consp (cdr form)) (consp (cddr form)) (symbolp (car form)) (car form)
+          (find (second form) tiles :key #'second))
+     (let* ((entry (find (second form) tiles :key #'second))
+            (aname (symbol-name (car form)))
+            (mname (subseq aname 0 (1- (length aname))))
+            (sym (cdr (assoc mname (sixth entry) :test #'string=))))
+       (list* '~ sym (mapcar (lambda (f) (%223-rewrite-scratch-soa f tiles)) (cddr form)))))
+    ;; a LET whose binding list holds a tile binding
+    ((and (symbolp (car form)) (car form) (string= (symbol-name (car form)) "LET")
+          (consp (cdr form)) (listp (cadr form))
+          (some (lambda (b) (find b tiles :key #'first :test #'eq)) (cadr form)))
+     (list* (car form)
+            (loop for b in (cadr form)
+                  for entry = (find b tiles :key #'first :test #'eq)
+                  if entry
+                    append (destructuring-bind (binding tile struct n as member-syms) entry
+                             (declare (ignore binding tile))
+                             (loop for (mname . sym) in member-syms
+                                   for m = (%soa-find-member struct (make-symbol mname))
+                                   collect (list sym (list (find-symbol "MAKE-SCRATCH-VECTOR" :crisp.compiler)
+                                                           (second m) n :address-space as))))
+                  else collect (%223-rewrite-scratch-soa b tiles))
+            (mapcar (lambda (f) (%223-rewrite-scratch-soa f tiles)) (cddr form))))
+    (t
+     (let ((head nil) (tail nil))
+       (loop for y on form
+             do (let ((cell (list (%223-rewrite-scratch-soa (car y) tiles))))
+                  (if tail (setf (cdr tail) cell) (setf head cell))
+                  (setf tail cell))
+             finally (when (and tail (cdr (last form))) (setf (cdr tail) (cdr (last form)))))
+       head))))
+
+(defun %223-canonicalize-scratch-soa-vectors (body)
+  "Endeavour 223: the backward pass's BODY with every scratch soa-vector split into one scratch
+   VECTOR per member -- the shortcut of reusing an existing derivative:
+       (let ((tile (make-scratch-soa-vector S 4)) ..) .. (set! (x~ tile i) a) .. (w~ tile j) ..)
+    -> (let ((tile__X (make-scratch-vector float 4)) (tile__W (make-scratch-vector float 4)) ..)
+         .. (set! (~ tile__X i) a) .. (~ tile__W j) ..)
+   Scratch is private to the kernel, so the backward kernel may lay it out as it likes; the
+   scratch-vector A|D (BUG 032's consume/reset, BUG 041's adjoint zeroing, the barriers) then
+   applies unchanged, cross-thread reads included (223/08 is that baseline, on metal).
+   Conservative, otherwise a no-op: TILE is the car of exactly one cons (its LET binding), never
+   set!, used ONLY as (m~ TILE i ..); no new name already occurs in BODY."
+  (let ((tiles nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (when (and (symbolp (car x)) (car x) (string= (symbol-name (car x)) "LET")
+                            (consp (cdr x)) (listp (cadr x)))
+                   (dolist (b (cadr x))
+                     (when (and (consp b) (consp (cdr b)) (null (cddr b)) (symbolp (first b)) (first b))
+                       (multiple-value-bind (struct n as) (%223-scratch-soa-ctor-parts (second b))
+                         (when struct
+                           (push (list b (first b) struct n as) tiles))))))
+                 (loop for y on x do (walk (car y))))))
+      (walk body))
+    (let ((accepted nil))
+      (dolist (c (nreverse tiles))
+        (destructuring-bind (binding tile struct n as) c
+          (let* ((def (find-struct-definition-by-name struct))
+                 (members (and def (%soa-runtime-members def)))
+                 (pkg (symbol-package tile))
+                 (member-syms (loop for m in members
+                                    collect (cons (symbol-name (first m))
+                                                  (intern (format nil "~A__~A" (symbol-name tile)
+                                                                  (symbol-name (first m)))
+                                                          pkg)))))
+            (cl:cond
+              ((null members)
+               (log:debug "223: scratch soa ~s: struct ~s has no members found -- not rewritten" tile struct))
+              ((/= 1 (%223-count-car tile body))
+               (log:debug "223: scratch soa ~s: bound or used as a car more than once -- not rewritten" tile))
+              ((%223-set!-target-p tile body)
+               (log:debug "223: scratch soa ~s: set! -- not rewritten" tile))
+              ((some (lambda (ms) (%223-tree-mentions-p (cdr ms) body)) member-syms)
+               (log:debug "223: scratch soa ~s: a per-member name already occurs -- not rewritten" tile))
+              ((not (%223-scratch-soa-uses-ok-p tile struct binding body))
+               (log:debug "223: scratch soa ~s: used other than as (m~~ ~s i) -- not rewritten" tile tile))
+              (t
+               (log:debug "223: scratch soa ~s (~s x ~d, ~s) -> per-member scratch vectors ~s"
+                          tile struct n as (mapcar #'cdr member-syms))
+               (push (list binding tile struct n as member-syms) accepted))))))
+      (if accepted
+          (mapcar (lambda (f) (%223-rewrite-scratch-soa f accepted)) body)
+          body))))
+
+(defun %223-tree-mentions-p (sym form)
+  "Endeavour 223: T when SYM occurs anywhere in FORM."
+  (cl:cond
+    ((eq form sym) t)
+    ((consp form) (loop for y on form
+                        thereis (or (%223-tree-mentions-p sym (car y))
+                                    (and (atom (cdr y)) (eq (cdr y) sym)))))
+    (t nil)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- loop-soa-stride, rewritten as the analyzer does; BUG 187 refused
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %187-refuse-grad-name-collisions (kernel-name param-names)
+  "BUG 187: signals an error when one of PARAM-NAMES (a kernel's inputs and outputs) is spelled
+   <P>_GRAD, case-insensitively, for another of them P -- the name the backward kernel gives P's
+   gradient.  Otherwise returns NIL."
+  (let ((names (remove-if-not (lambda (p) (and p (symbolp p) (not (keywordp p))
+                                               (not (string-equal (symbol-name p) "&OUT"))))
+                              param-names)))
+    (dolist (p names)
+      (let* ((grad-name (format nil "~A_GRAD" (symbol-name p)))
+             (clash (find grad-name names :key #'symbol-name :test #'string-equal)))
+        (when clash
+          (log:debug "BUG 187: ~a param ~a collides with the gradient name of ~a" kernel-name clash p)
+          (error "Cannot differentiate kernel ~(~A~): its parameter ~(~A~) has the name the backward kernel gives the gradient of parameter ~(~A~) (Crisp names are case-insensitive, so they would be one variable and the gradient would be silently wrong).  Rename ~(~A~)."
+                 kernel-name clash p clash))))
+    nil))
+
+(defun %223-loop-soa-stride-form-p (form)
+  "Endeavour 223: T when FORM is (loop-soa-stride SV (VAR) BODY...) with a symbol SV."
+  (and (consp form) (symbolp (car form))
+       (string-equal (symbol-name (car form)) "LOOP-SOA-STRIDE")
+       (consp (cdr form)) (symbolp (second form))
+       (consp (cddr form)) (listp (third form))))
+
+(defun %223-canonicalize-loop-soa-stride (body params types)
+  "Endeavour 223: BODY with every (loop-soa-stride SV (VAR) BODY...) whose SV is one of PARAMS of
+   a soa-vector type in TYPES rewritten to (loop-vector-stride (M1~ SV) (VAR) BODY...), M1 the
+   first runtime member of SV's struct -- the rewrite analyze-loop-soa-stride-expression does for
+   the forward.  Any other loop-soa-stride is left alone (and fails as before)."
+  (labels ((first-member-accessor (sv)
+             (let* ((pos   (position sv params))
+                    (parts (and pos (%soa-vector-parts (nth pos types))))
+                    (sdef  (and parts (find-struct-definition-by-name (first parts))))
+                    (m1    (and sdef (first (%soa-runtime-members sdef)))))
+               (and m1 (%soa-accessor-symbol (first m1)))))
+           (walk (form)
+             (cl:cond
+               ((atom form) form)
+               ((%223-loop-soa-stride-form-p form)
+                (let ((acc (first-member-accessor (second form))))
+                  (cl:cond
+                    (acc
+                     (log:debug "223: backward loop-soa-stride over ~s => loop-vector-stride over (~s ~s)"
+                                (second form) acc (second form))
+                     `(,(intern "LOOP-VECTOR-STRIDE" (symbol-package (car form)))
+                       (,acc ,(second form))
+                       ,(third form)
+                       ,@(mapcar #'walk (cdddr form))))
+                    (t
+                     (log:debug "223: loop-soa-stride over ~s left alone (not a soa-vector param)" (second form))
+                     (cons (car form) (mapcar #'walk (cdr form)))))))
+               ;; a proper list: walk every element; a dotted one is left as is
+               ((null (cdr (last form))) (mapcar #'walk form))
+               (t form))))
+    (walk body)))
+
 (defun %handle-tilde-backward (v expr emit-fn local-adj-fn tensor-inputs-ht scratch-tile-syms)
   "Handles the tilde (~) indexing operation.
 
    Endeavor 146: the source may be an ANF temp aliasing a VIEW (see *ad-view-alias-map*).
    Before this, such a source was not a symbol the branches below recognised and the whole
    `when` simply fell through — dropping the gradient SILENTLY rather than erroring, which is
-   the worst of the two.  A view source now scatters into the same view of the adjoint."
+   the worst of the two.  A view source now scatters into the same view of the adjoint.
+
+   BUG 188: a tensor input's atomic-add! now narrows the adjoint to the gradient's element type
+   (%188-narrow-to-grad-elem) -- under a double chain a float A_GRAD got an 8-byte f64 atomic."
   (flet ((local-adj (x) (funcall local-adj-fn x))
          (emit (x) (funcall emit-fn x)))
     (let* ((src (cadr expr))
@@ -547,11 +1090,15 @@
              ((and indices tensor-inputs-ht (gethash src tensor-inputs-ht))
                (let ((grad-sym (intern (format nil "~A_GRAD" (symbol-name src))
                                        (symbol-package src))))
-                 (emit `(atomic-add! (~ ,grad-sym ,@indices) ,v-adj))))
+                 (emit `(atomic-add! (~ ,grad-sym ,@indices)
+                                     ,(%188-narrow-to-grad-elem
+                                       v-adj (%188-tensor-grad-elem-type (gethash src tensor-inputs-ht)))))))
              ((and (null indices) tensor-inputs-ht (gethash src tensor-inputs-ht))
                (let ((grad-sym (intern (format nil "~A_GRAD" (symbol-name src))
                                        (symbol-package src))))
-                 (emit `(atomic-add! (~ ,grad-sym) ,v-adj))))
+                 (emit `(atomic-add! (~ ,grad-sym)
+                                     ,(%188-narrow-to-grad-elem
+                                       v-adj (%188-tensor-grad-elem-type (gethash src tensor-inputs-ht)))))))
              ((and indices scratch-tile-syms
                    (gethash src scratch-tile-syms))
                (let ((src-adj (intern (format nil "~A_ADJ" (symbol-name src))
@@ -974,6 +1521,83 @@
          t)
         (t nil)))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- soa member reads in the backward walk (gap 2; BUG 188 narrows the adjoint)
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-soa-member-read-parts (expr tensor-inputs-ht)
+  "Endeavour 223: when EXPR is a member read (m~ sv i ...) of a soa-vector INPUT sv (one in
+   TENSOR-INPUTS-HT, see %gbw-float-tensor-inputs) and m is a member of its struct, returns
+   (values sv accessor indices).  Otherwise NIL.  A 1-arg (m~ sv) -- the member VIEW -- and the
+   properties (length~ sv ...) are not member reads and return NIL."
+  (when (and (consp expr) (symbolp (car expr))
+             (>= (length expr) 3)
+             (symbolp (second expr))
+             tensor-inputs-ht)
+    (let* ((acc (car expr))
+           (aname (symbol-name acc))
+           (sv (second expr))
+           (parts (%soa-vector-parts (gethash sv tensor-inputs-ht))))
+      (when (and parts
+                 (> (length aname) 1)
+                 (cl:char= (cl:char aname (1- (length aname))) #\~))
+        (let ((member (%soa-find-member (first parts)
+                                        (intern (subseq aname 0 (1- (length aname)))
+                                                (symbol-package acc)))))
+          (log:debug "223: ~s on soa-vector input ~s (struct ~s) -> member ~s"
+                     acc sv (first parts) member)
+          (when member
+            (values sv acc (cddr expr))))))))
+
+(defun %188-tensor-grad-elem-type (type-spec)
+  "BUG 188: the element type of the GRADIENT of a tensor-like input of TYPE-SPEC -- the element of
+   its float-promoted adjoint type, canonicalized (as %ad-promotes-to-double-p reads it).  NIL when
+   it cannot be told."
+  (let* ((promoted (%promote-to-float-adjoint type-spec))
+         (canon (or (ignore-errors (canonicalize-type-specifier promoted)) promoted)))
+    (and (consp canon) (symbolp (second canon)) (second canon))))
+
+(defun %188-narrow-to-grad-elem (value elem-type)
+  "BUG 188: VALUE (an adjoint expression) as it must be atomic-added into a gradient element of
+   ELEM-TYPE.  Under a DOUBLE adjoint chain (*ad-any-output-double*, endeavour 124 C) a FLOAT
+   element gets (to-float VALUE): unlike set!, atomic-add! does not narrow, and an f64 atomic into
+   a float array writes 8 bytes over a 4-byte element (and is misaligned at odd indices).
+   Otherwise VALUE unchanged."
+  (cl:cond
+    ((and *ad-any-output-double* elem-type (symbolp elem-type)
+          (string-equal (symbol-name elem-type) "FLOAT"))
+     (log:debug "BUG 188: double adjoint ~s narrowed to float for a float gradient element" value)
+     `(to-float ,value))
+    (t value)))
+
+(defun %223-soa-grad-member-type (sv-type acc)
+  "Endeavour 223 / BUG 188: the type of member ACC (an accessor m~) in the GRADIENT of a soa-vector
+   of SV-TYPE -- i.e. in S_ADJ, where an int member's adjoint is a float.  NIL when not found."
+  (let* ((adj-parts (%soa-vector-parts (%223-soa-vector-adjoint-type sv-type)))
+         (aname (symbol-name acc))
+         (m (and adj-parts (> (length aname) 1)
+                 (%soa-find-member (first adj-parts)
+                                   (make-symbol (subseq aname 0 (1- (length aname))))))))
+    (and m (second m))))
+
+(defun %223-handle-soa-member-read-backward (v expr emit-fn local-adj-fn tensor-inputs-ht)
+  "Endeavour 223: the backward of v := (m~ sv i) for a soa-vector input sv -- exactly the tensor
+   input rule of %handle-tilde-backward with the member accessor in place of ~:
+       (atomic-add! (m~ sv_GRAD i) v_adj)
+   sv_GRAD is (soa-vector S_ADJ ..) (E1); S_ADJ has the same member accessors.  Atomic for the same
+   reason as a tensor input: several threads may read the same element.
+   BUG 188: v_adj is narrowed to the S_ADJ member's type (a double chain into a float member)."
+  (multiple-value-bind (sv acc indices) (%223-soa-member-read-parts expr tensor-inputs-ht)
+    (let* ((grad-sym (intern (format nil "~A_GRAD" (symbol-name sv)) (symbol-package sv)))
+           (v-adj (funcall local-adj-fn v))
+           (value (%188-narrow-to-grad-elem
+                   v-adj (%223-soa-grad-member-type (gethash sv tensor-inputs-ht) acc))))
+      (log:debug "223: backward of ~s := ~s -> atomic-add! into (~s ~s ~{~s~^ ~}) of ~s"
+                 v expr acc grad-sym indices value)
+      (funcall emit-fn `(atomic-add! (,acc ,grad-sym ,@indices) ,value))
+      t)))
+
 (defun %handle-single-value-backward (v expr adjoint-map emit-fn local-adj-fn
                                         &key hof-handler-fn (error-on-unknown t)
                                         tensor-inputs-ht
@@ -1040,6 +1664,9 @@
      (%handle-math-and-trig-backward v expr emit-fn local-adj-fn adjoint-map))
    ((and (consp expr) (eq (car expr) '~))
      (%handle-tilde-backward v expr emit-fn local-adj-fn tensor-inputs-ht scratch-tile-syms))
+   ;; Endeavour 223: (m~ sv i), a member read of a soa-vector input -> (atomic-add! (m~ sv_GRAD i) adj).
+   ((%223-soa-member-read-parts expr tensor-inputs-ht)
+     (%223-handle-soa-member-read-backward v expr emit-fn local-adj-fn tensor-inputs-ht))
    ((and (consp expr)
          (symbolp (car expr))
          (gethash (car expr) *differentiable-functions*))
@@ -1661,11 +2288,41 @@
                                   stale (cdr stale) (write-to-string binding :pretty nil) (cdr stale))
                  :source-location nil))))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- soa member places: set! and atomics on (m~ sv i ..)
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-soa-member-place-parts (place)
+  "Endeavour 223 gap 2b: when PLACE is a member place (m~ sv i ...) and sv is a kernel parameter
+   whose type (from *195-ad-param-types*, bound by generate-backward-walk) is a soa-vector and m
+   is a member of its struct, returns (values sv accessor indices).  Otherwise NIL.  The 1-arg
+   member VIEW (m~ sv) is not a place and returns NIL."
+  (when (and (consp place) (symbolp (car place))
+             (>= (length place) 3)
+             (symbolp (second place)))
+    (let* ((acc (car place))
+           (aname (symbol-name acc))
+           (sv (second place))
+           (parts (%soa-vector-parts (cdr (assoc sv *195-ad-param-types*)))))
+      (when (and parts
+                 (> (length aname) 1)
+                 (cl:char= (cl:char aname (1- (length aname))) #\~))
+        (let ((member (%soa-find-member (first parts)
+                                        (intern (subseq aname 0 (1- (length aname)))
+                                                (symbol-package acc)))))
+          (log:debug "223: place ~s on soa-vector param ~s (struct ~s) -> member ~s"
+                     acc sv (first parts) member)
+          (when member
+            (values sv acc (cddr place))))))))
+
 (defun %gfw-process-set! (form emit-fn local-adj-fn inputs outputs scratch-tile-syms intermediate-zero kernel-pkg)
   "Backward of a SET! statement.
      (set! (~ OUT i..) v)      -- OUT an output: v_adj += OUT_GRAD[i..]
      (set! (~ IN i..) v)       -- IN an input: refused (only outputs may be written)
      (set! (~ TILE i..) v)     -- a scratch tile: v_adj += TILE_ADJ[i..], then TILE_ADJ[i..] := 0
+     (set! (m~ SV i..) v)      -- ENDEAVOUR 223: SV a soa-vector OUTPUT: v_adj += (m~ SV_GRAD i..);
+                                  SV a soa-vector INPUT: refused, as for (~ IN ..).
      (set! V x)                -- ENDEAVOUR 178: a scalar local.  x_adj += V_adj, then V_adj := 0
                                   (V is overwritten, so its adjoint before the write is zero).
    A scalar set! reaches here only where BUG 100's versioning could not turn it into a binding --
@@ -1691,6 +2348,24 @@
                                       (+ ,(funcall local-adj-fn val) (~ ,tgt-adj ,@indices))))
               (funcall emit-fn `(set! (~ ,tgt-adj ,@indices) ,intermediate-zero))))
            (t nil))))
+      ;; 223 gap 2b: (set! (m~ SV i..) v) -- a member write into a soa-vector parameter.
+      ((and (consp place) (symbolp val) (%223-soa-member-place-parts place))
+       (multiple-value-bind (target acc indices) (%223-soa-member-place-parts place)
+         (cond
+           ((member target outputs)
+            (let ((tgt-grad (intern (format nil "~A_GRAD" (symbol-name target))
+                                    (symbol-package target))))
+              (log:debug "223: backward of (set! (~s ~s ~{~s~^ ~}) ~s) -> ~s += (~s ~s ...)"
+                         acc target indices val (funcall local-adj-fn val) acc tgt-grad)
+              (funcall emit-fn `(set! ,(funcall local-adj-fn val)
+                                      (+ ,(funcall local-adj-fn val) (,acc ,tgt-grad ,@indices))))))
+           ((member target inputs)
+            (error "Cannot differentiate: kernel mutates input parameter ~A via (set! (~(~A~) ~A ...) ...). Only output parameters may be written."
+                   target acc target))
+           (t
+            (log:debug "223: soa member write (~s ~s ...) on ~s: neither input nor output -- no adjoint"
+                       acc target target)
+            nil))))
       ;; 178: (set! V x) of a scalar local
       ((and place (symbolp place) (not (keywordp place)) (not (%ad-literal-symbol-p place))
             (not (member place inputs)) (not (member place outputs)))
@@ -2457,11 +3132,15 @@
     ht))
 
 (defun %gbw-float-tensor-inputs (inputs input-types)
-  "The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE."
+  "The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE.
+   Endeavour 223: a soa-vector input too.  Like a tensor input it has a <sv>_GRAD buffer (E1: the
+   same view over S_ADJ), so it must never mint a SCALAR adjoint, and its member reads (m~ sv i)
+   route into (m~ sv_GRAD i) -- see %223-soa-member-read-parts."
   (let ((ht (make-hash-table :test 'eq)))
     (loop for sym in inputs
           for typ in input-types
-            when (%crisp-float-tensor-type-p typ)
+            when (or (%crisp-float-tensor-type-p typ)
+                     (%soa-vector-parts typ))
           do (setf (gethash sym ht) typ))
     ht))
 
@@ -2628,8 +3307,8 @@
                                        emit-fn local-adj-fn "BW"))))))
 
 (defun %gbw-emit-input-grad-writes (inputs input-types any-output-double kernel-pkg emit-fn local-adj-fn)
-  "After the reverse walk: write each scalar / cell input's adjoint to its <INPUT>_GRAD.  Tensor inputs
-   are written by the walk itself.  Endeavor 124 (AD issues) C: under ANY-OUTPUT-DOUBLE the adjoint
+  "After the reverse walk: write each scalar / cell input's adjoint to its <INPUT>_GRAD.  Tensor (and,
+   endeavour 223, soa-vector) inputs are written by the walk itself.  Endeavor 124 (AD issues) C: under ANY-OUTPUT-DOUBLE the adjoint
    runs in double, but a float/small-int input's grad cell is float -- down-cast at the write to match."
   (loop for in in inputs
         for in-type in input-types do
@@ -2642,7 +3321,10 @@
                        (string-equal (symbol-name (first canon-type)) "CELL")))
                  (is-tensor-input
                   (or (%crisp-float-tensor-type-p in-type)
-                      (%crisp-integer-tensor-type-p in-type)))
+                      (%crisp-integer-tensor-type-p in-type)
+                      ;; Endeavour 223: a soa-vector's gradient is written by the walk itself
+                      ;; ((atomic-add! (m~ sv_GRAD i) ..)), as a tensor's is -- no scalar epilogue.
+                      (%soa-vector-parts in-type)))
                  (is-scalar-wrapped
                   (and (not is-cell-input) (not is-tensor-input)
                        (or (%crisp-integer-scalar-type-p in-type)
@@ -3470,7 +4152,8 @@ to compute-base-type for derived types."
           ht)))
 
 (defun %collect-tensor-param-info (env pkg)
-  "Handle params (tensors + cells) + their grad-out info, in declaration order."
+  "Handle params (tensors + cells + -- endeavour 223 -- soa-vectors) + their grad-out info, in
+   declaration order.  A soa-vector's grad-out is (soa-vector S_ADJ ..)."
   (loop for pd in env
         for ptype = (parameter-def-type pd)
           when (and (not (string-equal (symbol-name (parameter-def-name pd)) "&OUT"))
@@ -3479,6 +4162,9 @@ to compute-base-type for derived types."
           (let* ((psym (parameter-def-name pd))
                  (grad-sym (intern (format nil "~A_GRAD" (symbol-name psym)) pkg))
                  (grad-type (cond
+                             ;; Endeavour 223: a soa-vector's gradient is (soa-vector S_ADJ ..).
+                             ((%soa-vector-parts ptype)
+                               (%223-soa-vector-adjoint-type ptype))
                              ((%crisp-integer-tensor-type-p ptype)
                                (%integer-tensor-elem-to-float ptype))
                              ((%crisp-tensor-param-type-p ptype)
@@ -3917,16 +4603,40 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
     (or (and (symbolp resolved) (gethash resolved *crisp-enums*) t)
         (and (consp resolved) (eq (first resolved) 'keyword)))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 223 -- a soa-vector's adjoint type (E1: the same view over S_ADJ)
+;;;; See tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %223-soa-vector-adjoint-type (type-spec)
+  "Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow
+   struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int
+   members to float (as an integer tensor's gradient is a float tensor), and is minted for every
+   def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,
+   length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when
+   TYPE-SPEC is not a soa-vector."
+  (let ((parts (%soa-vector-parts type-spec)))
+    (when parts
+      (destructuring-bind (s addr aln) parts
+        (let* ((adj (intern (format nil "~A_ADJ" (symbol-name s)) (symbol-package s)))
+               (result (append (list 'soa-vector adj)
+                               (when addr (list :address-space addr))
+                               (when aln (list :align aln)))))
+          (log:debug "223: soa-vector adjoint type ~s -> ~s" type-spec result)
+          result)))))
+
 (defun %promote-to-float-adjoint (type-spec)
   "Generalised float-adjoint type promotion for AD output gradient slots.
    - integer scalar      → float / double scalar
    - enum scalar         → float (an enum is an i32; ADV-007)
    - integer tensor      → float / double tensor (element-type promoted)
    - integer cell        → cell of float / double
+   - soa-vector of S     → soa-vector of S_ADJ, same addr / align (endeavour 223, E1)
    - everything else     → unchanged (already float, or non-numeric)
    Used to produce caller-supplied _GRAD seed types and input _GRAD output
    types that mirror the input shape with float adjoint values."
   (cond
+   ((%soa-vector-parts type-spec) (%223-soa-vector-adjoint-type type-spec))
    ((%crisp-integer-tensor-type-p type-spec) (%integer-tensor-elem-to-float type-spec))
    ((%crisp-integer-cell-type-p type-spec) (%integer-cell-elem-to-float type-spec))
    ((%crisp-integer-scalar-type-p type-spec) (%integer-scalar-to-float-scalar type-spec))
@@ -4123,7 +4833,8 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 
 (defun %active-scalar-vars (expr env)
   "Set (list) of scalar symbols that DIFFERENTIABLY affect EXPR's value. ENV is an
-   alist mapping a let-bound symbol to its own active-scalar-var set."
+   alist mapping a let-bound symbol to its own active-scalar-var set.
+   Endeavour 223: an indexed accessor (m~ obj i ..) propagates nothing, as ~ does."
   (cond
    ((symbolp expr) (let ((e (assoc expr env))) (if e (cdr e) (list expr))))
    ((not (consp expr)) nil)                         ; numbers / other atoms
@@ -4157,6 +4868,15 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
         ;; tensor/cell read: no SCALAR activity (the index does not propagate; the
         ;; tensor/cell itself flows grad via its own &out grad-handle).
         ((string-equal name "~") nil)
+        ;; Endeavour 223: an accessor with an object AND an index -- (x~ sv i), a soa member read --
+        ;; is an element read like ~: the index is a coordinate, not a value, and the container
+        ;; flows grad via its own &out handle.  Without this the fallback below marked i ACTIVE,
+        ;; which gave the companion a double gradient slot for a ulong index (BUG 189's mismatch).
+        ;; Only INTEGER params are gated by this analysis, so nothing differentiable is lost.
+        ((and (> (length name) 1)
+              (cl:char= (cl:char name (1- (length name))) #\~)
+              (consp (cdr expr)) (consp (cddr expr)))
+          nil)
         ;; Endeavour 193: die, the asserts and the log forms produce no value -- nothing propagates.
         ((member name '("DIE" "R-T-ASSERT" "R-T-ASSERT-0" "R-T-OUTPUT" "R-T-OUTPUT-0" "%193-LOG-MESSAGE")
                  :test #'string=)
@@ -4296,9 +5016,13 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 (defun %crisp-handle-param-type-p (pd-type)
   "Returns T for any sub-fn param type that flows grad via &out grad-handle:
    tensors AND cells.  Both go through the same convention — paired with
-   an &out grad-handle of matching shape, body atomic-adds into it."
+   an &out grad-handle of matching shape, body atomic-adds into it.
+   Endeavour 223: soa-vectors too.  222 registers a soa-vector as a def-RECORD (its 7 ABI slots),
+   so without this a soa param of a def-function was SROA'd into six scalar adjoints and its member
+   reads had no rule; as a handle it pairs with an &out (soa-vector S_ADJ ..) like a tensor."
   (or (%crisp-tensor-param-type-p pd-type)
-      (%crisp-cell-param-type-p pd-type)))
+      (%crisp-cell-param-type-p pd-type)
+      (and (%soa-vector-parts pd-type) t)))
 
 (defun %has-tensor-diff-param-p (env)
   "Returns T if ENV contains at least one non-&OUT parameter that flows
@@ -4350,32 +5074,43 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
   "Returns the adjoint type for a forward struct field's TYPE, per
    the 101 promotion rules.
 
+   - half / bfloat16      -> float (endeavour 163: 16-bit values, 32-bit gradients; BUG 191)
+   - other float scalar   -> same
+   - integer scalar       -> float (or double for long/ulong)
+   - branded primitive    -> base type, then promote (same rules)
+   - nested struct        -> <INNER>_ADJ
+
    STRUCT-NAME-SET (optional hash table, symbol->T) covers struct types
    that will be defined by upcoming def-struct forms in the same
    compilation unit but haven't been registered in *crisp-types* yet.
    At shadow-injection time (before any macro expansion), this is the
    only way to know which symbols are struct types."
-  (cond
-   ((%crisp-float-type-p forward-type) forward-type)
-   ((%crisp-integer-scalar-type-p forward-type)
-     (%integer-scalar-to-float-scalar forward-type))
-   ((and (symbolp forward-type)
-         (is-brand-type-p forward-type))
-     (let* ((brand (is-brand-type-p forward-type))
-            (base (brand-definition-base-type brand)))
-       (cond
-        ((%crisp-float-type-p base) base)
-        ((%crisp-integer-scalar-type-p base)
-          (%integer-scalar-to-float-scalar base))
-        (t forward-type))))
-   ((and (symbolp forward-type)
-         (or (let ((info (gethash forward-type *crisp-types*)))
-               (and info (eq (crisp-type-category info) :struct)))
-             (and struct-name-set
-                  (gethash forward-type struct-name-set))))
-     (intern (format nil "~A_ADJ" (symbol-name forward-type))
-             (symbol-package forward-type)))
-   (t forward-type)))
+  (let ((result
+         (cond
+          ((%crisp-narrow-float-scalar-p forward-type) 'float)
+          ((%crisp-float-type-p forward-type) forward-type)
+          ((%crisp-integer-scalar-type-p forward-type)
+            (%integer-scalar-to-float-scalar forward-type))
+          ((and (symbolp forward-type)
+                (is-brand-type-p forward-type))
+            (let* ((brand (is-brand-type-p forward-type))
+                   (base (brand-definition-base-type brand)))
+              (cond
+               ((%crisp-narrow-float-scalar-p base) 'float)
+               ((%crisp-float-type-p base) base)
+               ((%crisp-integer-scalar-type-p base)
+                 (%integer-scalar-to-float-scalar base))
+               (t forward-type))))
+          ((and (symbolp forward-type)
+                (or (let ((info (gethash forward-type *crisp-types*)))
+                      (and info (eq (crisp-type-category info) :struct)))
+                    (and struct-name-set
+                         (gethash forward-type struct-name-set))))
+            (intern (format nil "~A_ADJ" (symbol-name forward-type))
+                    (symbol-package forward-type)))
+          (t forward-type))))
+    (log:debug "223/BUG 191: shadow member type ~s -> ~s" forward-type result)
+    result))
 
 (defun %generate-shadow-def-struct-form (def-struct-form &optional struct-name-set)
   "Given (def-struct NAME (f0 t0) (f1 t1) ... brand-decls...), returns
@@ -6859,9 +7594,35 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 
 (defun %175-vjp-atomic-linear (form ctx sign op-name)
   "Backward rule for an atomic that is LINEAR in its value argument.
-   SIGN is +1 for add!, -1 for sub!."
+   SIGN is +1 for add!, -1 for sub!.
+   Endeavour 223: a soa-vector member place (m~ SV i..) (%223-soa-member-place-parts) is handled
+   too: SV an output gives x_adj +/-= (m~ SV_GRAD i..); SV an input is refused."
   (let ((place (second form))
         (val   (third form)))
+    (multiple-value-bind (sv-target acc sv-indices)
+        (and (symbolp val) (%223-soa-member-place-parts place))
+      (when sv-target
+        (let ((inputs    (getf ctx :inputs))
+              (outputs   (getf ctx :outputs))
+              (local-adj (getf ctx :local-adj)))
+          (when (member sv-target inputs)
+            (error "Cannot differentiate: kernel mutates input parameter ~A via (~A (~(~A~) ~A ...) ...). Only output parameters may be written."
+                   sv-target op-name acc sv-target))
+          (return-from %175-vjp-atomic-linear
+            (cl:cond
+              ((member sv-target outputs)
+               (let* ((tgt-grad (intern (format nil "~A_GRAD" (symbol-name sv-target))
+                                        (symbol-package sv-target)))
+                      (vadj (funcall local-adj val))
+                      (contrib `(,acc ,tgt-grad ,@sv-indices)))
+                 (log:debug "223 VJP ~a on soa member: ~a ~a= ~a" op-name vadj (if (plusp sign) "+" "-") contrib)
+                 `(set! ,vadj ,(if (plusp sign)
+                                   `(+ ,vadj ,contrib)
+                                   `(- ,vadj ,contrib)))))
+              (t
+               (log:debug "223 VJP ~a: soa member place on ~s, neither input nor output -- declined"
+                          op-name sv-target)
+               nil))))))
     (multiple-value-bind (target indices) (%175-atomic-place-parts place)
       (cond
         ;; Not a place we understand, or a non-symbol value: decline rather than guess, and let
