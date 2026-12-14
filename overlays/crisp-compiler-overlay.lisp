@@ -1210,3 +1210,593 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                                         `((let (,@all-reassembly)
                                             ,(%ad-assemble-primal-replay forward-bindings replay-statements
                                                                          backward-walk))))))))))))))
+
+;; ==== Endeavour 223: get-struct of a soa-vector INPUT (222/11) ====
+
+;; src/autodiff.lisp
+(defun %223-get-struct-candidates (body soa-inputs)
+  "Endeavour 223: (BINDING S SV IDX LET-FORM) for every 2-element LET binding (S (get-struct SV IDX))
+   in BODY with SV a soa-vector INPUT (SOA-INPUTS: alist SV -> struct name) and IDX a symbol or an
+   integer literal.  BINDING is the binding cons itself and LET-FORM the enclosing LET, both by
+   identity, so the rewrite can drop exactly that binding."
+  (let ((found nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (when (and (symbolp (car x)) (car x)
+                            (string= (symbol-name (car x)) "LET")
+                            (consp (cdr x)) (listp (cadr x)))
+                   (dolist (b (cadr x))
+                     (when (and (consp b) (consp (cdr b)) (null (cddr b))
+                                (symbolp (first b)) (first b)
+                                (consp (second b))
+                                (symbolp (first (second b))) (first (second b))
+                                (string= (symbol-name (first (second b))) "GET-STRUCT")
+                                (= (length (second b)) 3))
+                       (let ((sv (second (second b)))
+                             (idx (third (second b))))
+                         (when (and (symbolp sv) (assoc sv soa-inputs)
+                                    (or (integerp idx) (and (symbolp idx) idx)))
+                           (push (list b (first b) sv idx x) found))))))
+                 (loop for y on x do (walk (car y))))))
+      (walk body))
+    (nreverse found)))
+
+;; src/autodiff.lisp
+(defun %223-member-accessor-of-p (form s struct)
+  "Endeavour 223: the accessor m~ when FORM is (m~ S) with m a member of STRUCT, else NIL."
+  (and (consp form) (consp (cdr form)) (null (cddr form))
+       (eq (second form) s)
+       (symbolp (car form)) (car form)
+       (let ((aname (symbol-name (car form))))
+         (and (> (length aname) 1)
+              (cl:char= (cl:char aname (1- (length aname))) #\~)
+              (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname)))))
+              (car form)))))
+
+;; src/autodiff.lisp
+(defun %223-only-member-reads-p (s struct binding body)
+  "Endeavour 223: T when every occurrence of S in BODY, apart from its BINDING (by identity), is a
+   member READ (m~ S) -- never the place of a set!, never an argument to anything else, never
+   bare.  Only then is (m~ S) interchangeable with (m~ SV IDX)."
+  (labels ((ok (x)
+             (cl:cond
+               ((eq x s) nil)
+               ((atom x) t)
+               ((eq x binding) t)
+               ((%223-member-accessor-of-p x s struct) t)
+               ((and (symbolp (car x)) (car x) (string= (symbol-name (car x)) "SET!")
+                     (consp (cdr x)) (%223-member-accessor-of-p (second x) s struct))
+                nil)
+               (t (loop for y on x
+                        always (and (ok (car y))
+                                    (or (listp (cdr y)) (not (eq (cdr y) s)))))))))
+    (ok body)))
+
+;; src/autodiff.lisp
+(defun %223-rewrite-get-struct (form alias-ht drop-bindings)
+  "Endeavour 223: FORM with every (m~ S), S a key of ALIAS-HT -> (SV IDX), replaced by (m~ SV IDX),
+   and every binding cons in DROP-BINDINGS (by identity) removed from its LET."
+  (cl:cond
+    ((atom form) form)
+    ((and (consp (cdr form)) (null (cddr form)) (symbolp (second form))
+          (gethash (second form) alias-ht)
+          (symbolp (car form)) (car form))
+     (destructuring-bind (sv idx) (gethash (second form) alias-ht)
+       (list (car form) sv idx)))
+    ((and (symbolp (car form)) (car form) (string= (symbol-name (car form)) "LET")
+          (consp (cdr form)) (listp (cadr form))
+          (some (lambda (b) (member b drop-bindings :test #'eq)) (cadr form)))
+     (list* (car form)
+            (loop for b in (cadr form)
+                  unless (member b drop-bindings :test #'eq)
+                    collect (%223-rewrite-get-struct b alias-ht drop-bindings))
+            (mapcar (lambda (f) (%223-rewrite-get-struct f alias-ht drop-bindings)) (cddr form))))
+    (t
+     (let ((head nil) (tail nil))
+       (loop for y on form
+             do (let ((cell (list (%223-rewrite-get-struct (car y) alias-ht drop-bindings))))
+                  (if tail (setf (cdr tail) cell) (setf head cell))
+                  (setf tail cell))
+             finally (when (and tail (cdr (last form))) (setf (cdr tail) (cdr (last form)))))
+       head))))
+
+;; src/autodiff.lisp
+(defun %223-canonicalize-soa-get-struct (body inputs input-types)
+  "Endeavour 223: the backward pass's BODY with get-struct copies of a soa-vector INPUT turned
+   into member reads:
+       (let (.. (s (get-struct sv i)) ..) .. (x~ s) ..)   ->   (let (..) .. (x~ sv i) ..)
+   so gap 2a's member-read rule (atomic-add! into (x~ sv_GRAD i)) applies.  Sound because sv is an
+   INPUT -- read-only under --differentiate -- so the copy can never go stale.  Conservative, and
+   otherwise a no-op that leaves the honest 'GET-STRUCT is not differentiable' refusal in place:
+   s is the car of exactly one cons (its binding), never set!, and used ONLY as (m~ s); sv is never
+   rebound; IDX is an integer or a symbol that is bound at most once and never set!; dropping the
+   binding must not empty its LET."
+  (let ((soa-inputs (loop for p in inputs
+                          for ty in input-types
+                          for parts = (and p (symbolp p) (%soa-vector-parts ty))
+                          when parts collect (cons p (first parts)))))
+    (if (null soa-inputs)
+        body
+        (let ((alias-ht (make-hash-table :test 'eq))
+              (drop nil))
+          (dolist (c (%223-get-struct-candidates body soa-inputs))
+            (destructuring-bind (binding s sv idx let-form) c
+              (let ((struct (cdr (assoc sv soa-inputs))))
+                (cl:cond
+                  ((/= 1 (%223-count-car s body))
+                   (log:debug "223: get-struct ~s: bound or used as a car more than once -- not rewritten" s))
+                  ((%223-set!-target-p s body)
+                   (log:debug "223: get-struct ~s: set! -- not rewritten" s))
+                  ((/= 0 (%223-count-car sv body))
+                   (log:debug "223: get-struct ~s: ~s rebound -- not rewritten" s sv))
+                  ((and (symbolp idx) (or (> (%223-count-car idx body) 1) (%223-set!-target-p idx body)))
+                   (log:debug "223: get-struct ~s: index ~s rebound or set! -- not rewritten" s idx))
+                  ((null (remove binding (cadr let-form) :test #'eq))
+                   (log:debug "223: get-struct ~s: its LET would be left with no bindings -- not rewritten" s))
+                  ((not (%223-only-member-reads-p s struct binding body))
+                   (log:debug "223: get-struct ~s: used other than as (m~~ ~s) -- not rewritten" s s))
+                  (t
+                   (log:debug "223: get-struct ~s = (get-struct ~s ~s): (m~~ ~s) -> (m~~ ~s ~s)" s sv idx s sv idx)
+                   (setf (gethash s alias-ht) (list sv idx))
+                   (push binding drop))))))
+          (if (zerop (hash-table-count alias-ht))
+              body
+              (mapcar (lambda (f) (%223-rewrite-get-struct f alias-ht drop)) body))))))
+
+;; src/macros.lisp
+(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+  "Generates the def-kernel-exact AST for the backward (gradient) pass.
+   Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-
+   boundary accessor calls route adj into the SROA'd field's adj sym.
+   Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /
+   loop-vector-stride) in the kernel body so AD walks the expansion.
+   Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings
+   too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`
+   is bound in the backward body instead of dangling as \"Unknown variable M\".
+   Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
+   get-struct copies of a soa-vector input to member reads."
+  (multiple-value-bind (inputs input-types outputs output-types)
+      (%split-kernel-inputs-outputs params signature-types)
+    (let* ((pkg (symbol-package name))
+           (bwd-name (intern (format nil "~a_GRAD" (symbol-name name)) pkg)))
+      (multiple-value-bind (flat-inputs flat-input-types record-reassembly-bindings
+                                        rec-grad-out-params rec-grad-out-types
+                                        record-subs-ht record-type-ht grad-cell-syms
+                                        struct-shadow-info)
+          (%expand-record-kernel-inputs inputs input-types pkg)
+        (let* ((expanded-body
+                 ;; Endeavour 223: (~ ws i), ws a soa member VIEW, back to (m~ sv i) -- see
+                 ;; %223-canonicalize-soa-member-views.  Needs the OUTPUTS too (views of a soa &out).
+                 ;; Endeavour 223: get-struct copies of a soa INPUT -> member reads (inputs only:
+                 ;; a copy of an input can never go stale), then member views (inputs and outputs).
+                 (%223-canonicalize-soa-member-views
+                  (%223-canonicalize-soa-get-struct
+                   (%bkg-prepare-body raw-body record-subs-ht record-type-ht inputs input-types)
+                   inputs input-types)
+                  (append inputs outputs) (append input-types output-types))))
+          (multiple-value-bind (bwd-params bwd-types diff-flat-inputs diff-flat-input-types)
+              (%compute-backward-kernel-params flat-inputs flat-input-types outputs output-types
+                                               record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)
+            (%bkg-refuse-if-nothing-differentiable name flat-inputs flat-input-types
+                                                   diff-flat-inputs struct-shadow-info)
+            (multiple-value-bind (exploded-params exploded-types bwd-cell-reassembly-bindings)
+                (%explode-kernel-args bwd-params bwd-types)
+              (let* ((augmented-diff-flat-inputs
+                      (append diff-flat-inputs
+                        (mapcar #'first struct-shadow-info)))
+                     (augmented-diff-flat-input-types
+                      (append diff-flat-input-types
+                        (loop for entry in struct-shadow-info
+                              for p = (first entry)
+                              collect (nth (position p flat-inputs :test #'eq)
+                                           flat-input-types)))))
+                (if (and (null augmented-diff-flat-inputs)
+                         (null struct-shadow-info))
+                    (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                      nil)
+                    ;; Endeavor 146 Gap 3: lower with-warp-specialization BEFORE anf-transform.
+                    ;; anf-transform knows a fixed set of control forms (IF, DOTIMES,
+                    ;; WITH-PRECISION ...) whose bodies it must NOT hoist.  with-warp-
+                    ;; specialization is not among them, so its role bodies were lifted out
+                    ;; into the flat statement sequence and the warp gating VANISHED:
+                    ;;     (%ANF-T-6  (SET! (~ C W L) %ANF-T-5))   ; producer body, unconditional
+                    ;;     (%ANF-T-7  (:PRODUCER %ANF-T-6))
+                    ;;     (WITH-WARP-SPECIALIZATION %ANF-T-3 %ANF-T-7 %ANF-T-11)
+                    ;; A backward built from that would run BOTH role bodies in every warp.
+                    ;; The reported symptom was only "Function CONSUMER is not differentiable";
+                    ;; the damage underneath it was worse and silent.
+                    ;;
+                    ;; Lowering here — with the ANALYZER's own %lower-warp-specialization —
+                    ;; hands anf-transform an ordinary let/if it already treats as control flow,
+                    ;; so nothing downstream needs to know the construct exists.  This is the AD
+                    ;; path only; the forward still analyses the original form.
+                    (let* ((anf-body (mapcar #'anf-transform
+                                             (%ad-canonicalize-warp-specialization expanded-body)))
+                           (versioned (multiple-value-list
+                                       ;; BUG 100: version in-place scalar writes
+                                       (%ad-version-in-place-writes (flatten-anf-body anf-body))))
+                           (flat-anf (first versioned))
+                           (replay-statements (second versioned))
+                           ;; 145 P1: was an inline 2-element-only LOOP here.
+                           ;; BUG 037: staged-tile primal reads resolve to their global source.
+                           (forward-bindings
+                            (let ((*ad-tile-src-map* (%mma-ad-tile-source-map flat-anf)))
+                              (%ad-rewrite-primal-bindings
+                               (%collect-forward-primal-bindings flat-anf anf-body))))
+                           (struct-shadow-ht (%bkg-struct-shadow-table struct-shadow-info flat-anf))
+                           (kernel-record-param-field-adjs-ht
+                            (%bkg-record-param-field-adjs-table record-subs-ht pkg))
+                           (raw-backward-walk
+                            (let ((*struct-kernel-param-shadows* struct-shadow-ht)
+                                  (*record-param-field-adjs* kernel-record-param-field-adjs-ht))
+                              (generate-backward-walk flat-anf
+                                                      augmented-diff-flat-inputs outputs
+                                                      augmented-diff-flat-input-types output-types
+                                                      :kernel-pkg pkg)))
+                           (backward-walk
+                            (%bkg-fix-up-walk raw-backward-walk grad-cell-syms struct-shadow-info))
+                           (all-reassembly (append bwd-cell-reassembly-bindings record-reassembly-bindings)))
+                      (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                        `((let (,@all-reassembly)
+                                            ,(%ad-assemble-primal-replay forward-bindings replay-statements
+                                                                         backward-walk))))))))))))))
+
+;; ==== Endeavour 223: soa-vector parameters of a def-function (222/14) ====
+
+;; src/autodiff.lisp
+(defun %crisp-handle-param-type-p (pd-type)
+  "Returns T for any sub-fn param type that flows grad via &out grad-handle:
+   tensors AND cells.  Both go through the same convention — paired with
+   an &out grad-handle of matching shape, body atomic-adds into it.
+   Endeavour 223: soa-vectors too.  222 registers a soa-vector as a def-RECORD (its 7 ABI slots),
+   so without this a soa param of a def-function was SROA'd into six scalar adjoints and its member
+   reads had no rule; as a handle it pairs with an &out (soa-vector S_ADJ ..) like a tensor."
+  (or (%crisp-tensor-param-type-p pd-type)
+      (%crisp-cell-param-type-p pd-type)
+      (and (%soa-vector-parts pd-type) t)))
+
+;; src/autodiff.lisp
+(defun %collect-tensor-param-info (env pkg)
+  "Handle params (tensors + cells + -- endeavour 223 -- soa-vectors) + their grad-out info, in
+   declaration order.  A soa-vector's grad-out is (soa-vector S_ADJ ..)."
+  (loop for pd in env
+        for ptype = (parameter-def-type pd)
+          when (and (not (string-equal (symbol-name (parameter-def-name pd)) "&OUT"))
+                    (%crisp-handle-param-type-p ptype))
+        collect
+          (let* ((psym (parameter-def-name pd))
+                 (grad-sym (intern (format nil "~A_GRAD" (symbol-name psym)) pkg))
+                 (grad-type (cond
+                             ;; Endeavour 223: a soa-vector's gradient is (soa-vector S_ADJ ..).
+                             ((%soa-vector-parts ptype)
+                               (%223-soa-vector-adjoint-type ptype))
+                             ((%crisp-integer-tensor-type-p ptype)
+                               (%integer-tensor-elem-to-float ptype))
+                             ((%crisp-tensor-param-type-p ptype)
+                               (%ensure-tensor-read-write ptype))
+                             (t ptype))))
+            (list psym ptype grad-sym grad-type))))
+
+;; ==== Endeavour 223: a soa member read's index is structural (A2 activity) ====
+
+;; src/autodiff.lisp
+(defun %active-scalar-vars (expr env)
+  "Set (list) of scalar symbols that DIFFERENTIABLY affect EXPR's value. ENV is an
+   alist mapping a let-bound symbol to its own active-scalar-var set.
+   Endeavour 223: an indexed accessor (m~ obj i ..) propagates nothing, as ~ does."
+  (cond
+   ((symbolp expr) (let ((e (assoc expr env))) (if e (cdr e) (list expr))))
+   ((not (consp expr)) nil)                         ; numbers / other atoms
+   (t
+     (let ((name (and (symbolp (car expr)) (symbol-name (car expr)))))
+       (cond
+        ((null name) nil)
+        ;; Endeavour 170: every operand of a hardware math op propagates.
+        ((%hw-op-form-op expr) (%asv-union (cdr expr) env))
+        ;; Endeavour 173: a shuffle propagates activeness from its VALUE operand only -- the
+        ;; target lane / delta / mask is a lane coordinate and carries no gradient.
+        ((%shuffle-form-op expr) (%asv-union (list (second expr)) env))
+        ;; differentiable arithmetic — every operand propagates.
+        ;; Endeavor 146 Gap 2: REM and MOD belong here, not in a skip list.  d(rem)/da = 1
+        ;; and d(rem)/db = -trunc(a/b), so BOTH positions genuinely carry activeness.  An
+        ;; integer index expression like (rem li 8) still contributes nothing, because `li`
+        ;; is inactive — which is exactly the "structural ints fall out as inactive for
+        ;; free" property this table is built on.
+        ((member name '("+" "-" "*" "/" "REM" "MOD") :test #'string-equal)
+          (%asv-union (cdr expr) env))
+        ;; Endeavor 128: unary transcendentals propagate through their single arg.
+        ((member name '("SIN" "COS" "SQRT" "EXP" "LOG" "LOG2" "TAN"
+                        "ASIN" "ACOS" "ATAN" "TANH" "ABS") :test #'string-equal)
+          (%active-scalar-vars (cadr expr) env))
+        ;; Endeavor 128: binary transcendentals — both operands propagate.
+        ((member name '("POW" "ATAN2") :test #'string-equal)
+          (%asv-union (cdr expr) env))
+        ;; numeric conversions propagate (conservative).
+        ((and (>= (length name) 3) (string-equal (subseq name 0 3) "TO-"))
+          (%asv-union (cdr expr) env))
+        ;; tensor/cell read: no SCALAR activity (the index does not propagate; the
+        ;; tensor/cell itself flows grad via its own &out grad-handle).
+        ((string-equal name "~") nil)
+        ;; Endeavour 223: an accessor with an object AND an index -- (x~ sv i), a soa member read --
+        ;; is an element read like ~: the index is a coordinate, not a value, and the container
+        ;; flows grad via its own &out handle.  Without this the fallback below marked i ACTIVE,
+        ;; which gave the companion a double gradient slot for a ulong index (BUG 189's mismatch).
+        ;; Only INTEGER params are gated by this analysis, so nothing differentiable is lost.
+        ((and (> (length name) 1)
+              (cl:char= (cl:char name (1- (length name))) #\~)
+              (consp (cdr expr)) (consp (cddr expr)))
+          nil)
+        ;; Endeavour 193: die, the asserts and the log forms produce no value -- nothing propagates.
+        ((member name '("DIE" "R-T-ASSERT" "R-T-ASSERT-0" "R-T-OUTPUT" "R-T-OUTPUT-0" "%193-LOG-MESSAGE")
+                 :test #'string=)
+          nil)
+        ;; comparisons: 0 gradient — nothing propagates.  Endeavour 219: NOT and Crisp's "!=" too.
+        ((member name '("<" ">" "<=" ">=" "=" "/=" "!=" "NOT") :test #'string-equal) nil)
+        ;; conditionals: the branches propagate, the CONDITION does not.
+        ((member name '("IF" "IF+") :test #'string-equal)
+          (union (%active-scalar-vars (caddr expr) env)
+                 (%active-scalar-vars (cadddr expr) env) :test #'eq))
+        ((member name '("WHEN" "WHEN+" "UNLESS" "UNLESS+") :test #'string-equal)
+          (%active-scalar-vars (caddr expr) env))
+        ;; let: bind each var to its init's active set, then evaluate the body.
+        ((string-equal name "LET")
+          (let ((new-env env))
+            (dolist (b (cadr expr))
+              (when (and (consp b) (= (length b) 2) (symbolp (car b)))
+                    (push (cons (car b) (%active-scalar-vars (cadr b) new-env)) new-env)))
+            (%active-scalar-vars (car (last (cddr expr))) new-env)))
+        ((string-equal name "RETURN") (%asv-union (cdr expr) env))
+        ((string-equal name "PROGN") (%active-scalar-vars (car (last (cdr expr))) env))
+        ;; sub-fn / other call: over-approximate — all args propagate. Safe (a
+        ;; spuriously-active int just gets a 0-gradient slot); never runs on the
+        ;; generated structural-int machinery (this pass is source-only).
+        (t (%asv-union (cdr expr) env)))))))
+
+;; ==== Endeavour 223: a SCRATCH soa-vector (222/13) ====
+
+;; src/autodiff.lisp
+(defun %223-scratch-soa-ctor-parts (form)
+  "Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --
+   (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion
+   (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL."
+  (when (and (consp form) (symbolp (car form)) (car form))
+    (let ((head (symbol-name (car form))))
+      (cl:cond
+        ((and (string= head "MAKE-SCRATCH-SOA-VECTOR")
+              (consp (cdr form)) (consp (cddr form))
+              (symbolp (second form)) (integerp (third form)))
+         (let ((as (or (getf (cdddr form) :address-space) :local)))
+           (values (second form) (third form) as)))
+        ((and (string= head "%SOA-OVER-SCRATCH")
+              (= (length form) 5)
+              (symbolp (second form)) (keywordp (third form)) (integerp (fourth form)))
+         (values (second form) (fourth form) (third form)))
+        (t nil)))))
+
+;; src/autodiff.lisp
+(defun %223-scratch-soa-uses-ok-p (tile struct binding body)
+  "Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is
+   an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A
+   member view (m~ TILE), a property, an argument or a bare use makes it NIL."
+  (labels ((member-access-p (x)
+             (and (consp x) (consp (cdr x)) (eq (second x) tile) (consp (cddr x))
+                  (symbolp (car x)) (car x)
+                  (let ((aname (symbol-name (car x))))
+                    (and (> (length aname) 1)
+                         (cl:char= (cl:char aname (1- (length aname))) #\~)
+                         (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname)))))))))
+           (ok (x)
+             (cl:cond
+               ((eq x tile) nil)
+               ((atom x) t)
+               ((eq x binding) t)
+               ((member-access-p x) (every #'ok (cddr x)))
+               (t (loop for y on x
+                        always (and (ok (car y))
+                                    (or (listp (cdr y)) (not (eq (cdr y) tile)))))))))
+    (ok body)))
+
+;; src/autodiff.lisp
+(defun %223-rewrite-scratch-soa (form tiles)
+  "Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of
+   (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.
+   The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in
+   place; (m~ TILE i ..) becomes (~ SYM_m i ..)."
+  (cl:cond
+    ((atom form) form)
+    ;; (m~ TILE i ..)
+    ((and (consp (cdr form)) (consp (cddr form)) (symbolp (car form)) (car form)
+          (find (second form) tiles :key #'second))
+     (let* ((entry (find (second form) tiles :key #'second))
+            (aname (symbol-name (car form)))
+            (mname (subseq aname 0 (1- (length aname))))
+            (sym (cdr (assoc mname (sixth entry) :test #'string=))))
+       (list* '~ sym (mapcar (lambda (f) (%223-rewrite-scratch-soa f tiles)) (cddr form)))))
+    ;; a LET whose binding list holds a tile binding
+    ((and (symbolp (car form)) (car form) (string= (symbol-name (car form)) "LET")
+          (consp (cdr form)) (listp (cadr form))
+          (some (lambda (b) (find b tiles :key #'first :test #'eq)) (cadr form)))
+     (list* (car form)
+            (loop for b in (cadr form)
+                  for entry = (find b tiles :key #'first :test #'eq)
+                  if entry
+                    append (destructuring-bind (binding tile struct n as member-syms) entry
+                             (declare (ignore binding tile))
+                             (loop for (mname . sym) in member-syms
+                                   for m = (%soa-find-member struct (make-symbol mname))
+                                   collect (list sym (list (find-symbol "MAKE-SCRATCH-VECTOR" :crisp.compiler)
+                                                           (second m) n :address-space as))))
+                  else collect (%223-rewrite-scratch-soa b tiles))
+            (mapcar (lambda (f) (%223-rewrite-scratch-soa f tiles)) (cddr form))))
+    (t
+     (let ((head nil) (tail nil))
+       (loop for y on form
+             do (let ((cell (list (%223-rewrite-scratch-soa (car y) tiles))))
+                  (if tail (setf (cdr tail) cell) (setf head cell))
+                  (setf tail cell))
+             finally (when (and tail (cdr (last form))) (setf (cdr tail) (cdr (last form)))))
+       head))))
+
+;; src/autodiff.lisp
+(defun %223-canonicalize-scratch-soa-vectors (body)
+  "Endeavour 223: the backward pass's BODY with every scratch soa-vector split into one scratch
+   VECTOR per member -- the shortcut of reusing an existing derivative:
+       (let ((tile (make-scratch-soa-vector S 4)) ..) .. (set! (x~ tile i) a) .. (w~ tile j) ..)
+    -> (let ((tile__X (make-scratch-vector float 4)) (tile__W (make-scratch-vector float 4)) ..)
+         .. (set! (~ tile__X i) a) .. (~ tile__W j) ..)
+   Scratch is private to the kernel, so the backward kernel may lay it out as it likes; the
+   scratch-vector A|D (BUG 032's consume/reset, BUG 041's adjoint zeroing, the barriers) then
+   applies unchanged, cross-thread reads included (223/08 is that baseline, on metal).
+   Conservative, otherwise a no-op: TILE is the car of exactly one cons (its LET binding), never
+   set!, used ONLY as (m~ TILE i ..); no new name already occurs in BODY."
+  (let ((tiles nil))
+    (labels ((walk (x)
+               (when (consp x)
+                 (when (and (symbolp (car x)) (car x) (string= (symbol-name (car x)) "LET")
+                            (consp (cdr x)) (listp (cadr x)))
+                   (dolist (b (cadr x))
+                     (when (and (consp b) (consp (cdr b)) (null (cddr b)) (symbolp (first b)) (first b))
+                       (multiple-value-bind (struct n as) (%223-scratch-soa-ctor-parts (second b))
+                         (when struct
+                           (push (list b (first b) struct n as) tiles))))))
+                 (loop for y on x do (walk (car y))))))
+      (walk body))
+    (let ((accepted nil))
+      (dolist (c (nreverse tiles))
+        (destructuring-bind (binding tile struct n as) c
+          (let* ((def (find-struct-definition-by-name struct))
+                 (members (and def (%soa-runtime-members def)))
+                 (pkg (symbol-package tile))
+                 (member-syms (loop for m in members
+                                    collect (cons (symbol-name (first m))
+                                                  (intern (format nil "~A__~A" (symbol-name tile)
+                                                                  (symbol-name (first m)))
+                                                          pkg)))))
+            (cl:cond
+              ((null members)
+               (log:debug "223: scratch soa ~s: struct ~s has no members found -- not rewritten" tile struct))
+              ((/= 1 (%223-count-car tile body))
+               (log:debug "223: scratch soa ~s: bound or used as a car more than once -- not rewritten" tile))
+              ((%223-set!-target-p tile body)
+               (log:debug "223: scratch soa ~s: set! -- not rewritten" tile))
+              ((some (lambda (ms) (%223-tree-mentions-p (cdr ms) body)) member-syms)
+               (log:debug "223: scratch soa ~s: a per-member name already occurs -- not rewritten" tile))
+              ((not (%223-scratch-soa-uses-ok-p tile struct binding body))
+               (log:debug "223: scratch soa ~s: used other than as (m~~ ~s i) -- not rewritten" tile tile))
+              (t
+               (log:debug "223: scratch soa ~s (~s x ~d, ~s) -> per-member scratch vectors ~s"
+                          tile struct n as (mapcar #'cdr member-syms))
+               (push (list binding tile struct n as member-syms) accepted))))))
+      (if accepted
+          (mapcar (lambda (f) (%223-rewrite-scratch-soa f accepted)) body)
+          body))))
+
+;; src/autodiff.lisp
+(defun %223-tree-mentions-p (sym form)
+  "Endeavour 223: T when SYM occurs anywhere in FORM."
+  (cl:cond
+    ((eq form sym) t)
+    ((consp form) (loop for y on form
+                        thereis (or (%223-tree-mentions-p sym (car y))
+                                    (and (atom (cdr y)) (eq (cdr y) sym)))))
+    (t nil)))
+
+;; src/macros.lisp
+(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+  "Generates the def-kernel-exact AST for the backward (gradient) pass.
+   Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-
+   boundary accessor calls route adj into the SROA'd field's adj sym.
+   Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /
+   loop-vector-stride) in the kernel body so AD walks the expansion.
+   Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings
+   too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`
+   is bound in the backward body instead of dangling as \"Unknown variable M\".
+   Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
+   get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
+   scratch vector per member."
+  (multiple-value-bind (inputs input-types outputs output-types)
+      (%split-kernel-inputs-outputs params signature-types)
+    (let* ((pkg (symbol-package name))
+           (bwd-name (intern (format nil "~a_GRAD" (symbol-name name)) pkg)))
+      (multiple-value-bind (flat-inputs flat-input-types record-reassembly-bindings
+                                        rec-grad-out-params rec-grad-out-types
+                                        record-subs-ht record-type-ht grad-cell-syms
+                                        struct-shadow-info)
+          (%expand-record-kernel-inputs inputs input-types pkg)
+        (let* ((expanded-body
+                 ;; Endeavour 223: (~ ws i), ws a soa member VIEW, back to (m~ sv i) -- see
+                 ;; %223-canonicalize-soa-member-views.  Needs the OUTPUTS too (views of a soa &out).
+                 ;; Endeavour 223: get-struct copies of a soa INPUT -> member reads (inputs only:
+                 ;; a copy of an input can never go stale), then member views (inputs and outputs).
+                 (%223-canonicalize-soa-member-views
+                  (%223-canonicalize-soa-get-struct
+                   (%223-canonicalize-scratch-soa-vectors
+                    (%bkg-prepare-body raw-body record-subs-ht record-type-ht inputs input-types))
+                   inputs input-types)
+                  (append inputs outputs) (append input-types output-types))))
+          (multiple-value-bind (bwd-params bwd-types diff-flat-inputs diff-flat-input-types)
+              (%compute-backward-kernel-params flat-inputs flat-input-types outputs output-types
+                                               record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)
+            (%bkg-refuse-if-nothing-differentiable name flat-inputs flat-input-types
+                                                   diff-flat-inputs struct-shadow-info)
+            (multiple-value-bind (exploded-params exploded-types bwd-cell-reassembly-bindings)
+                (%explode-kernel-args bwd-params bwd-types)
+              (let* ((augmented-diff-flat-inputs
+                      (append diff-flat-inputs
+                        (mapcar #'first struct-shadow-info)))
+                     (augmented-diff-flat-input-types
+                      (append diff-flat-input-types
+                        (loop for entry in struct-shadow-info
+                              for p = (first entry)
+                              collect (nth (position p flat-inputs :test #'eq)
+                                           flat-input-types)))))
+                (if (and (null augmented-diff-flat-inputs)
+                         (null struct-shadow-info))
+                    (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                      nil)
+                    ;; Endeavor 146 Gap 3: lower with-warp-specialization BEFORE anf-transform.
+                    ;; anf-transform knows a fixed set of control forms (IF, DOTIMES,
+                    ;; WITH-PRECISION ...) whose bodies it must NOT hoist.  with-warp-
+                    ;; specialization is not among them, so its role bodies were lifted out
+                    ;; into the flat statement sequence and the warp gating VANISHED:
+                    ;;     (%ANF-T-6  (SET! (~ C W L) %ANF-T-5))   ; producer body, unconditional
+                    ;;     (%ANF-T-7  (:PRODUCER %ANF-T-6))
+                    ;;     (WITH-WARP-SPECIALIZATION %ANF-T-3 %ANF-T-7 %ANF-T-11)
+                    ;; A backward built from that would run BOTH role bodies in every warp.
+                    ;; The reported symptom was only "Function CONSUMER is not differentiable";
+                    ;; the damage underneath it was worse and silent.
+                    ;;
+                    ;; Lowering here — with the ANALYZER's own %lower-warp-specialization —
+                    ;; hands anf-transform an ordinary let/if it already treats as control flow,
+                    ;; so nothing downstream needs to know the construct exists.  This is the AD
+                    ;; path only; the forward still analyses the original form.
+                    (let* ((anf-body (mapcar #'anf-transform
+                                             (%ad-canonicalize-warp-specialization expanded-body)))
+                           (versioned (multiple-value-list
+                                       ;; BUG 100: version in-place scalar writes
+                                       (%ad-version-in-place-writes (flatten-anf-body anf-body))))
+                           (flat-anf (first versioned))
+                           (replay-statements (second versioned))
+                           ;; 145 P1: was an inline 2-element-only LOOP here.
+                           ;; BUG 037: staged-tile primal reads resolve to their global source.
+                           (forward-bindings
+                            (let ((*ad-tile-src-map* (%mma-ad-tile-source-map flat-anf)))
+                              (%ad-rewrite-primal-bindings
+                               (%collect-forward-primal-bindings flat-anf anf-body))))
+                           (struct-shadow-ht (%bkg-struct-shadow-table struct-shadow-info flat-anf))
+                           (kernel-record-param-field-adjs-ht
+                            (%bkg-record-param-field-adjs-table record-subs-ht pkg))
+                           (raw-backward-walk
+                            (let ((*struct-kernel-param-shadows* struct-shadow-ht)
+                                  (*record-param-field-adjs* kernel-record-param-field-adjs-ht))
+                              (generate-backward-walk flat-anf
+                                                      augmented-diff-flat-inputs outputs
+                                                      augmented-diff-flat-input-types output-types
+                                                      :kernel-pkg pkg)))
+                           (backward-walk
+                            (%bkg-fix-up-walk raw-backward-walk grad-cell-syms struct-shadow-info))
+                           (all-reassembly (append bwd-cell-reassembly-bindings record-reassembly-bindings)))
+                      (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                        `((let (,@all-reassembly)
+                                            ,(%ad-assemble-primal-replay forward-bindings replay-statements
+                                                                         backward-walk))))))))))))))

@@ -5203,3 +5203,22 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         cvt.rn.f32.f64 then atom.global.add.f32.  On metal (L0): 223/06 (plain vectors, odd index)
         8.0 and 222/09 (soa c/f/d) 1/1/1; with the narrowing disabled they read 2.25 and 1.875
         -- the bug's real effect.  Corpus (--differentiate, 1358): only 222/07 and 222/09 changed.
+
+
+[ ] 189 A SUB-FUNCTION WITH AN ACTIVE INTEGER PARAMETER, OR AN INTEGER RETURN, CANNOT BE CALLED FROM A FLOAT-CHAIN DIFFERENTIABLE KERNEL.
+        Found in 223 (222/14's length-of), NOT soa-specific.  Two repros (plain floats / vectors):
+          (a) ACTIVE ulong PARAM:  (def-function scale-by (x n) #'(float ulong => float) (* x (to-float n)))
+              called as (scale-by (~ a i) i)  ->  "Type mismatch! Expected FLOAT but inferred DOUBLE."
+              SCALE-BY_GRAD returns n's adjoint as DOUBLE (%ad-scalar-adjoint-type of ulong); the kernel's
+              %emit-sub-fn-backward binds the deltas to (%ad-zero *ad-any-output-double*) = FLOAT.
+          (b) ulong RETURN:  (def-function len-of (v) #'((vector float ..) => ulong) (length~ v)) called as
+              (to-float (len-of a))  ->  "No matching function overload found for 'LEN-OF_GRAD' with
+              argument types (TENSOR.. FLOAT TENSOR..)".  LEN-OF_GRAD declares T_GRAD0 DOUBLE (a ulong
+              return's adjoint); the float-chain kernel passes a FLOAT adjoint.
+        The comment on %active-scalar-vars' fallback ("a spuriously-active int just gets a 0-gradient
+        slot") assumes the slot is harmless; under a float chain it is a type error.
+        CANDIDATE FIX (not agreed): convert at the call boundary in %emit-sub-fn-backward -- pass each
+        T_GRAD as the companion's declared type ((to-double adj) for an integer return) and bind/accept
+        each delta at the companion's return type, converting into the caller's adjoint type.  Needs the
+        companion's T_GRAD / return-adjoint types in the *differentiable-functions* entry.
+        Repros: put_temp_files_here/223/g5/intact.crisp (a), vlen.crisp (b).

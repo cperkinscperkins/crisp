@@ -234,3 +234,40 @@ Skips left in 222: 06 08 12 (structural, no &out); 10 (properties only, ulong ou
 stores; the runner cannot read a ulong output: Chris to decide); 11 13 14 (later steps).
 
 222/10: skip REMOVED (Chris agreed) -- gradient zero by construction; backward PTX has no store / atomic.  --differentiate 1/1.
+
+## 222/11, 13, 14 (2026-12-13) -- three different gaps
+**11 get-struct -- DONE.** `%223-canonicalize-soa-get-struct`: `(s (get-struct sv i))` + `(x~ s)` ->
+`(x~ sv i)`, binding dropped.  Sound only because sv is an INPUT (read-only under --differentiate,
+so the copy never goes stale).  Conservative: s bound once, never set!, used ONLY as (m~ s); sv
+never rebound; i an integer or a symbol bound at most once and never set!; the LET must keep a
+binding.  A copy that is written (`(set! (x~ s) ..)`, put_temp_files_here/223/g5/gs-set.crisp) keeps
+the honest "GET-STRUCT is not differentiable".  On metal: x 1, w 2.  Skip removed.
+
+**13 scratch soa-vector -- DONE.** Shortcut: reuse the scratch-VECTOR derivative.
+`%223-canonicalize-scratch-soa-vectors` splits `(tile (make-scratch-soa-vector S N))` (or its
+%soa-over-scratch expansion) into one `(make-scratch-vector TYPE N :address-space AS)` per member,
+`(m~ tile i)` -> `(~ tile__M i)` -- the backward kernel's scratch is its own to lay out.  223/08 is
+the baseline (the same cross-thread dataflow through two plain scratch vectors): 3.0 on metal.
+Conservative: tile bound once, never set!, used ONLY as (m~ tile i ..) (no views / properties /
+arguments), no new name already in the body.  On metal: 3.0 (FD 2.9993).  Skip removed.
+
+**14 templated -- PARTLY.** A soa param of a def-function is now a gradient HANDLE
+(`%crisp-handle-param-type-p` + `%collect-tensor-param-info` -> &out (soa-vector S_ADJ ..)); before,
+222's def-record registration SROA'd it into six scalar adjoints.  Plus the A2 activity rule: an
+indexed accessor (m~ obj i) propagates nothing, as ~ -- otherwise the ulong index got a DOUBLE
+gradient slot.  223/07 (templated sum-xw, EXPLICIT gen) on metal: 8.5 / 3.0.
+Still blocked, skip kept with an accurate reason:
+- BUG 189 (general, logged): integer return / active integer param at a sub-function boundary ->
+  DOUBLE vs FLOAT.  length-of returns a ulong.
+- IMPLICIT template instantiation: the kernel's backward is macroexpanded in the signatures pass,
+  BEFORE the forward analysis instantiates sum-xw for `sample`, so it is built from the template's
+  OPTIMISTIC pre-registration (%pre-register-differentiable-fns, analysis/core.lisp: every param a
+  scalar delta, no tensor indices).  Candidate fix: read the template's declared param types
+  syntactically there (soa / vector / tensor / cell heads -> tensor indices; concrete int params
+  through the activity check).
+
+Corpus E vs D (--differentiate): 1350 identical; 11 and 13 exit 1 -> 0; 222/01 02 03 04 10 differ
+ONLY in the def-function-level `_grad` companion of the kernel body (now `&out soa S_ADJ` instead of
+six record-slot deltas) and, in 04, 90 dead S_ADJ property-accessor instances -- no backward KERNEL
+changed.  Regression (--differentiate): 222 23/23, 223 8/8, 056 12/12, 103 2/2, 124 23/23,
+145 19/19, 137 5/5, 175 82/82.  Normal: 222 23/23, 223 8/8.  Unit 392/392.

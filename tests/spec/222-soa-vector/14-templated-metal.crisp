@@ -2,7 +2,7 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 4 6 8 10
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;; SKIP-WITH[--differentiate]: "223: BUG 189 (length-of returns a ulong: its _GRAD takes a DOUBLE adjoint, the float kernel passes a FLOAT) and the IMPLICIT instantiation of sum-xw happens after the backward was built from the optimistic template pre-registration.  A soa param of a def-function itself is differentiable: 223/07."
 ;;
 ;; Endeavour 222, step 8: a function templated over the soa-vector's struct, (soa-vector S ...).
 ;; Calling it with a (soa-vector sample ...) infers S = sample; an explicit gen-length-of for a
