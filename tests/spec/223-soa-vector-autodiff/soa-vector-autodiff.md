@@ -77,7 +77,26 @@ RESULT: 9172/9180 byte-identical, no exit code changed; the 8 that differ are 10
 101 struct-boundary backward, now typed `%S_ADJ` instead of `%S` (BUG 186 was live there, harmless).
 Unit 392/392, E2E 1913/1913, negative 525/525.  Regression spec 03 (underscore struct, on metal).
 
-## Gap 2 -- plan (not started; to agree first)
+## Gap 2a -- member READS: DONE in the overlay (2026-12-13)
+`%gbw-float-tensor-inputs` takes soa-vector inputs; `%223-soa-member-read-parts` /
+`%223-handle-soa-member-read-backward` + one clause in `%handle-single-value-backward`;
+`%gbw-emit-input-grad-writes` treats a soa-vector like a tensor (no scalar `SV_GRAD := SV_ADJ`
+epilogue -- that was "Type mismatch! Expected SOA-VECTOR_SAMPLE_ADJ_GLOBAL_COMPACT but inferred FLOAT").
+PROVEN from 01's PTX (no `opt` here; `--differentiate` + `--hoist` are refused together):
+`3g` -> atomic add at sv_grad + 4(offset/4 + PITCH) + 4 start + 4i  (= sv_grad.w[i]);
+`x g` twice -> sv_grad + offset + 4 start + 4i (= sv_grad.x[i]), so 2xg.  The forward read of w is
+dead-code-eliminated (d/dw does not depend on w).  Note: two reads of x = two atomics (the tensor
+rule is per read too) -- a later optimisation, not a bug.
+--differentiate: 222 23/23, 223 3/3 -- BUT 02's "pass" is HOLLOW, see 2b.
+
+## Gap 2b -- member WRITES into a soa-vector &out: SILENTLY ZERO today
+02 (writes `(set! (x~ sv_grad i) ..)`, sv_grad an &out soa-vector) compiles under --differentiate,
+and its backward multiplies both adjoints by 0.0 -- the seed sv_grad_GRAD is never read.
+`%gfw-process-set!` (autodiff.lisp:1664) knows only `~` places: (~ OUT i) -> v_adj += (~ OUT_GRAD i);
+(~ IN i) -> refused; ANYTHING ELSE -> `(t nil)`, silently.  The only thing that would have caught it
+is the on-metal gradient check (gap 3) -- which is why gap 3 matters.
+
+## Gap 2 -- plan (as first written)
 For a tensor input, the backward of `(~ A i)` is `(atomic-add! (~ A_GRAD i) adj)`
 (`%handle-tilde-backward`).  A soa member read is the same with the member accessor in place of `~`:
 `(x~ sv i)` -> `(atomic-add! (x~ sv_GRAD i) adj)`.  No desugaring, no views; S_ADJ has the accessors.
