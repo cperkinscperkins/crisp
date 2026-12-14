@@ -306,6 +306,7 @@
                               expect.<name>.<member>=<float> checks one of them.
      output-soa=NAME:LENGTH   Endeavour 223.  The output is soa-vector NAME of LENGTH
                               elements; f = the sum of all its members' elements.
+     output-elem=double       Endeavour 223.  The output-vec vector holds doubles.
 
    Return value, when a directive is present:
      (:inputs         ((<name-string> . <scalar-or-list>) ...)
@@ -316,7 +317,8 @@
       :expected-grads ((<name-string> . <float>) ...)
       :structs        (<name-string> ...)
       :soas           (<name-string> ...)
-      :output-soa     (<name-string> . <length>) or NIL)
+      :output-soa     (<name-string> . <length>) or NIL
+      :output-elem    :double or NIL)
 
    In :inputs, the value is a real number for scalar inputs and a list of
    real numbers for vector inputs."
@@ -341,6 +343,7 @@
               (structs nil)
               (soas nil)
               (output-soa nil)
+              (output-elem nil)
               (atol nil)
               (h 1e-3)
               (seed-grad 1.0)
@@ -430,6 +433,11 @@
                     (let ((trimmed (string-trim '(#\Space #\Tab) p)))
                       (when (> (length trimmed) 0)
                         (push trimmed structs))))))
+               ((string= key "output-elem")
+                ;; Endeavour 223: the output vector's element type.  float (default) | double.
+                (cond ((string-equal val-str "double") (setf output-elem :double))
+                      ((string-equal val-str "float") (setf output-elem nil))
+                      (t (error "VERIFY-AUTODIFF: output-elem must be float|double, got ~A" val-str))))
                ((string= key "output-soa")
                 ;; Endeavour 223: the output is a soa-vector NAME of LENGTH elements.  f is the
                 ;; sum of every member's every element (the all-ones-seed convention of
@@ -493,6 +501,7 @@
                :structs (nreverse structs)
                :soas (nreverse soas)
                :output-soa output-soa
+               :output-elem output-elem
                :output-vec output-vec
                :output-mat output-mat
                :group-size group-size

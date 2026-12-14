@@ -201,3 +201,34 @@ then takes the 1-arg accessor path, which knows no soa-vector.  Nothing reaches 
 222/07 compiled under --differentiate (corpus C) -- hollow, like 02 before gap 2b.
 
 ### BUG 188 (general) found via 09 -- see plan/bugs.md
+
+## Member views FIXED, BUG 188 FIXED (2026-12-13)
+**Views** (overlay `%223-canonicalize-soa-member-views`, called from an overlaid
+`%generate-backward-kernel-ast` on the prepared body, before ANF): the inverse of 222 D3 in the AD
+path only -- `(let ((ws (w~ sv))) .. (~ ws i) ..)` -> `(w~ sv i)`, reads and set! places alike, so
+gaps 2a / 2b do the rest (a view of a soa &out is a member write).  Params AND outputs with their
+types come from the kernel signature.  Conservative: ws must be the car of exactly one cons (its LET
+binding -- never rebound, never a loop variable), never set!, and sv never rebound; otherwise logged
+and left alone.  The ws binding stays (the stride expansion uses it for the extent).
+223/04 on metal: sv.x 2.5 (FD 2.4986), sv.w 3.0 (FD 3.0003) -- it was 0.0 / 0.0.
+
+**BUG 188** (plan/bugs.md): `%188-narrow-to-grad-elem` -- `(to-float adj)` when the chain is double
+and the gradient element is float; in `%handle-tilde-backward`'s two tensor-input atomics and the
+soa member read (element type from S_ADJ, `%223-soa-grad-member-type`).
+
+**Runner** (tests/, in place): soa members may now be char/uchar/short/ushort/int/uint (no FD),
+float/double (FD; a double gradient member is read as a double); `output-elem=double` for a vector
+output (`*vad-output-double*`, `%vad-bind-double-vector` -- bind-vector-arg hardcodes 4-byte elements).
+
+**Specs**: 223/06 BUG 188 regression (plain vectors, odd index) 8.0; 222/09 gets its check
+(c 1 by expectation, f 1, d 1) and loses its skip; 222/07 loses its skip (twin 223/04 + PTX: seed*3,
+narrowed -- its ulong output makes the chain double -- atom.add.f32 into sv_GRAD.w).
+Controls: narrowing disabled (temporary appended override, rebuilt, then restored byte-identical and
+rebuilt) -> 223/06 2.25 vs 8, 222/09 f 1.875 vs 1: FAIL.  04's control is its own earlier 0.0.
+Regression (--differentiate): 222 23/23, 223 6/6, 056 12/12, 103 2/2, 124 23/23, 145 19/19.
+Corpus D vs C (--differentiate, 1358): 1356 identical, no exit-code change; 222/09's diff is exactly
+its two float-member atomics (double -> fptrunc + float); 222/07's backward now HAS an atomic (C had
+none).  Unit 392/392.
+
+Skips left in 222: 06 08 12 (structural, no &out); 10 (properties only, ulong out -- backward has no
+stores; the runner cannot read a ulong output: Chris to decide); 11 13 14 (later steps).

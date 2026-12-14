@@ -63,6 +63,10 @@
    :grad-footprint).  A special, like *VAD-INPUT-ELEM-BYTES*, so %VAD-READ-Y / %VAD-ZERO-OUTPUT /
    %VAD-SEED-GRAD-OUTPUT and their ten call sites keep their signatures.")
 
+(defvar *vad-output-double* nil
+  "Endeavour 223: T while VERIFY-AUTODIFF runs a kernel whose VECTOR output holds doubles
+   (directive output-elem=double).  A special for the same reason as *VAD-OUTPUT-SOA*.")
+
 (defvar *ad-device* nil
   "L0 device handle (ze_device_handle_t) bound by runtime-init.  NIL when
    *AD-RUNTIME* is :opencl or when no runtime is initialised.")
@@ -563,6 +567,11 @@
     (*vad-output-soa*
      (%vad-soa-sum queue output-buf (getf *vad-output-soa* :starts)
                    (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)))
+    ((and output-vec-length *vad-output-double*)   ; 223: a double vector output
+     (cffi:with-foreign-object (data :double output-vec-length)
+       (read-bytes-from-buffer queue output-buf data (* 8 output-vec-length))
+       (loop for i from 0 below output-vec-length
+             sum (cffi:mem-aref data :double i))))
     (output-vec-length
       (cffi:with-foreign-object (data :float output-vec-length)
         (read-bytes-from-buffer queue output-buf data (* 4 output-vec-length))
@@ -575,6 +584,8 @@
   (cond
     (*vad-output-soa*
      (%vad-zero-bytes queue output-buf (getf *vad-output-soa* :footprint)))
+    ((and output-vec-length *vad-output-double*)   ; 223
+     (%vad-zero-bytes queue output-buf (* 8 output-vec-length)))
     (output-vec-length
       (write-float-vector queue output-buf
                           (make-list output-vec-length :initial-element 0.0)))
@@ -590,6 +601,8 @@
      (%vad-soa-fill queue grad-buf (getf *vad-output-soa* :grad-starts)
                     (getf *vad-output-soa* :n) (getf *vad-output-soa* :grad-footprint)
                     seed-value))
+    ((and output-vec-length *vad-output-double*)   ; 223
+     (%vad-write-doubles queue grad-buf (make-list output-vec-length :initial-element seed-value)))
     (output-vec-length
       (write-float-vector queue grad-buf
                           (make-list output-vec-length :initial-element seed-value)))
@@ -620,14 +633,27 @@
     (values (nreverse starts) off)))
 
 (defun %vad-soa-store-type (p)
-  "Endeavour 223: the CFFI type a soa member plan P's values are written as.  32-bit members only
-   for now; anything else is a clear error rather than mis-sized bytes."
-  (let ((tn (string-upcase (princ-to-string (getf p :type)))))
-    (cond ((and (string= tn "FLOAT") (= (getf p :size) 4)) :float)
-          ((and (member tn '("INT" "INT32") :test #'string=) (= (getf p :size) 4)) :int32)
-          ((and (member tn '("UINT" "UINT32") :test #'string=) (= (getf p :size) 4)) :uint32)
-          (t (error "VERIFY-AUTODIFF: soa-vector member ~a of type ~(~a~) (~d bytes) is not supported by the runner yet; float / int / uint members only."
-                    (getf p :name) tn (getf p :size))))))
+  "Endeavour 223: the CFFI type a soa member plan P's values are written as: float, double, and
+   the 8/16/32-bit integers.  Anything else (half, small vectors) is a clear error rather than
+   mis-sized bytes.  The plan's :size must agree with the type."
+  (let* ((tn (string-upcase (princ-to-string (getf p :type))))
+         (ctype (cond ((string= tn "FLOAT") :float)
+                      ((string= tn "DOUBLE") :double)
+                      ((member tn '("INT" "INT32") :test #'string=) :int32)
+                      ((member tn '("UINT" "UINT32") :test #'string=) :uint32)
+                      ((member tn '("SHORT" "INT16") :test #'string=) :int16)
+                      ((member tn '("USHORT" "UINT16") :test #'string=) :uint16)
+                      ((member tn '("CHAR" "INT8") :test #'string=) :int8)
+                      ((member tn '("UCHAR" "UINT8") :test #'string=) :uint8))))
+    (unless (and ctype (= (getf p :size) (cffi:foreign-type-size ctype)))
+      (error "VERIFY-AUTODIFF: soa-vector member ~a of type ~(~a~) (~d bytes) is not supported by the runner yet; float / double / 8-16-32-bit int members only."
+             (getf p :name) tn (getf p :size)))
+    ctype))
+
+(defun %vad-soa-real-member-p (p)
+  "Endeavour 223: T when soa member plan P is a floating member (float / double) -- one that is
+   finite-differenced.  Integer members are not (as for a struct's int field)."
+  (member (%vad-soa-store-type p) '(:float :double)))
 
 (defun %vad-soa-write (queue buffer plan n footprint member-values)
   "Endeavour 223: writes a soa-vector input's whole buffer image.  MEMBER-VALUES is a list
@@ -644,7 +670,8 @@
                      do (setf (cffi:mem-ref raw ctype (+ start (* i (getf p :size))))
                               (ecase ctype
                                 (:float (cl:float v 1.0))
-                                ((:int32 :uint32) (round v))))))
+                                (:double (cl:float v 1d0))
+                                ((:int32 :uint32 :int16 :uint16 :int8 :uint8) (round v))))))
       (write-bytes-to-buffer queue buffer raw footprint))))
 
 (defun %vad-soa-bind (kernel base buffer footprint n)
@@ -655,6 +682,30 @@
   (bind-uint64-scalar-arg kernel (+ base 4) n)    ; LENGTH
   (bind-uint64-scalar-arg kernel (+ base 5) n)    ; PITCH (elements)
   (bind-uint64-scalar-arg kernel (+ base 6) 1))   ; STRIDE
+
+(defun %vad-read-real-at (queue buffer byte-offset ctype)
+  "Endeavour 223: the :float or :double at BYTE-OFFSET of runtime BUFFER, as a Lisp float."
+  (let ((n (+ byte-offset (cffi:foreign-type-size ctype))))
+    (cffi:with-foreign-object (raw :uint8 n)
+      (read-bytes-from-buffer queue buffer raw n)
+      (cffi:mem-ref raw ctype byte-offset))))
+
+(defun %vad-write-doubles (queue buffer values)
+  "Endeavour 223: writes VALUES as consecutive doubles into runtime BUFFER."
+  (let ((n (length values)))
+    (cffi:with-foreign-object (raw :double (max n 1))
+      (loop for v in values for i from 0
+            do (setf (cffi:mem-aref raw :double i) (cl:float v 1d0)))
+      (write-bytes-to-buffer queue buffer raw (* 8 n)))))
+
+(defun %vad-bind-double-vector (kernel base buffer n)
+  "Endeavour 223: binds a 1-D compact DOUBLE vector of N elements over BUFFER as the 6 args at
+   BASE -- ptr, parent byte_size (8N), offset 0 (a cell's three), then stride 1, extent N,
+   length N.  BIND-VECTOR-ARG cannot: it writes a byte_size of 4N on every runtime."
+  (bind-cell-arg kernel base buffer :byte-size (* 8 n) :offset 0)
+  (bind-uint64-scalar-arg kernel (+ base 3) 1)
+  (bind-uint64-scalar-arg kernel (+ base 4) n)
+  (bind-uint64-scalar-arg kernel (+ base 5) n))
 
 (defun %vad-zero-bytes (queue buffer nbytes)
   "Endeavour 223: zeroes NBYTES of runtime BUFFER."
@@ -734,8 +785,8 @@
                name (mapcar (lambda (p) (getf p :name)) plan)
                (mapcar (lambda (p) (getf p :name)) grad-plan)))
       (dolist (gp grad-plan)
-        (unless (eq (%vad-soa-store-type gp) :float)
-          (error "VERIFY-AUTODIFF: the gradient of soa-vector ~a has member ~a of type ~(~a~); the runner reads float gradients only."
+        (unless (%vad-soa-real-member-p gp)
+          (error "VERIFY-AUTODIFF: the gradient of soa-vector ~a has member ~a of type ~(~a~); the runner reads float / double gradients only."
                  name (getf gp :name) (getf gp :type))))
       (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)
         (multiple-value-bind (grad-starts grad-footprint) (%vad-soa-field-starts grad-plan n)
@@ -1014,6 +1065,8 @@
                          soa-layouts
                          ;; Endeavour 223: (NAME . N) when the output is a soa-vector.
                          output-soa
+                         ;; Endeavour 223: :double when the output vector's elements are doubles.
+                         output-elem
                          output-vec-length
                          ;; 145 (P6): (ROWS COLS) when the kernel's output is a 2-D
                          ;; matrix.  output-vec-length is set to ROWS*COLS alongside it,
@@ -1070,7 +1123,11 @@
            (pass-p nil) (results nil)
            ;; Endeavour 223: a soa-vector output, or NIL.  Bound (dynamically) for the
            ;; whole run, so the output helpers and the descriptor widths see it.
-           (*vad-output-soa* (and output-soa (%vad-output-soa-info output-soa soa-layouts))))
+           (*vad-output-soa* (and output-soa (%vad-output-soa-info output-soa soa-layouts)))
+           ;; Endeavour 223: the output vector's elements are doubles (output-elem=double).
+           (*vad-output-double* (eq output-elem :double)))
+      (when (and *vad-output-double* (or output-mat-dims output-soa (null output-vec-length)))
+        (error "VERIFY-AUTODIFF: output-elem=double is supported for a VECTOR output (output-vec=N) only."))
       (unwind-protect
           (progn
            (when (null inputs)
@@ -1129,11 +1186,15 @@
            (setf output-buf
                  (cond (*vad-output-soa*
                         (runtime-create-grad-buffer context (getf *vad-output-soa* :footprint)))
+                       ((and output-vec-length *vad-output-double*)   ; 223
+                        (runtime-create-grad-buffer context (* 8 output-vec-length)))
                        (output-vec-length (create-float-buffer context output-vec-length))
                        (t (create-float-cell-buffer context)))
                  output-grad-buf
                  (cond (*vad-output-soa*
                         (runtime-create-grad-buffer context (getf *vad-output-soa* :grad-footprint)))
+                       ((and output-vec-length *vad-output-double*)   ; 223
+                        (runtime-create-grad-buffer context (* 8 output-vec-length)))
                        (output-vec-length (create-float-buffer context output-vec-length))
                        (t (create-float-cell-buffer context))))
 
@@ -1289,6 +1350,8 @@
                (output-mat-dims                                   ; 145 (P6)
                 (bind-matrix-arg fwd-kernel output-fwd-base output-buf
                                  (first output-mat-dims) (second output-mat-dims)))
+               ((and output-vec-length *vad-output-double*)       ; 223
+                (%vad-bind-double-vector fwd-kernel output-fwd-base output-buf output-vec-length))
                (output-vec-length
                 (bind-vector-arg fwd-kernel output-fwd-base output-buf output-vec-length))
                (t (bind-cell-arg fwd-kernel output-fwd-base output-buf)))
@@ -1312,9 +1375,13 @@
                                           (first output-mat-dims) (second output-mat-dims))
                          (bind-matrix-arg bwd-kernel grad-output-bwd-base output-grad-buf
                                           (first output-mat-dims) (second output-mat-dims)))
-                       (progn
-                         (bind-vector-arg bwd-kernel output-bwd-base       output-buf      output-vec-length)
-                         (bind-vector-arg bwd-kernel grad-output-bwd-base  output-grad-buf output-vec-length))))
+                       (if *vad-output-double*                    ; 223
+                           (progn
+                             (%vad-bind-double-vector bwd-kernel output-bwd-base      output-buf      output-vec-length)
+                             (%vad-bind-double-vector bwd-kernel grad-output-bwd-base output-grad-buf output-vec-length))
+                           (progn
+                             (bind-vector-arg bwd-kernel output-bwd-base       output-buf      output-vec-length)
+                             (bind-vector-arg bwd-kernel grad-output-bwd-base  output-grad-buf output-vec-length)))))
                  (progn
                    (bind-cell-arg bwd-kernel output-bwd-base       output-buf)
                    (bind-cell-arg bwd-kernel grad-output-bwd-base  output-grad-buf)))))
@@ -1327,7 +1394,7 @@
              ;; gradient summed across the output vector — the same value that
              ;; AD writes into A_grad[k].
              (apply-primals fwd-kernel nil 0.0)
-             (if output-vec-length
+             (if (and output-vec-length (not *vad-output-double*))   ; 223: a double output zeroes via the helper
                  (write-float-vector queue output-buf
                                      (make-list output-vec-length :initial-element 0.0))
                  (%vad-zero-output queue output-buf output-vec-length))
@@ -1410,7 +1477,7 @@
                           (loop for m in (getf d :members)
                                 for p in (getf d :plan)
                                 for mname = (getf m :name)
-                                do (if (not (eq (%vad-soa-store-type p) :float))
+                                do (if (not (%vad-soa-real-member-p p))
                                        (progn
                                          (push (cons mname :skipped) fd-rows)
                                          (vlog "~&;   d/d~a: skipped (int member -- no FD comparison)~%" mname))
@@ -1481,16 +1548,18 @@
                                                                      i))
                                        ana-rows)))
                        ;; Endeavour 223: member m's gradient at element :perturb-i, from the
-                       ;; S_ADJ soa-vector's layout (every gradient member is a 4-byte float,
-                       ;; checked by %vad-finalize-soa-desc, so its start is float-aligned).
+                       ;; S_ADJ soa-vector's layout -- a float or a double (checked by
+                       ;; %vad-finalize-soa-desc), read at its own size.
                        (:soa-float
                         (let ((at (getf d :perturb-i)))
                           (when at
                             (loop for m in (getf d :members)
+                                  for gp in (getf d :grad-plan)
                                   for gstart in (getf d :grad-starts)
                                   do (push (cons (getf m :name)
-                                                 (read-float-vector-elem queue (getf d :grad-buffer)
-                                                                         (+ (floor gstart 4) at)))
+                                                 (%vad-read-real-at queue (getf d :grad-buffer)
+                                                                    (+ gstart (* at (getf gp :size)))
+                                                                    (%vad-soa-store-type gp)))
                                            ana-rows)))))))
 
                    (setf fd-rows  (nreverse fd-rows)

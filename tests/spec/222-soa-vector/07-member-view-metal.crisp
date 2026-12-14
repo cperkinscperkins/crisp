@@ -3,7 +3,11 @@
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 3 6 9
 ;; HOIST-EXPECT: BUFFER n: 4 4 4 4
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;; (223) Differentiable: a member view (w~ sv) is canonicalized to member reads in the backward
+;;   (%223-canonicalize-soa-member-views).  The on-metal gradient check cannot read this kernel (two
+;;   outputs, one ulong); its single-output twin 223/04-member-view-metal checks the view gradient on
+;;   metal.  Backward PTX here: seed out_GRAD * 3, narrowed (the ulong output makes the chain double,
+;;   BUG 188), atom.add.f32 into sv_GRAD's w member at PITCH.
 ;;
 ;; Endeavour 222, step 4: (m~ sv) is member m's whole field array -- a vector view over the
 ;; soa-vector's storage (D2: :compact-offset here).  It is an ordinary vector: loop-vector-stride

@@ -5183,7 +5183,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Repro: put_temp_files_here/223/clash/c1.crisp.
 
 
-[ ] 188 A FLOAT TENSOR INPUT OF A KERNEL WITH A DOUBLE OUTPUT GETS ITS GRADIENT FROM AN 8-BYTE f64 ATOMIC INTO A 4-BYTE FLOAT ARRAY.
+[x] 188 A FLOAT TENSOR INPUT OF A KERNEL WITH A DOUBLE OUTPUT GETS ITS GRADIENT FROM AN 8-BYTE f64 ATOMIC INTO A 4-BYTE FLOAT ARRAY.
         Found in 223 (222/09, soa members c/f), but NOT soa-specific.  Repro (plain vectors):
             (def-kernel vec_f_to_d (a &out out)   ; a (vector float), out (vector double)
               ... (set! (~ out i) (* 2.0d0 (to-double (~ a i)))))
@@ -5197,3 +5197,9 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         the atomic-add! (%handle-tilde-backward, and 223's soa member read), e.g.
         (atomic-add! (~ A_GRAD i) (to-float adj)) when A_GRAD's element is float.
         Repro: put_temp_files_here/223/g4/vd.crisp; soa: 222/09 (s09_grad.ptx).
+        FIXED (223 overlay): %188-narrow-to-grad-elem wraps the adjoint in (to-float ..) when the
+        chain is double and the gradient element is float -- in %handle-tilde-backward's two
+        tensor-input atomics and in 223's soa member read (element type from S_ADJ).  PTX:
+        cvt.rn.f32.f64 then atom.global.add.f32.  On metal (L0): 223/06 (plain vectors, odd index)
+        8.0 and 222/09 (soa c/f/d) 1/1/1; with the narrowing disabled they read 2.25 and 1.875
+        -- the bug's real effect.  Corpus (--differentiate, 1358): only 222/07 and 222/09 changed.

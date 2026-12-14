@@ -1894,6 +1894,7 @@
             (structs (getf spec :structs))
             (soas (getf spec :soas))
             (output-soa (getf spec :output-soa))
+            (output-elem (getf spec :output-elem))
             (output-vec (getf spec :output-vec))
             ;; Endeavor 145 (P6): a 2-D matrix output.  ROWS*COLS also feeds
             ;; output-vec-length so every buffer-sized path in the runner (read-y,
@@ -1987,6 +1988,7 @@
                                  ;; Endeavour 223: soa-vector inputs and their layout plans.
                                  :soas soas
                                  :output-soa output-soa
+                                 :output-elem output-elem
                                  :soa-layouts (%vad-read-soa-layouts
                                                file kernel-name
                                                (append soas (and output-soa (list (car output-soa)))))
