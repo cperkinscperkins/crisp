@@ -232,3 +232,5 @@ none).  Unit 392/392.
 
 Skips left in 222: 06 08 12 (structural, no &out); 10 (properties only, ulong out -- backward has no
 stores; the runner cannot read a ulong output: Chris to decide); 11 13 14 (later steps).
+
+222/10: skip REMOVED (Chris agreed) -- gradient zero by construction; backward PTX has no store / atomic.  --differentiate 1/1.
