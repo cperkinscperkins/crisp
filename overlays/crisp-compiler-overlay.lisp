@@ -820,3 +820,92 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                (is-scalar-wrapped (funcall emit-fn `(set! (~ ,in-grad) ,write-val)))
                (t (funcall emit-fn `(set! ,in-grad ,write-val))))))))
 
+
+;; ==== Endeavour 223 gap 2b: member WRITES into a soa-vector &out ====
+
+;; src/autodiff.lisp
+(defun %223-soa-member-place-parts (place)
+  "Endeavour 223 gap 2b: when PLACE is a member place (m~ sv i ...) and sv is a kernel parameter
+   whose type (from *195-ad-param-types*, bound by generate-backward-walk) is a soa-vector and m
+   is a member of its struct, returns (values sv accessor indices).  Otherwise NIL.  The 1-arg
+   member VIEW (m~ sv) is not a place and returns NIL."
+  (when (and (consp place) (symbolp (car place))
+             (>= (length place) 3)
+             (symbolp (second place)))
+    (let* ((acc (car place))
+           (aname (symbol-name acc))
+           (sv (second place))
+           (parts (%soa-vector-parts (cdr (assoc sv *195-ad-param-types*)))))
+      (when (and parts
+                 (> (length aname) 1)
+                 (cl:char= (cl:char aname (1- (length aname))) #\~))
+        (let ((member (%soa-find-member (first parts)
+                                        (intern (subseq aname 0 (1- (length aname)))
+                                                (symbol-package acc)))))
+          (log:debug "223: place ~s on soa-vector param ~s (struct ~s) -> member ~s"
+                     acc sv (first parts) member)
+          (when member
+            (values sv acc (cddr place))))))))
+
+;; src/autodiff.lisp
+(defun %gfw-process-set! (form emit-fn local-adj-fn inputs outputs scratch-tile-syms intermediate-zero kernel-pkg)
+  "Backward of a SET! statement.
+     (set! (~ OUT i..) v)      -- OUT an output: v_adj += OUT_GRAD[i..]
+     (set! (~ IN i..) v)       -- IN an input: refused (only outputs may be written)
+     (set! (~ TILE i..) v)     -- a scratch tile: v_adj += TILE_ADJ[i..], then TILE_ADJ[i..] := 0
+     (set! (m~ SV i..) v)      -- ENDEAVOUR 223: SV a soa-vector OUTPUT: v_adj += (m~ SV_GRAD i..);
+                                  SV a soa-vector INPUT: refused, as for (~ IN ..).
+     (set! V x)                -- ENDEAVOUR 178: a scalar local.  x_adj += V_adj, then V_adj := 0
+                                  (V is overwritten, so its adjoint before the write is zero).
+   A scalar set! reaches here only where BUG 100's versioning could not turn it into a binding --
+   in practice a LOOP-CARRIED variable; see %ad-check-loop-carried-primals for the limit."
+  (let ((place (cadr form))
+        (val (caddr form)))
+    (cond
+      ((and (consp place) (eq (car place) '~) (symbolp val))
+       (let ((target (cadr place))
+             (indices (cddr place)))
+         (cond
+           ((member target outputs)
+            (let ((tgt-grad (intern (format nil "~A_GRAD" (symbol-name target))
+                                    (symbol-package target))))
+              (funcall emit-fn `(set! ,(funcall local-adj-fn val)
+                                      (+ ,(funcall local-adj-fn val) (~ ,tgt-grad ,@indices))))))
+           ((member target inputs)
+            (error "Cannot differentiate: kernel mutates input parameter ~A via (set! (~~ ~A) ...). Only output parameters may be written."
+                   target target))
+           ((and scratch-tile-syms (gethash target scratch-tile-syms))
+            (let ((tgt-adj (%tlc-bwd-adj-name target inputs outputs local-adj-fn kernel-pkg)))
+              (funcall emit-fn `(set! ,(funcall local-adj-fn val)
+                                      (+ ,(funcall local-adj-fn val) (~ ,tgt-adj ,@indices))))
+              (funcall emit-fn `(set! (~ ,tgt-adj ,@indices) ,intermediate-zero))))
+           (t nil))))
+      ;; 223 gap 2b: (set! (m~ SV i..) v) -- a member write into a soa-vector parameter.
+      ((and (consp place) (symbolp val) (%223-soa-member-place-parts place))
+       (multiple-value-bind (target acc indices) (%223-soa-member-place-parts place)
+         (cond
+           ((member target outputs)
+            (let ((tgt-grad (intern (format nil "~A_GRAD" (symbol-name target))
+                                    (symbol-package target))))
+              (log:debug "223: backward of (set! (~s ~s ~{~s~^ ~}) ~s) -> ~s += (~s ~s ...)"
+                         acc target indices val (funcall local-adj-fn val) acc tgt-grad)
+              (funcall emit-fn `(set! ,(funcall local-adj-fn val)
+                                      (+ ,(funcall local-adj-fn val) (,acc ,tgt-grad ,@indices))))))
+           ((member target inputs)
+            (error "Cannot differentiate: kernel mutates input parameter ~A via (set! (~(~A~) ~A ...) ...). Only output parameters may be written."
+                   target acc target))
+           (t
+            (log:debug "223: soa member write (~s ~s ...) on ~s: neither input nor output -- no adjoint"
+                       acc target target)
+            nil))))
+      ;; 178: (set! V x) of a scalar local
+      ((and place (symbolp place) (not (keywordp place)) (not (%ad-literal-symbol-p place))
+            (not (member place inputs)) (not (member place outputs)))
+       (unless (eq val place)                       ; (set! v v) is a no-op
+         (let ((v-adj (funcall local-adj-fn place)))
+           (when (and val (symbolp val) (not (keywordp val)) (not (%ad-literal-symbol-p val)))
+             (let ((x-adj (funcall local-adj-fn val)))
+               (log:debug "178: scalar set! ~a := ~a -> ~a += ~a ; ~a := 0" place val x-adj v-adj v-adj)
+               (funcall emit-fn `(set! ,x-adj (+ ,x-adj ,v-adj)))))
+           (funcall emit-fn `(set! ,v-adj ,intermediate-zero)))))
+      (t nil))))

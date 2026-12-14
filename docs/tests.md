@@ -593,6 +593,8 @@ Body is whitespace-separated `key=value` tokens. Reserved keys:
 | `<name>=[v0 v1 v2 ...]`   | 1D vector input (kernel takes a `vector float`).                   |
 | `<name>=N@START:STEP`     | 1D vector of N elements, element i = START + STEP*i (endeavour 178). For vectors too long to write out, e.g. `A=300@0:0.01`. |
 | `<name>=RxC@START:STEP`   | 2D matrix, row-major ramp: element (i,j) = START + STEP*(i*C + j) (endeavor 145). |
+| `soa=<name,...>`          | Endeavour 223. Soa-vector inputs. Give each member as a dotted vector, in any order, all the same length: `sv.x=[..] sv.w=[..]`. `at.sv=I` perturbs every member at element I; `expect.sv.x=..` checks one member. The layouts come from the compiler's `:soa-layout` in the backward `.metacrisp`. Only 32-bit float/int/uint members; an int member is not finite-differenced. |
+| `output-soa=NAME:LENGTH`  | Endeavour 223. The output is soa-vector NAME of LENGTH elements. f is the sum of every member's elements, and the seed is ones in every member. Float members only. |
 | `at.<name>=<int>`         | Index in vector `<name>` to perturb / compare.                     |
 | `expect.<name>=<float>`   | Optional explicit expected analytical gradient. Compared with same `atol`. |
 | `fd=off`                  | Endeavour 205. Do not require finite differences to agree, for a rule that disagrees by design (a straight-through estimator). Needs at least one `expect.<name>`. |

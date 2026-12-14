@@ -114,3 +114,68 @@ small-vector members (atomics on float4?; BUG 183 blocks defining them).
   and the shortcut.  On metal (L0): sv_grad.x 0 2 8 18, sv_grad.w 0 3 6 9.
 - `tests/ci-stop.txt` -> `223-soa-vector-autodiff`.
 
+
+## Gap 2b DONE -- member writes into a soa-vector &out
+Overlay `%gfw-process-set!` + `%223-soa-member-place-parts` (autodiff.lisp).  A new clause after
+the `~` one:
+- `(set! (m~ OUT i..) v)`, OUT a soa-vector OUTPUT: `v_adj += (m~ OUT_GRAD i..)` (the seed's type
+  is already `(soa-vector S_ADJ ..)` from gap 1, so S_ADJ's accessor reads it).
+- `(set! (m~ IN i..) v)`, IN a soa-vector INPUT: refused, the `~` message ("kernel mutates input
+  parameter SV via (set! (x~ SV ...) ...)").  Probe: put_temp_files_here/223/clash/w1.crisp.
+- The types come from `*195-ad-param-types*` (param -> type, inputs AND outputs), which
+  generate-backward-walk already binds -- so no change to `%generate-backward-kernel-ast`.
+- Same `(symbolp val)` guard as the `~` clause: a LITERAL written into an input is not refused,
+  for `~` either (w2.crisp, plain vector: compiles).  Pre-existing; not touched.
+
+PTX of 02's backward after the fix: the seeds are read from dsv_GRAD (x at its start, w at +PITCH);
+sv.x gets `g * 2 seed_x` (atomic, sv_GRAD), dout gets `3 seed_w + x * 2 seed_x` (dout_GRAD).
+
+## BUG 187 found on the way (NOT soa-specific) -- params named <P>_grad
+02 first named its params `out_grad` / `sv_grad`.  Crisp symbols are case-insensitive, so in 02's
+OWN backward the input `out_grad` IS the generated gradient-of-`out` `OUT_GRAD`; the later binding
+wins and the primal read `g` came from the &out gradient buffer (param 40, not 13).  Reproduced with
+plain vectors (clash/c1.crisp).  Logged as BUG 187 in plan/bugs.md, candidate fix (refuse, naming
+both) NOT agreed or applied.  02 renamed: `dout` / `dsv`.
+
+## Gap 3 DONE -- VERIFY-AUTODIFF with soa-vectors (tests/, edited in place)
+The runner is test code loaded lazily in cl-user, after the spec-runner overlay, so it is edited
+directly (as every endeavour before did).  Grammar:
+- `soa=sv` + `sv.x=[..] sv.w=[..]` (every member once, equal lengths) + `at.sv=I` (perturbs EVERY
+  member at I) + `expect.sv.x=..`.  An int member is written as int32 and not finite-differenced
+  (as a struct's int field); its float gradient is still read and expect-able.
+- `output-soa=dsv:4`: the output is a soa-vector; f = sum of all members' elements (output-vec's
+  all-ones convention); the seed is ones in every member of the S_ADJ layout.
+Mechanics: 7 args = `bind-cell-arg` (PTR BYTE_SIZE OFFSET) + 4 uint64 (START 0, LENGTH n, PITCH n,
+STRIDE 1) -- runtime-agnostic.  Layouts are the compiler's own `:soa-layout` plans read from the
+backward .metacrisp (`%vad-read-soa-layouts`, run-specs.lisp): the param's (S) and `<name>_grad`'s
+(S_ADJ), so an S_ADJ that differs from S is honoured.  Members other than 32-bit float/int/uint are
+refused with a message, not mis-sized.
+Files: tests/verify-autodiff-parse.lisp (`soa=`, `output-soa=`, `%vad-split-commas`),
+tests/verify-autodiff-runner.lisp (`:soa-float` descriptor, `*vad-output-soa*`, helpers),
+tests/run-specs.lisp (`%vad-read-soa-layouts`, wiring).
+
+On metal (L0, BMG), `--differentiate --filter=223`: 3/3.
+- 01 / 03: sv.x analytical 6.0 (FD 5.9986), sv.w 3.0 (FD 2.9984).
+- 02 (soa OUTPUT): sv.x 4.0 (FD 3.9978), sv.w 0.0, dout 9.0 (FD 9.0027).
+Controls:
+- 01 with `expect.sv.x=7.0` -> FAIL (analytical 6.0 expected 7.0).
+- 02 with the gap-2b overlay block REMOVED (rebuilt, then restored byte-identical and rebuilt) ->
+  FAIL: sv.x analytical 0.0 vs FD 3.998, dout 0.0 vs FD 9.003.  The check sees the silent zero.
+Shared-path checks (runner): `--differentiate` 056 12/12, 103 2/2, 124 23/23, 145 19/19.
+Corpus (`--differentiate` only, 1358 specs; C = now vs B = after BUG 186, before gap 2a): 1350
+byte-identical; the 8 that differ are ALL soa specs -- 222/01 03 05 07 09 10 and 223/01 02 -- and
+every one went exit 1 -> 0 (they now compile under --differentiate).  No exit code went the other
+way.  Unit 392/392.
+
+## Next
+- The 222 specs that now compile under --differentiate (01 03 05 07 09 10) still carry the D12
+  SKIP-WITH.  Remove each only with an on-metal VERIFY-AUTODIFF that passes -- compiling is not a
+  gradient (02 compiled and was zero).
+- 11 get-struct, 12 loop-soa-stride, 13 scratch soa tile, 14 templated; int / sub-32-bit members.
+- BUG 187: decide the fix.
+
+## Specs (updated)
+- **01** `soa_sq`: soa-vector in, float vector out.  Metal 0 4 10 18; VERIFY-AUTODIFF (L0) 6 / 3.
+- **02** `soa_sq_grad_by_hand (sv out dout &out dsv)`: 01's backward by hand -- and a soa-vector
+  OUTPUT.  Metal dsv.x 0 2 8 18, dsv.w 0 3 6 9; VERIFY-AUTODIFF (L0, output-soa) 4 / 0 / 9.
+- **03** `soa_sq_underscore`: BUG 186 regression (struct my_pt).  Metal 0 4 10 18; VERIFY-AUTODIFF 6 / 3.

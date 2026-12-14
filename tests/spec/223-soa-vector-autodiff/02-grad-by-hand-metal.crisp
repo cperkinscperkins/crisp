@@ -1,29 +1,39 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
-;; HOIST-EXPECT: BUFFER sv_grad.x: 0 2 8 18
-;; HOIST-EXPECT: BUFFER sv_grad.w: 0 3 6 9
+;; HOIST-EXPECT: BUFFER dsv.x: 0 2 8 18
+;; HOIST-EXPECT: BUFFER dsv.w: 0 3 6 9
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] out=[0.0 0.0 0.0 0.0] dout=[1.0 1.5 2.0 2.5] at.sv=2 at.dout=2 output-soa=dsv:4 group=4 atol=1e-2 expect.sv.x=4.0 expect.sv.w=0.0 expect.dout=9.0
+;;
+;; On metal, a soa-vector OUTPUT (gap 2b: member writes into a soa &out).  f = sum of dsv's
+;; members = sum_i 2 x_i g_i + 3 g_i, so at element 2 (x=3, g=dout[2]=2):
+;;     d/dsv.x = 2g = 4,   d/dsv.w = 0,   d/ddout = 2x + 3 = 9.
+;; Before gap 2b the backward silently multiplied both seeds by 0 -- this is the check that sees it.
 ;;
 ;; Endeavour 223, step 1: the backward of 01 (soa_sq), written BY HAND as an ordinary forward
 ;; kernel.  This is the oracle and the shortcut: it pins the ABI the generated soa_sq_grad must
 ;; have -- the vector convention (A C C_GRAD &out A_GRAD) with a soa-vector in A's place, and
 ;; (Option A) the gradient soa-vector of the SAME struct and layout as the input.
 ;;
-;;     out = x*x + 3w   =>   sv_grad.x[i] = 2 x[i] out_grad[i],   sv_grad.w[i] = 3 out_grad[i]
+;;     out = x*x + 3w   =>   dsv.x[i] = 2 x[i] dout[i],   dsv.w[i] = 3 dout[i]
+;;
+;; The params are dout / dsv, NOT out_grad / sv_grad: Crisp symbols are case-insensitive, so an
+;; input named out_grad IS the generated gradient-of-out OUT_GRAD in this kernel's own backward,
+;; and the primal read silently came from the wrong buffer (BUG 187).
 ;;
 ;; `out` is unused -- it is here because the generated backward receives the forward's output.
-;; The harness fills every input array (sv's field arrays and out_grad) with 0 1 2 3, so
-;; sv_grad.x = 2 i i = 0 2 8 18 and sv_grad.w = 3 i = 0 3 6 9.
+;; The harness fills every input array (sv's field arrays and dout) with 0 1 2 3, so
+;; dsv.x = 2 i i = 0 2 8 18 and dsv.w = 3 i = 0 3 6 9.
 
 (def-struct sample (x float) (w float))
 
-(def-kernel soa_sq_grad_by_hand (sv out out_grad &out sv_grad)
+(def-kernel soa_sq_grad_by_hand (sv out dout &out dsv)
   (declare #'((soa-vector sample :address-space :global :align :compact)
               (vector float :address-space :global :align :compact)
               (vector float :address-space :global :align :compact)
               &out (soa-vector sample :address-space :global :align :compact))
            (global-size :set-to 4))
   (let ((i (get-global-id 0))
-        (g (~ out_grad i)))
-    (set! (x~ sv_grad i) (* 2.0 (* (x~ sv i) g)))
-    (set! (w~ sv_grad i) (* 3.0 g))))
+        (g (~ dout i)))
+    (set! (x~ dsv i) (* 2.0 (* (x~ sv i) g)))
+    (set! (w~ dsv i) (* 3.0 g))))

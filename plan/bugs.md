@@ -5166,3 +5166,18 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         such loads are DEAD (only use is the def; the next instruction stores) -- no gradient changed;
         they are now `load %POINT_ADJ`.  Unit 392/392, E2E 1913/1913, negative 525/525.
         Regression spec: 223/03-underscore-struct-metal (on metal, L0).
+
+
+[ ] 187 A KERNEL PARAMETER NAMED <P>_GRAD (P ANOTHER PARAMETER) IS SILENTLY SHADOWED IN THE BACKWARD KERNEL.
+        Found in 223 (02-grad-by-hand), but NOT soa-specific.  Repro (plain vectors):
+            (def-kernel clash_ctl (a a_grad &out y) ... (set! (~ y i) (* (~ a i) (~ a_grad i))))
+        Backward params: a a_grad y Y_GRAD &out A_GRAD A_GRAD_GRAD.  Crisp symbols are
+        case-insensitive, so the INPUT a_grad and the generated gradient-of-a A_GRAD are the SAME
+        name; the later binding wins.  PTX of clash_ctl_grad: the primal read of a_grad comes from
+        param 24 (A_GRAD, the &out gradient buffer) instead of param 6 -- and a's atomic-add lands
+        in that same buffer.  Compiles cleanly; gradient silently wrong.
+        Same shape for an &out named <P>_GRAD (P an input): 223/02 had sv / &out sv_grad.
+        CANDIDATE FIX (not yet agreed): refuse at --differentiate with a message naming both params
+        ("parameter A_GRAD collides with the gradient of A; rename it").  Renaming the generated
+        names instead would change the backward ABI every hoist/VERIFY-AUTODIFF caller relies on.
+        Repro: put_temp_files_here/223/clash/c1.crisp.

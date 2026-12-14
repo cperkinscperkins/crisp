@@ -57,6 +57,12 @@
    computed garbage.  Carried as a special rather than a new VERIFY-AUTODIFF keyword so the
    459-line VERIFY-AUTODIFF need not be rewritten to thread one more argument through.")
 
+(defvar *vad-output-soa* nil
+  "Endeavour 223: NIL, or -- while VERIFY-AUTODIFF runs a kernel whose output is a soa-vector --
+   the plist from %VAD-OUTPUT-SOA-INFO (:n :plan :starts :footprint :grad-plan :grad-starts
+   :grad-footprint).  A special, like *VAD-INPUT-ELEM-BYTES*, so %VAD-READ-Y / %VAD-ZERO-OUTPUT /
+   %VAD-SEED-GRAD-OUTPUT and their ten call sites keep their signatures.")
+
 (defvar *ad-device* nil
   "L0 device handle (ze_device_handle_t) bound by runtime-init.  NIL when
    *AD-RUNTIME* is :opencl or when no runtime is initialised.")
@@ -550,32 +556,213 @@
   "Reads the kernel's output as a scalar y value.  For cell outputs this is
    just the cell value.  For vector outputs (107) it is the sum of all
    elements — equivalent to dot(output, all-ones-seed), which makes f(A)
-   scalar and matches the backward's all-ones gradient seed."
-  (if output-vec-length
+   scalar and matches the backward's all-ones gradient seed.
+   Endeavour 223: for a soa-vector output (*VAD-OUTPUT-SOA*) it is the sum of
+   every member's every element, by the same convention."
+  (cond
+    (*vad-output-soa*
+     (%vad-soa-sum queue output-buf (getf *vad-output-soa* :starts)
+                   (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)))
+    (output-vec-length
       (cffi:with-foreign-object (data :float output-vec-length)
         (read-bytes-from-buffer queue output-buf data (* 4 output-vec-length))
         (loop for i from 0 below output-vec-length
-              sum (cffi:mem-aref data :float i)))
-      (read-float-cell queue output-buf)))
+              sum (cffi:mem-aref data :float i))))
+    (t (read-float-cell queue output-buf))))
 
 (defun %vad-zero-output (queue output-buf output-vec-length)
-  "Zeros the output buffer (cell or vector)."
-  (if output-vec-length
+  "Zeros the output buffer (cell, vector, or -- endeavour 223 -- soa-vector)."
+  (cond
+    (*vad-output-soa*
+     (%vad-zero-bytes queue output-buf (getf *vad-output-soa* :footprint)))
+    (output-vec-length
       (write-float-vector queue output-buf
-                          (make-list output-vec-length :initial-element 0.0))
-      (write-float-cell queue output-buf 0.0)))
+                          (make-list output-vec-length :initial-element 0.0)))
+    (t (write-float-cell queue output-buf 0.0))))
 
 (defun %vad-seed-grad-output (queue grad-buf output-vec-length seed-value)
   "Writes the backward gradient seed: SEED-VALUE for a cell output, or
-   SEED-VALUE replicated across all elements for a vector output."
-  (if output-vec-length
+   SEED-VALUE replicated across all elements for a vector output.
+   Endeavour 223: for a soa-vector output, SEED-VALUE in every member of the
+   seed's own (S_ADJ) layout."
+  (cond
+    (*vad-output-soa*
+     (%vad-soa-fill queue grad-buf (getf *vad-output-soa* :grad-starts)
+                    (getf *vad-output-soa* :n) (getf *vad-output-soa* :grad-footprint)
+                    seed-value))
+    (output-vec-length
       (write-float-vector queue grad-buf
-                          (make-list output-vec-length :initial-element seed-value))
-      (write-float-cell queue grad-buf seed-value)))
+                          (make-list output-vec-length :initial-element seed-value)))
+    (t (write-float-cell queue grad-buf seed-value))))
+
+;;; ----------------------------------------------------------------------
+;;; Endeavour 223 -- soa-vector inputs.  tests/spec/223-soa-vector-autodiff/soa-vector-autodiff.md
+;;; A soa-vector input is ONE device buffer holding one field array per member, bound as 7 kernel
+;;; args: PTR, BYTE_SIZE, OFFSET (bytes), START, LENGTH, PITCH, STRIDE.  The runner's view is the
+;;; hoist's: compact -- offset 0, start 0, pitch = length = N, stride 1.  The first three slots are
+;;; exactly a cell's, so binding is BIND-CELL-ARG plus four uint64 slots on every runtime.  The
+;;; member layout is the compiler's own :soa-layout plan (read from the backward .metacrisp by the
+;;; spec runner); the gradient soa-vector has its own plan (struct S_ADJ).
+;;; ----------------------------------------------------------------------
+
+(defun %vad-soa-field-starts (plan n)
+  "Endeavour 223: the byte start of each member's field array for field arrays of N elements,
+   and the footprint.  The arithmetic of the hoist's NAME_field_start lambda and the compiler's
+   %soa-layout-form: each array starts at the previous end, aligned up only where :pad-p says so.
+   Returns (values STARTS FOOTPRINT)."
+  (let ((off 0) (starts nil))
+    (dolist (p plan)
+      (when (getf p :pad-p)
+        (let ((a (getf p :align)))
+          (setf off (* a (ceiling off a)))))
+      (push off starts)
+      (incf off (* n (getf p :size))))
+    (values (nreverse starts) off)))
+
+(defun %vad-soa-store-type (p)
+  "Endeavour 223: the CFFI type a soa member plan P's values are written as.  32-bit members only
+   for now; anything else is a clear error rather than mis-sized bytes."
+  (let ((tn (string-upcase (princ-to-string (getf p :type)))))
+    (cond ((and (string= tn "FLOAT") (= (getf p :size) 4)) :float)
+          ((and (member tn '("INT" "INT32") :test #'string=) (= (getf p :size) 4)) :int32)
+          ((and (member tn '("UINT" "UINT32") :test #'string=) (= (getf p :size) 4)) :uint32)
+          (t (error "VERIFY-AUTODIFF: soa-vector member ~a of type ~(~a~) (~d bytes) is not supported by the runner yet; float / int / uint members only."
+                    (getf p :name) tn (getf p :size))))))
+
+(defun %vad-soa-write (queue buffer plan n footprint member-values)
+  "Endeavour 223: writes a soa-vector input's whole buffer image.  MEMBER-VALUES is a list
+   parallel to PLAN, each a list of N values; each is converted to its member's type."
+  (let ((starts (%vad-soa-field-starts plan n)))
+    (cffi:with-foreign-object (raw :uint8 footprint)
+      (loop for i from 0 below footprint do (setf (cffi:mem-aref raw :uint8 i) 0))
+      (loop for p in plan
+            for start in starts
+            for vals in member-values
+            for ctype = (%vad-soa-store-type p)
+            do (loop for v in vals
+                     for i from 0
+                     do (setf (cffi:mem-ref raw ctype (+ start (* i (getf p :size))))
+                              (ecase ctype
+                                (:float (cl:float v 1.0))
+                                ((:int32 :uint32) (round v))))))
+      (write-bytes-to-buffer queue buffer raw footprint))))
+
+(defun %vad-soa-bind (kernel base buffer footprint n)
+  "Endeavour 223: binds a compact soa-vector of N elements over BUFFER (FOOTPRINT bytes) as the
+   7 args at BASE: PTR BYTE_SIZE OFFSET (a cell's three), then START LENGTH PITCH STRIDE."
+  (bind-cell-arg kernel base buffer :byte-size footprint :offset 0)
+  (bind-uint64-scalar-arg kernel (+ base 3) 0)    ; START
+  (bind-uint64-scalar-arg kernel (+ base 4) n)    ; LENGTH
+  (bind-uint64-scalar-arg kernel (+ base 5) n)    ; PITCH (elements)
+  (bind-uint64-scalar-arg kernel (+ base 6) 1))   ; STRIDE
+
+(defun %vad-zero-bytes (queue buffer nbytes)
+  "Endeavour 223: zeroes NBYTES of runtime BUFFER."
+  (cffi:with-foreign-object (data :uint8 nbytes)
+    (loop for i from 0 below nbytes do (setf (cffi:mem-aref data :uint8 i) 0))
+    (write-bytes-to-buffer queue buffer data nbytes)))
+
+(defun %vad-output-soa-info (output-soa soa-layouts)
+  "Endeavour 223: the *VAD-OUTPUT-SOA* plist for OUTPUT-SOA (NAME . N), from its layout plans in
+   SOA-LAYOUTS.  Every member of the output and of its seed must be a 4-byte float: f is their
+   sum, and a seed of ones is written into each."
+  (let* ((name (car output-soa))
+         (n (cdr output-soa))
+         (layouts (cdr (assoc name soa-layouts :test #'string-equal)))
+         (plan (getf layouts :fwd))
+         (grad-plan (getf layouts :bwd)))
+    (unless (and plan grad-plan)
+      (error "VERIFY-AUTODIFF: output-soa=~a has no layout plan (is ~a the kernel's soa-vector &out?)"
+             name name))
+    (dolist (p (append plan grad-plan))
+      (unless (eq (%vad-soa-store-type p) :float)
+        (error "VERIFY-AUTODIFF: output-soa ~a has member ~a of type ~(~a~); float members only."
+               name (getf p :name) (getf p :type))))
+    (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)
+      (multiple-value-bind (grad-starts grad-footprint) (%vad-soa-field-starts grad-plan n)
+        (list :name name :n n
+              :plan plan :starts starts :footprint footprint
+              :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint)))))
+
+(defun %vad-soa-sum (queue buffer starts n footprint)
+  "Endeavour 223: the sum of N floats at each byte offset in STARTS of BUFFER (FOOTPRINT bytes)."
+  (cffi:with-foreign-object (raw :uint8 footprint)
+    (read-bytes-from-buffer queue buffer raw footprint)
+    (loop for s in starts
+          sum (loop for i from 0 below n
+                    sum (cffi:mem-ref raw :float (+ s (* 4 i)))))))
+
+(defun %vad-soa-fill (queue buffer starts n footprint value)
+  "Endeavour 223: writes VALUE into N floats at each byte offset in STARTS of BUFFER, zero elsewhere."
+  (cffi:with-foreign-object (raw :uint8 footprint)
+    (loop for i from 0 below footprint do (setf (cffi:mem-aref raw :uint8 i) 0))
+    (dolist (s starts)
+      (loop for i from 0 below n
+            do (setf (cffi:mem-ref raw :float (+ s (* 4 i))) (cl:float value 1.0))))
+    (write-bytes-to-buffer queue buffer raw footprint)))
+
+(defun %vad-finalize-soa-desc (d members at-points soa-layouts)
+  "Endeavour 223: the complete :soa-float descriptor for the skeleton D, given its directive
+   MEMBERS (plists :name \"sv.x\" :field \"x\" :value (..)) and the spec's SOA-LAYOUTS alist
+   (NAME -> (:fwd PLAN :bwd PLAN)).  Orders the members by the plan, and refuses a directive that
+   does not give every member exactly once, members of unequal length, or a gradient plan whose
+   members are not floats -- each of which would otherwise bind or read the wrong bytes."
+  (let* ((name (getf d :name))
+         (layouts (cdr (assoc name soa-layouts :test #'string-equal)))
+         (plan (getf layouts :fwd))
+         (grad-plan (getf layouts :bwd)))
+    (unless (and plan grad-plan)
+      (error "VERIFY-AUTODIFF: soa=~a has no layout plan (is ~a a soa-vector parameter of the kernel?)"
+             name name))
+    (let ((plan-names (mapcar (lambda (p) (getf p :name)) plan))
+          (given (mapcar (lambda (m) (getf m :field)) members)))
+      (unless (and (= (length plan-names) (length given))
+                   (every (lambda (pn) (member pn given :test #'string-equal)) plan-names))
+        (error "VERIFY-AUTODIFF: soa-vector ~a has members (~{~a~^ ~}); the directive gives (~{~a~^ ~}).  Give each member once, as ~a.<member>=[...]."
+               name plan-names given name)))
+    (let* ((ordered (mapcar (lambda (p)
+                              (find (getf p :name) members
+                                    :key (lambda (m) (getf m :field)) :test #'string-equal))
+                            plan))
+           (n (length (getf (first ordered) :value))))
+      (unless (every (lambda (m) (= n (length (getf m :value)))) ordered)
+        (error "VERIFY-AUTODIFF: soa-vector ~a's members must all have the same length; got ~{~a~^ ~}."
+               name (mapcar (lambda (m) (length (getf m :value))) ordered)))
+      (unless (equalp (mapcar (lambda (p) (getf p :name)) plan)
+                      (mapcar (lambda (p) (getf p :name)) grad-plan))
+        (error "VERIFY-AUTODIFF: soa-vector ~a and its gradient list different members (~{~a~^ ~} vs ~{~a~^ ~})."
+               name (mapcar (lambda (p) (getf p :name)) plan)
+               (mapcar (lambda (p) (getf p :name)) grad-plan)))
+      (dolist (gp grad-plan)
+        (unless (eq (%vad-soa-store-type gp) :float)
+          (error "VERIFY-AUTODIFF: the gradient of soa-vector ~a has member ~a of type ~(~a~); the runner reads float gradients only."
+                 name (getf gp :name) (getf gp :type))))
+      (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)
+        (multiple-value-bind (grad-starts grad-footprint) (%vad-soa-field-starts grad-plan n)
+          (declare (ignore starts))
+          (list :name name
+                :value nil
+                :kind :soa-float
+                :length n
+                :perturb-i (cdr (assoc name at-points :test #'string=))
+                :arg-width 7
+                :fwd-arg-base (getf d :fwd-arg-base)
+                :bwd-arg-base (getf d :bwd-arg-base)
+                :grad-arg-width 7
+                :grad-arg-base nil
+                :buffer nil
+                :grad-buffer nil
+                :plan plan
+                :grad-plan grad-plan
+                :members ordered
+                :footprint footprint
+                :grad-starts grad-starts
+                :grad-footprint grad-footprint))))))
 
 (defun %vad-make-descriptors (inputs at-points &optional structs output-vec-length
                                                         output-mat-dims
-                              &key (fwd-prefix-args 0) (bwd-prefix-args 0))
+                              &key (fwd-prefix-args 0) (bwd-prefix-args 0)
+                                   soas soa-layouts)
   "Builds the per-input descriptor list, threading cumulative arg offsets.
 
    STRUCTS is a list of parent-name strings declared as `struct=...` in
@@ -600,13 +787,33 @@
         ;; signature are accounted for before user-declared inputs.
         (fwd-base fwd-prefix-args)
         (bwd-base bwd-prefix-args)
-        (struct-descs-by-name (make-hash-table :test 'equal)))
+        (struct-descs-by-name (make-hash-table :test 'equal))
+        ;; Endeavour 223: soa-vector name -> its directive members, in directive order.
+        (soa-members (make-hash-table :test 'equalp)))
     (dolist (entry inputs)
       (let* ((name (car entry))
              (value (cdr entry))
              (parent (%vad-dotted-parent name))
+             (is-soa-member (and parent (member parent soas :test #'string-equal)))
              (is-struct-field (and parent (member parent structs :test #'string=))))
         (cond
+          (is-soa-member
+           ;; Endeavour 223: the first member opens the descriptor (7 args); the rest only
+           ;; collect.  The full descriptor is built after the loop, from the layout plan.
+           (unless (listp value)
+             (error "VERIFY-AUTODIFF: soa-vector member ~a needs a vector value [..], got ~a" name value))
+           (multiple-value-bind (members seen) (gethash parent soa-members)
+             (unless seen
+               (push (list :name parent :kind :soa-float
+                           :fwd-arg-base fwd-base :bwd-arg-base bwd-base)
+                     descs)
+               (incf fwd-base 7)
+               (incf bwd-base 7))
+             (setf (gethash parent soa-members)
+                   (append members
+                           (list (list :name name
+                                       :field (subseq name (1+ (length parent)))
+                                       :value value))))))
           (is-struct-field
            ;; Either start a new struct descriptor or extend an existing one.
            (let* ((field-name name)
@@ -677,11 +884,19 @@
              (incf fwd-base (getf cls :arg-width))
              (incf bwd-base (getf cls :arg-width)))))))
     (setf descs (nreverse descs))
+    ;; Endeavour 223: replace each soa skeleton with its full descriptor.
+    (setf descs (mapcar (lambda (d)
+                          (if (eq (getf d :kind) :soa-float)
+                              (%vad-finalize-soa-desc d (gethash (getf d :name) soa-members)
+                                                      at-points soa-layouts)
+                              d))
+                        descs))
     ;; Output is either a cell (3 args: ptr, byte-size, offset) or a
     ;; 1D-compact vector (6 args: ptr, byte-size, offset, stride, extent, length).
     ;; output-vec-length non-nil triggers the vector ABI for the output AND
     ;; its grad (107: per-element kernels need a vector seed).
-    (let* ((output-width (cond (output-mat-dims 9) (output-vec-length 6) (t 3)))
+    (let* ((output-width (cond (*vad-output-soa* 7)   ; endeavour 223
+                               (output-mat-dims 9) (output-vec-length 6) (t 3)))
            (output-fwd-base fwd-base)
            (output-bwd-base bwd-base)
            (grad-output-bwd-base (+ output-bwd-base output-width))
@@ -771,7 +986,8 @@
     (:scalar-float-plain nil)   ; no forward buffer; bound on each launch
     (:scalar-int32-plain nil)   ; no forward buffer; bound on each launch
     (:scalar-ulong       nil)
-    (:struct-by-value    nil))) ; no fwd buffer; bytes packed each launch
+    (:struct-by-value    nil)   ; no fwd buffer; bytes packed each launch
+    (:soa-float          nil))) ; 223: a BYTE buffer of :footprint, allocated by VERIFY-AUTODIFF
 
 (defun %vad-grad-bytes-for (desc)
   "Returns byte-size for the gradient buffer for input DESC."
@@ -782,7 +998,8 @@
     (:scalar-ulong       8)                            ; cell of double
     (:vector-float       (* 4 (getf desc :length)))    ; vector of float
     (:matrix-float       (* 4 (getf desc :length)))    ; matrix of float (145 P6)
-    (:struct-by-value    (getf desc :grad-bytes))))    ; shadow struct bytes
+    (:struct-by-value    (getf desc :grad-bytes))      ; shadow struct bytes
+    (:soa-float          (getf desc :grad-footprint)))) ; 223: the S_ADJ soa-vector's footprint
 
 
 (defun verify-autodiff (fwd-spv-path bwd-spv-path fwd-kernel-name
@@ -791,6 +1008,12 @@
                          inputs
                          at-points
                          structs
+                         ;; Endeavour 223: soa-vector input names, and their layout plans
+                         ;; (NAME -> (:fwd PLAN :bwd PLAN)) from %vad-read-soa-layouts.
+                         soas
+                         soa-layouts
+                         ;; Endeavour 223: (NAME . N) when the output is a soa-vector.
+                         output-soa
                          output-vec-length
                          ;; 145 (P6): (ROWS COLS) when the kernel's output is a 2-D
                          ;; matrix.  output-vec-length is set to ROWS*COLS alongside it,
@@ -844,7 +1067,10 @@
            (descs nil) (output-fwd-base nil) (output-bwd-base nil)
            (grad-output-bwd-base nil)
            (output-buf nil) (output-grad-buf nil)
-           (pass-p nil) (results nil))
+           (pass-p nil) (results nil)
+           ;; Endeavour 223: a soa-vector output, or NIL.  Bound (dynamically) for the
+           ;; whole run, so the output helpers and the descriptor widths see it.
+           (*vad-output-soa* (and output-soa (%vad-output-soa-info output-soa soa-layouts))))
       (unwind-protect
           (progn
            (when (null inputs)
@@ -866,7 +1092,9 @@
                (%vad-make-descriptors inputs at-points structs output-vec-length
                                       output-mat-dims
                                       :fwd-prefix-args fwd-prefix-args
-                                      :bwd-prefix-args bwd-prefix-args)))
+                                      :bwd-prefix-args bwd-prefix-args
+                                      :soas soas
+                                      :soa-layouts soa-layouts)))
 
            (multiple-value-bind (ctx q) (runtime-init)
              (setf context ctx
@@ -886,20 +1114,28 @@
              (let ((n (%vad-output-length-for-input d)))
                (when n
                  (setf (getf d :buffer) (create-float-buffer context n))))
+             ;; Endeavour 223: a soa-vector input is one byte buffer of its footprint.
+             (when (eq (getf d :kind) :soa-float)
+               (setf (getf d :buffer)
+                     (runtime-create-grad-buffer context (getf d :footprint))))
              ;; Grad buffer is always a single allocation; its byte-size depends
              ;; on kind (4 for float-cell, 8 for double-cell, 4*len for vector).
              (setf (getf d :grad-buffer)
                    (runtime-create-grad-buffer context (%vad-grad-bytes-for d))))
            ;; Output buffer: 1 element for scalar-cell output, N for vector.
            ;; Grad output (seed) buffer: same shape as output.
+           ;; Endeavour 223: a soa-vector output is a byte buffer of its footprint, its seed
+           ;; one of the S_ADJ footprint.
            (setf output-buf
-                 (if output-vec-length
-                     (create-float-buffer context output-vec-length)
-                     (create-float-cell-buffer context))
+                 (cond (*vad-output-soa*
+                        (runtime-create-grad-buffer context (getf *vad-output-soa* :footprint)))
+                       (output-vec-length (create-float-buffer context output-vec-length))
+                       (t (create-float-cell-buffer context)))
                  output-grad-buf
-                 (if output-vec-length
-                     (create-float-buffer context output-vec-length)
-                     (create-float-cell-buffer context)))
+                 (cond (*vad-output-soa*
+                        (runtime-create-grad-buffer context (getf *vad-output-soa* :grad-footprint)))
+                       (output-vec-length (create-float-buffer context output-vec-length))
+                       (t (create-float-cell-buffer context))))
 
            (labels
                ((arg-base-for (d kernel)
@@ -960,7 +1196,21 @@
                                    fields-raw)))
                          (bind-struct-by-value-arg kernel (arg-base-for d kernel)
                                                    perturbed-fields
-                                                   (getf d :total-bytes)))))))
+                                                   (getf d :total-bytes))))
+                      ;; Endeavour 223: rewrite the whole soa image; PERTURB-FIELD names the
+                      ;; member ("sv.x") whose element :perturb-i moves by DELTA.
+                      (:soa-float
+                       (%vad-soa-write
+                        queue (getf d :buffer) (getf d :plan) (getf d :length) (getf d :footprint)
+                        (loop for m in (getf d :members)
+                              collect (if (and (eq d perturb-desc) perturb-field
+                                               (string= (getf m :name) perturb-field))
+                                          (loop for v in (getf m :value)
+                                                for k from 0
+                                                collect (if (eql k (getf d :perturb-i))
+                                                            (+ (cl:float v 1.0) delta)
+                                                            v))
+                                          (getf m :value))))))))
                 (bind-static-input-args (kernel)
                   "Binds the inputs that have a persistent backing buffer
                    (cells and vectors).  Plain floats, ulongs, and structs
@@ -972,7 +1222,10 @@
                         (:vector-float (bind-vector-arg kernel base (getf d :buffer) (getf d :length)))
                         ;; 145 (P6)
                         (:matrix-float (bind-matrix-arg kernel base (getf d :buffer)
-                                                        (getf d :rows) (getf d :cols)))))))
+                                                        (getf d :rows) (getf d :cols)))
+                        ;; Endeavour 223
+                        (:soa-float (%vad-soa-bind kernel base (getf d :buffer)
+                                                   (getf d :footprint) (getf d :length)))))))
                 (bind-grad-args ()
                   (dolist (d descs)
                     (let ((base (getf d :grad-arg-base)))
@@ -993,7 +1246,11 @@
                          ;; Shadow grad cell: cell-of-shadow-struct (byte_size = sum
                          ;; of shadow-promoted field sizes, 4 per field for phase B).
                          (bind-cell-arg bwd-kernel base (getf d :grad-buffer)
-                                        :byte-size (getf d :grad-bytes)))))))
+                                        :byte-size (getf d :grad-bytes)))
+                        ;; Endeavour 223: the S_ADJ soa-vector, its own layout.
+                        (:soa-float
+                         (%vad-soa-bind bwd-kernel base (getf d :grad-buffer)
+                                        (getf d :grad-footprint) (getf d :length)))))))
                 (zero-grads ()
                   (dolist (d descs)
                     (case (getf d :kind)
@@ -1012,7 +1269,10 @@
                          (cffi:with-foreign-object (data :uint8 nbytes)
                            (loop for i from 0 below nbytes
                                  do (setf (cffi:mem-aref data :uint8 i) 0))
-                           (write-bytes-to-buffer queue (getf d :grad-buffer) data nbytes))))))))
+                           (write-bytes-to-buffer queue (getf d :grad-buffer) data nbytes))))
+                      ;; Endeavour 223
+                      (:soa-float
+                       (%vad-zero-bytes queue (getf d :grad-buffer) (getf d :grad-footprint)))))))
 
              ;; Bind any forward-kernel implicit-params (local-mem scratch
              ;; vectors declared via make-scratch-vector inside the kernel).
@@ -1023,6 +1283,9 @@
              ;; Static binds: buffer-backed inputs bound once.
              (bind-static-input-args fwd-kernel)
              (cond
+               (*vad-output-soa*                                  ; endeavour 223
+                (%vad-soa-bind fwd-kernel output-fwd-base output-buf
+                               (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n)))
                (output-mat-dims                                   ; 145 (P6)
                 (bind-matrix-arg fwd-kernel output-fwd-base output-buf
                                  (first output-mat-dims) (second output-mat-dims)))
@@ -1034,6 +1297,13 @@
              (dolist (p bwd-implicit-params)
                (%vad-bind-implicit-param bwd-kernel p descs))
              (bind-static-input-args bwd-kernel)
+             (cond
+              (*vad-output-soa*                                   ; endeavour 223
+               (%vad-soa-bind bwd-kernel output-bwd-base output-buf
+                              (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n))
+               (%vad-soa-bind bwd-kernel grad-output-bwd-base output-grad-buf
+                              (getf *vad-output-soa* :grad-footprint) (getf *vad-output-soa* :n)))
+              (t
              (if output-vec-length
                  (progn
                    (if output-mat-dims                            ; 145 (P6)
@@ -1047,7 +1317,7 @@
                          (bind-vector-arg bwd-kernel grad-output-bwd-base  output-grad-buf output-vec-length))))
                  (progn
                    (bind-cell-arg bwd-kernel output-bwd-base       output-buf)
-                   (bind-cell-arg bwd-kernel grad-output-bwd-base  output-grad-buf)))
+                   (bind-cell-arg bwd-kernel grad-output-bwd-base  output-grad-buf)))))
              (bind-grad-args)
 
              ;; --- Forward at unperturbed primals, capture Y.
@@ -1131,7 +1401,32 @@
                                       (grad (/ (- y-plus y-minus) (* 2.0 h))))
                                  (push (cons fname grad) fd-rows)
                                  (vlog "~&;   d/d~a (struct field): y+=~a y-=~a num=~a~%"
-                                       fname y-plus y-minus grad))))))))))
+                                       fname y-plus y-minus grad))))))))
+                     ;; Endeavour 223: FD per member at element :perturb-i; an integer
+                     ;; member has no FD (as for a struct's int field) -- expect.<name> checks it.
+                     (:soa-float
+                      (let ((at (getf d :perturb-i)))
+                        (when at
+                          (loop for m in (getf d :members)
+                                for p in (getf d :plan)
+                                for mname = (getf m :name)
+                                do (if (not (eq (%vad-soa-store-type p) :float))
+                                       (progn
+                                         (push (cons mname :skipped) fd-rows)
+                                         (vlog "~&;   d/d~a: skipped (int member -- no FD comparison)~%" mname))
+                                       (progn
+                                         (apply-primals fwd-kernel d h mname)
+                                         (%vad-zero-output queue output-buf output-vec-length)
+                                         (launch-kernel-1d queue fwd-kernel :group-size group-size :global-size group-count)
+                                         (let ((y-plus (%vad-read-y queue output-buf output-vec-length)))
+                                           (apply-primals fwd-kernel d (- h) mname)
+                                           (%vad-zero-output queue output-buf output-vec-length)
+                                           (launch-kernel-1d queue fwd-kernel :group-size group-size :global-size group-count)
+                                           (let* ((y-minus (%vad-read-y queue output-buf output-vec-length))
+                                                  (grad (/ (- y-plus y-minus) (* 2.0 h))))
+                                             (push (cons mname grad) fd-rows)
+                                             (vlog "~&;   d/d~a[~a] (soa member): y+=~a y-=~a num=~a~%"
+                                                   mname at y-plus y-minus grad)))))))))))
 
                  ;; --- Backward with primals + seed.
                  ;; The FD loop's last forward perturbation left output-buf in
@@ -1140,7 +1435,7 @@
                  ;; forward to repopulate the buffer with the correct per-element
                  ;; primals (we never saved the vector, only its scalar sum).
                  (apply-primals bwd-kernel nil 0.0)
-                 (if output-vec-length
+                 (if (or output-vec-length *vad-output-soa*)   ; 223: re-run, as for a vector
                      (progn
                        (apply-primals fwd-kernel nil 0.0)
                        (%vad-zero-output queue output-buf output-vec-length)
@@ -1184,7 +1479,19 @@
                                              (read-float-vector-elem queue
                                                                      (getf d :grad-buffer)
                                                                      i))
-                                       ana-rows)))))
+                                       ana-rows)))
+                       ;; Endeavour 223: member m's gradient at element :perturb-i, from the
+                       ;; S_ADJ soa-vector's layout (every gradient member is a 4-byte float,
+                       ;; checked by %vad-finalize-soa-desc, so its start is float-aligned).
+                       (:soa-float
+                        (let ((at (getf d :perturb-i)))
+                          (when at
+                            (loop for m in (getf d :members)
+                                  for gstart in (getf d :grad-starts)
+                                  do (push (cons (getf m :name)
+                                                 (read-float-vector-elem queue (getf d :grad-buffer)
+                                                                         (+ (floor gstart 4) at)))
+                                           ana-rows)))))))
 
                    (setf fd-rows  (nreverse fd-rows)
                          ana-rows (nreverse ana-rows))

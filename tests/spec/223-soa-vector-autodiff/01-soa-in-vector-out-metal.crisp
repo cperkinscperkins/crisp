@@ -2,6 +2,10 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 4 10 18
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=6.0 expect.sv.w=3.0
+;;
+;; On metal, the gradient at element 2 (x=3): d/dx = 2x = 6, d/dw = 3, each against finite
+;; differences of the forward AND against those values.
 ;;
 ;; Endeavour 223, step 1: the smallest differentiable soa-vector kernel.  A soa-vector input,
 ;; a plain float vector output, member reads only.  out = x*x + 3w -- nonlinear in x, linear in

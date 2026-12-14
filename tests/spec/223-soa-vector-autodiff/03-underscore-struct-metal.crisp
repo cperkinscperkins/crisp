@@ -2,6 +2,7 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 4 10 18
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=6.0 expect.sv.w=3.0
 ;;
 ;; Endeavour 223, BUG 186 regression: a struct whose name contains an underscore as the element of a
 ;; soa-vector.  The mangled name SOA-VECTOR_MY_PT_GLOBAL_COMPACT used to unmangle by splitting on
