@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out.x: 0 1 4 9
+;; HOIST-EXPECT: BUFFER out.w: 0 10 20 30
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-soa=out:4 group=4 atol=1e-2 expect.sv.x=12.5 expect.sv.w=3.0
+;;
+;; The &out twin of 222/12 (which updates its soa-vector in place, so has no &out and no backward):
+;; (loop-soa-stride sv (i) ...) under --differentiate, a soa input read, a soa output written.
+;;     out.x = x w,  out.w = 10 x   =>   f = sum of out's members:
+;;     d/dsv.x = w + 10,  d/dsv.w = x;   at element 2 (x=3, w=2.5): 12.5 and 3.
+;; The harness fills sv's field arrays with 0 1 2 3: out.x = 0 1 4 9, out.w = 0 10 20 30.
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_stride_ad (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (soa-vector sample :address-space :global :align :compact)))
+  (loop-soa-stride sv (i)
+    (set! (x~ out i) (* (x~ sv i) (w~ sv i)))
+    (set! (w~ out i) (* 10.0 (x~ sv i)))))

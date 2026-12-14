@@ -1991,3 +1991,311 @@ processes float inputs — integer tensor inputs contribute zero gradient."
              (let (,(append deltas (list `(,bkwd-fn ,@args ,@t-adj-forms))))
                ,@accum-forms))))
       (t nil)))))
+
+;;; ===================================================================
+;;; BUG 187 (found in endeavour 223): a kernel parameter named <P>_GRAD, P another
+;;; parameter, IS the generated gradient name of P in the backward kernel (Crisp
+;;; symbols are case-insensitive): the later binding wins, so the primal read and
+;;; P's gradient silently share a buffer.  Refused under --differentiate, naming both;
+;;; renaming the generated names instead would change the backward ABI every hoist /
+;;; VERIFY-AUTODIFF caller relies on.  Error spec: 223/errors/01.
+;;; ===================================================================
+
+;; src/autodiff.lisp
+(defun %187-refuse-grad-name-collisions (kernel-name param-names)
+  "BUG 187: signals an error when one of PARAM-NAMES (a kernel's inputs and outputs) is spelled
+   <P>_GRAD, case-insensitively, for another of them P -- the name the backward kernel gives P's
+   gradient.  Otherwise returns NIL."
+  (let ((names (remove-if-not (lambda (p) (and p (symbolp p) (not (keywordp p))
+                                               (not (string-equal (symbol-name p) "&OUT"))))
+                              param-names)))
+    (dolist (p names)
+      (let* ((grad-name (format nil "~A_GRAD" (symbol-name p)))
+             (clash (find grad-name names :key #'symbol-name :test #'string-equal)))
+        (when clash
+          (log:debug "BUG 187: ~a param ~a collides with the gradient name of ~a" kernel-name clash p)
+          (error "Cannot differentiate kernel ~(~A~): its parameter ~(~A~) has the name the backward kernel gives the gradient of parameter ~(~A~) (Crisp names are case-insensitive, so they would be one variable and the gradient would be silently wrong).  Rename ~(~A~)."
+                 kernel-name clash p clash))))
+    nil))
+
+
+;;; ===================================================================
+;;; Endeavour 223: (loop-soa-stride sv (i) ...) under --differentiate.
+;;; The forward analyzer (analyze-loop-soa-stride-expression, src/analysis/control.lisp)
+;;; rewrites it to (loop-vector-stride (m1~ sv) (i) ...), m1 the struct's first runtime
+;;; member.  The backward walk is syntactic and never saw that rewrite: SET! inside the
+;;; body was "not differentiable".  The backward body gets the SAME rewrite (substitution,
+;;; not a second lowering), before %bkg-prepare-body, which macroexpands loop-vector-stride.  Twin: 223/12.
+;;; ===================================================================
+
+;; src/autodiff.lisp
+(defun %223-loop-soa-stride-form-p (form)
+  "Endeavour 223: T when FORM is (loop-soa-stride SV (VAR) BODY...) with a symbol SV."
+  (and (consp form) (symbolp (car form))
+       (string-equal (symbol-name (car form)) "LOOP-SOA-STRIDE")
+       (consp (cdr form)) (symbolp (second form))
+       (consp (cddr form)) (listp (third form))))
+
+;; src/autodiff.lisp
+(defun %223-canonicalize-loop-soa-stride (body params types)
+  "Endeavour 223: BODY with every (loop-soa-stride SV (VAR) BODY...) whose SV is one of PARAMS of
+   a soa-vector type in TYPES rewritten to (loop-vector-stride (M1~ SV) (VAR) BODY...), M1 the
+   first runtime member of SV's struct -- the rewrite analyze-loop-soa-stride-expression does for
+   the forward.  Any other loop-soa-stride is left alone (and fails as before)."
+  (labels ((first-member-accessor (sv)
+             (let* ((pos   (position sv params))
+                    (parts (and pos (%soa-vector-parts (nth pos types))))
+                    (sdef  (and parts (find-struct-definition-by-name (first parts))))
+                    (m1    (and sdef (first (%soa-runtime-members sdef)))))
+               (and m1 (%soa-accessor-symbol (first m1)))))
+           (walk (form)
+             (cl:cond
+               ((atom form) form)
+               ((%223-loop-soa-stride-form-p form)
+                (let ((acc (first-member-accessor (second form))))
+                  (cl:cond
+                    (acc
+                     (log:debug "223: backward loop-soa-stride over ~s => loop-vector-stride over (~s ~s)"
+                                (second form) acc (second form))
+                     `(,(intern "LOOP-VECTOR-STRIDE" (symbol-package (car form)))
+                       (,acc ,(second form))
+                       ,(third form)
+                       ,@(mapcar #'walk (cdddr form))))
+                    (t
+                     (log:debug "223: loop-soa-stride over ~s left alone (not a soa-vector param)" (second form))
+                     (cons (car form) (mapcar #'walk (cdr form)))))))
+               ;; a proper list: walk every element; a dotted one is left as is
+               ((null (cdr (last form))) (mapcar #'walk form))
+               (t form))))
+    (walk body)))
+
+;; src/macros.lisp
+;; (223 loop-soa-stride: whole-function copy of the live overlay version; the ONLY change is the
+;;  %223-canonicalize-loop-soa-stride stage on RAW-BODY, before %bkg-prepare-body macroexpands it,
+;;  and the BUG 187 check %187-refuse-grad-name-collisions.)
+(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+  "Generates the def-kernel-exact AST for the backward (gradient) pass.
+   Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-
+   boundary accessor calls route adj into the SROA'd field's adj sym.
+   Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /
+   loop-vector-stride) in the kernel body so AD walks the expansion.
+   Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings
+   too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`
+   is bound in the backward body instead of dangling as \"Unknown variable M\".
+   Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
+   get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
+   scratch vector per member."
+  (multiple-value-bind (inputs input-types outputs output-types)
+      (%split-kernel-inputs-outputs params signature-types)
+    ;; BUG 187: a <P>_GRAD parameter would BE the generated gradient name of P.
+    (%187-refuse-grad-name-collisions name (append inputs outputs))
+    (let* ((pkg (symbol-package name))
+           (bwd-name (intern (format nil "~a_GRAD" (symbol-name name)) pkg)))
+      (multiple-value-bind (flat-inputs flat-input-types record-reassembly-bindings
+                                        rec-grad-out-params rec-grad-out-types
+                                        record-subs-ht record-type-ht grad-cell-syms
+                                        struct-shadow-info)
+          (%expand-record-kernel-inputs inputs input-types pkg)
+        (let* ((expanded-body
+                 ;; Endeavour 223: (~ ws i), ws a soa member VIEW, back to (m~ sv i) -- see
+                 ;; %223-canonicalize-soa-member-views.  Needs the OUTPUTS too (views of a soa &out).
+                 ;; Endeavour 223: get-struct copies of a soa INPUT -> member reads (inputs only:
+                 ;; a copy of an input can never go stale), then member views (inputs and outputs).
+                 (%223-canonicalize-soa-member-views
+                  (%223-canonicalize-soa-get-struct
+                   (%223-canonicalize-scratch-soa-vectors
+                    (%bkg-prepare-body (%223-canonicalize-loop-soa-stride
+                                       raw-body (append inputs outputs) (append input-types output-types))
+                                      record-subs-ht record-type-ht inputs input-types))
+                   inputs input-types)
+                  (append inputs outputs) (append input-types output-types))))
+          (multiple-value-bind (bwd-params bwd-types diff-flat-inputs diff-flat-input-types)
+              (%compute-backward-kernel-params flat-inputs flat-input-types outputs output-types
+                                               record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)
+            (%bkg-refuse-if-nothing-differentiable name flat-inputs flat-input-types
+                                                   diff-flat-inputs struct-shadow-info)
+            (multiple-value-bind (exploded-params exploded-types bwd-cell-reassembly-bindings)
+                (%explode-kernel-args bwd-params bwd-types)
+              (let* ((augmented-diff-flat-inputs
+                      (append diff-flat-inputs
+                        (mapcar #'first struct-shadow-info)))
+                     (augmented-diff-flat-input-types
+                      (append diff-flat-input-types
+                        (loop for entry in struct-shadow-info
+                              for p = (first entry)
+                              collect (nth (position p flat-inputs :test #'eq)
+                                           flat-input-types)))))
+                (if (and (null augmented-diff-flat-inputs)
+                         (null struct-shadow-info))
+                    (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                      nil)
+                    ;; Endeavor 146 Gap 3: lower with-warp-specialization BEFORE anf-transform.
+                    ;; anf-transform knows a fixed set of control forms (IF, DOTIMES,
+                    ;; WITH-PRECISION ...) whose bodies it must NOT hoist.  with-warp-
+                    ;; specialization is not among them, so its role bodies were lifted out
+                    ;; into the flat statement sequence and the warp gating VANISHED:
+                    ;;     (%ANF-T-6  (SET! (~ C W L) %ANF-T-5))   ; producer body, unconditional
+                    ;;     (%ANF-T-7  (:PRODUCER %ANF-T-6))
+                    ;;     (WITH-WARP-SPECIALIZATION %ANF-T-3 %ANF-T-7 %ANF-T-11)
+                    ;; A backward built from that would run BOTH role bodies in every warp.
+                    ;; The reported symptom was only "Function CONSUMER is not differentiable";
+                    ;; the damage underneath it was worse and silent.
+                    ;;
+                    ;; Lowering here — with the ANALYZER's own %lower-warp-specialization —
+                    ;; hands anf-transform an ordinary let/if it already treats as control flow,
+                    ;; so nothing downstream needs to know the construct exists.  This is the AD
+                    ;; path only; the forward still analyses the original form.
+                    (let* ((anf-body (mapcar #'anf-transform
+                                             (%ad-canonicalize-warp-specialization expanded-body)))
+                           (versioned (multiple-value-list
+                                       ;; BUG 100: version in-place scalar writes
+                                       (%ad-version-in-place-writes (flatten-anf-body anf-body))))
+                           (flat-anf (first versioned))
+                           (replay-statements (second versioned))
+                           ;; 145 P1: was an inline 2-element-only LOOP here.
+                           ;; BUG 037: staged-tile primal reads resolve to their global source.
+                           (forward-bindings
+                            (let ((*ad-tile-src-map* (%mma-ad-tile-source-map flat-anf)))
+                              (%ad-rewrite-primal-bindings
+                               (%collect-forward-primal-bindings flat-anf anf-body))))
+                           (struct-shadow-ht (%bkg-struct-shadow-table struct-shadow-info flat-anf))
+                           (kernel-record-param-field-adjs-ht
+                            (%bkg-record-param-field-adjs-table record-subs-ht pkg))
+                           (raw-backward-walk
+                            (let ((*struct-kernel-param-shadows* struct-shadow-ht)
+                                  (*record-param-field-adjs* kernel-record-param-field-adjs-ht))
+                              (generate-backward-walk flat-anf
+                                                      augmented-diff-flat-inputs outputs
+                                                      augmented-diff-flat-input-types output-types
+                                                      :kernel-pkg pkg)))
+                           (backward-walk
+                            (%bkg-fix-up-walk raw-backward-walk grad-cell-syms struct-shadow-info))
+                           (all-reassembly (append bwd-cell-reassembly-bindings record-reassembly-bindings)))
+                      (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                        `((let (,@all-reassembly)
+                                            ,(%ad-assemble-primal-replay forward-bindings replay-statements
+                                                                         backward-walk))))))))))))))
+
+;;; ===================================================================
+;;; Endeavour 223: atomic-add! / atomic-sub! on a soa-vector MEMBER place.
+;;; (atomic-add! (v~ OUT i..) x) with OUT a soa &out: %175-atomic-place-parts only knows
+;;; (~ T i..), so the VJP DECLINED and nothing else handled the statement -- the gradient
+;;; was silently ZERO (223/13 on L0: analytical 0.0, FD 2.0).  The linear rule is the
+;;; same as for (~ OUT i..), read through the member accessor of the gradient soa-vector:
+;;;     x_adj +/-= (v~ OUT_GRAD i..)
+;;; An INPUT soa place is refused, as (set! (m~ IN ..) ..) is (gap 2b).  Twin: 223/13.
+;;; ===================================================================
+
+;; src/autodiff.lisp
+(defun %175-vjp-atomic-linear (form ctx sign op-name)
+  "Backward rule for an atomic that is LINEAR in its value argument.
+   SIGN is +1 for add!, -1 for sub!.
+   Endeavour 223: a soa-vector member place (m~ SV i..) (%223-soa-member-place-parts) is handled
+   too: SV an output gives x_adj +/-= (m~ SV_GRAD i..); SV an input is refused."
+  (let ((place (second form))
+        (val   (third form)))
+    (multiple-value-bind (sv-target acc sv-indices)
+        (and (symbolp val) (%223-soa-member-place-parts place))
+      (when sv-target
+        (let ((inputs    (getf ctx :inputs))
+              (outputs   (getf ctx :outputs))
+              (local-adj (getf ctx :local-adj)))
+          (when (member sv-target inputs)
+            (error "Cannot differentiate: kernel mutates input parameter ~A via (~A (~(~A~) ~A ...) ...). Only output parameters may be written."
+                   sv-target op-name acc sv-target))
+          (return-from %175-vjp-atomic-linear
+            (cl:cond
+              ((member sv-target outputs)
+               (let* ((tgt-grad (intern (format nil "~A_GRAD" (symbol-name sv-target))
+                                        (symbol-package sv-target)))
+                      (vadj (funcall local-adj val))
+                      (contrib `(,acc ,tgt-grad ,@sv-indices)))
+                 (log:debug "223 VJP ~a on soa member: ~a ~a= ~a" op-name vadj (if (plusp sign) "+" "-") contrib)
+                 `(set! ,vadj ,(if (plusp sign)
+                                   `(+ ,vadj ,contrib)
+                                   `(- ,vadj ,contrib)))))
+              (t
+               (log:debug "223 VJP ~a: soa member place on ~s, neither input nor output -- declined"
+                          op-name sv-target)
+               nil))))))
+    (multiple-value-bind (target indices) (%175-atomic-place-parts place)
+      (cond
+        ;; Not a place we understand, or a non-symbol value: decline rather than guess, and let
+        ;; the walk's own clauses report it.
+        ((or (null target) (not (symbolp val))) nil)
+        (t
+         (let* ((inputs    (getf ctx :inputs))
+                (outputs   (getf ctx :outputs))
+                (local-adj (getf ctx :local-adj))
+                (pkg       (getf ctx :kernel-pkg)))
+           (when (member target inputs)
+             (error "Cannot differentiate: kernel mutates input parameter ~A via (~A (~~ ~A) ...). Only output parameters may be written."
+                    target op-name target))
+           (let* ((tgt-adj (if (member target outputs)
+                               (intern (format nil "~A_GRAD" (symbol-name target))
+                                       (symbol-package target))
+                               (%tlc-bwd-adj-name target inputs outputs local-adj pkg)))
+                  (vadj (funcall local-adj val))
+                  (contrib `(~ ,tgt-adj ,@indices)))
+             (log:debug "175 VJP ~a: ~a ~a= ~a" op-name vadj (if (plusp sign) "+" "-") contrib)
+             ;; NO zeroing of the destination adjoint -- see the section header.
+             `(set! ,vadj ,(if (plusp sign)
+                               `(+ ,vadj ,contrib)
+                               `(- ,vadj ,contrib))))))))))
+
+
+;;; ===================================================================
+;;; Endeavour 223 -- BUG 191: a 16-bit float struct member gets a FLOAT shadow member.
+;;;
+;;; The shadow struct S_ADJ (101) kept a half / bfloat16 member's type, so:
+;;;   - a soa-vector of S: the gradient view's member array is 2-byte strided, but the backward
+;;;     scatters an f32 atomic into it (4 bytes written per 2-byte slot -- memory corruption, and
+;;;     BMG cannot load a half atomicrmw fadd anyway);
+;;;   - a plain struct param of S: the backward refused to compile ("Expected HALF but inferred
+;;;     FLOAT") because the adjoint is float and the shadow member is half.
+;;; Endeavour 163's policy -- 16-bit weights, 32-bit gradients -- now applies to struct members too,
+;;; exactly as it does to tensor elements and scratch elements (%crisp-narrow-float-scalar-p).
+;;; ===================================================================
+
+;; src/autodiff.lisp
+(defun %adj-type-for-field (forward-type &optional struct-name-set)
+  "Returns the adjoint type for a forward struct field's TYPE, per
+   the 101 promotion rules.
+
+   - half / bfloat16      -> float (endeavour 163: 16-bit values, 32-bit gradients; BUG 191)
+   - other float scalar   -> same
+   - integer scalar       -> float (or double for long/ulong)
+   - branded primitive    -> base type, then promote (same rules)
+   - nested struct        -> <INNER>_ADJ
+
+   STRUCT-NAME-SET (optional hash table, symbol->T) covers struct types
+   that will be defined by upcoming def-struct forms in the same
+   compilation unit but haven't been registered in *crisp-types* yet.
+   At shadow-injection time (before any macro expansion), this is the
+   only way to know which symbols are struct types."
+  (let ((result
+         (cond
+          ((%crisp-narrow-float-scalar-p forward-type) 'float)
+          ((%crisp-float-type-p forward-type) forward-type)
+          ((%crisp-integer-scalar-type-p forward-type)
+            (%integer-scalar-to-float-scalar forward-type))
+          ((and (symbolp forward-type)
+                (is-brand-type-p forward-type))
+            (let* ((brand (is-brand-type-p forward-type))
+                   (base (brand-definition-base-type brand)))
+              (cond
+               ((%crisp-narrow-float-scalar-p base) 'float)
+               ((%crisp-float-type-p base) base)
+               ((%crisp-integer-scalar-type-p base)
+                 (%integer-scalar-to-float-scalar base))
+               (t forward-type))))
+          ((and (symbolp forward-type)
+                (or (let ((info (gethash forward-type *crisp-types*)))
+                      (and info (eq (crisp-type-category info) :struct)))
+                    (and struct-name-set
+                         (gethash forward-type struct-name-set))))
+            (intern (format nil "~A_ADJ" (symbol-name forward-type))
+                    (symbol-package forward-type)))
+          (t forward-type))))
+    (log:debug "223/BUG 191: shadow member type ~s -> ~s" forward-type result)
+    result))

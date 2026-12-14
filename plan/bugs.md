@@ -5168,7 +5168,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Regression spec: 223/03-underscore-struct-metal (on metal, L0).
 
 
-[ ] 187 A KERNEL PARAMETER NAMED <P>_GRAD (P ANOTHER PARAMETER) IS SILENTLY SHADOWED IN THE BACKWARD KERNEL.
+[x] 187 A KERNEL PARAMETER NAMED <P>_GRAD (P ANOTHER PARAMETER) IS SILENTLY SHADOWED IN THE BACKWARD KERNEL.
         Found in 223 (02-grad-by-hand), but NOT soa-specific.  Repro (plain vectors):
             (def-kernel clash_ctl (a a_grad &out y) ... (set! (~ y i) (* (~ a i) (~ a_grad i))))
         Backward params: a a_grad y Y_GRAD &out A_GRAD A_GRAD_GRAD.  Crisp symbols are
@@ -5181,6 +5181,13 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         ("parameter A_GRAD collides with the gradient of A; rename it").  Renaming the generated
         names instead would change the backward ABI every hoist/VERIFY-AUTODIFF caller relies on.
         Repro: put_temp_files_here/223/clash/c1.crisp.
+        FIXED (223, agreed 2026-12-13): refused.  %187-refuse-grad-name-collisions, called at the top of
+        %generate-backward-kernel-ast, errors when a parameter is spelled <P>_GRAD (case-insensitively)
+        for another parameter P: "Cannot differentiate kernel clash_ctl: its parameter a_grad has the
+        name the backward kernel gives the gradient of parameter a ... Rename a_grad."  Error spec
+        223/errors/01 (FAIL-WITH[--differentiate]; the forward still compiles); positive control: the
+        renamed kernel differentiates.  --differentiate corpus: 1358/1358 byte-identical -- no existing
+        spec had the collision.
 
 
 [x] 188 A FLOAT TENSOR INPUT OF A KERNEL WITH A DOUBLE OUTPUT GETS ITS GRADIENT FROM AN 8-BYTE f64 ATOMIC INTO A 4-BYTE FLOAT ARRAY.
@@ -5235,3 +5242,61 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         one function each, no backward kernel changed) and 222/14, whose error moves on to the implicit
         template instantiation of SUM-XW.
         Repros: put_temp_files_here/223/g5/intact.crisp (a), vlen.crisp (b), intact-dbl.crisp (c).
+[ ] 190 A TEMPLATED FUNCTION WITH A SOA-VECTOR PARAMETER, INSTANTIATED IMPLICITLY, IS CALLED WRONGLY BY THE BACKWARD KERNEL.
+        Found in 223 (222/14's sum-xw).  (with-template-type (S) (def-function sum-xw (sv i)
+        #'((soa-vector S ..) ulong => float) ..)) called from a kernel with a (soa-vector sample ..):
+        the forward compile deduces S = sample and instantiates sum-xw, but under --differentiate the
+        kernel's backward is built first, from the template's OPTIMISTIC pre-registration
+        (%pre-register-differentiable-fns, with-template-type branch, src/analysis/core.lisp): every
+        param counted as a scalar delta, no :tensor-param-indices.  So the call passes no sv_GRAD and
+        binds two deltas -> "No matching function overload found for 'SUM-XW_GRAD' with argument types
+        (SOA-VECTOR_SAMPLE_GLOBAL_COMPACT ULONG FLOAT)".  The branch's comment ("concrete instantiation
+        will update the entry with accurate counts before the backward walk runs") does not hold here.
+        WORKAROUND (documented in writing-crisp.md section 12): an explicit (gen-sum-xw sample).  223/07 is
+        that shape and passes on metal; a probe copy of 222/14 with the gen passes on L0 (x 1.0, w 1.0 = FD).
+        Compare: a template over (vector T ..) is not deduced at all, even forward -- gen- is required there.
+        CANDIDATE FIX (deferred, agreed 2026-12-13): classify the template's params from their declared type
+        forms (a soa-vector / vector / tensor / cell head -> a :tensor-param-indices entry; a concrete
+        integer -> %active-scalar-param-set) instead of counting all of them.  222/14 keeps its
+        SKIP-WITH[--differentiate] until then.
+[x] 191 A HALF / BFLOAT16 MEMBER OF A SOA-VECTOR INPUT GETS ITS GRADIENT FROM A 4-BYTE f32 ATOMIC INTO A 2-BYTE ARRAY.
+        Found in 223 (probe put_temp_files_here/223/h16/h1.crisp, b1.crisp; both compile cleanly).
+        (def-struct hs (x float) (h half)), a (soa-vector hs ..) input: the gradient struct HS_ADJ keeps
+        h as HALF (the 101 shadow struct promotes only integers; debug log "soa-vector of HS_ADJ: member
+        H type HALF"), so sv_GRAD.h is a 2-byte array -- but the backward's scatter is
+        atom.global.add.f32 at sv_GRAD.h + 2i (PTX: shl.b64 ..,1 then atom.global.add.f32): it writes
+        4 bytes over two elements, misaligned at odd i.  Same for bfloat16.  BUG 188's shape on another
+        path.  Not run on metal: the VERIFY-AUTODIFF soa grammar has no 16-bit members yet.
+        Policy to follow: endeavour 163 path (a) -- "16-bit weights, 32-bit gradients": a 16-bit input's
+        _GRAD accumulates in fp32 (BMG cannot load a half atomicrmw fadd; fp16 accumulation loses
+        precision).  CANDIDATE FIX (not agreed): the soa gradient struct promotes half / bfloat16
+        members to FLOAT, as it promotes ints.  Open question: whether the 101 shadow struct of a plain
+        struct with a half field has the same hole.
+        ANSWER: it did, louder -- a plain struct param with a half field REFUSED to differentiate ("Type
+        mismatch! Expected HALF but inferred FLOAT"; probe put_temp_files_here/223/h16/p1.crisp).  One
+        root cause: %adj-type-for-field (the 101 shadow member type) passed every float type through.
+        FIXED 2026-12-13 (endeavour 223, agreed): %adj-type-for-field maps half / bfloat16 -> FLOAT
+        (directly or as a brand's base), via 163's own %crisp-narrow-float-scalar-p.  Every S_ADJ --
+        soa gradient view and plain-struct shadow alike -- now has a 4-byte float where S has a 16-bit
+        float.  Evidence: PTX of h1/b1 -- the gradient's h/b array is 4-byte strided (shl.b64 ..,2)
+        under the f32 atomic, the forward still loads b16 and widens; p1 compiles, PS_ADJ = {float,
+        float}, b32 stores at +0/+4.  No SPIR-V 16-bit extension is declared (h1/b1 spv: only
+        SPV_EXT_shader_atomic_float_add).  On metal (L0/BMG): 223/14 (half) and 223/15 (bfloat16),
+        x 2.5 and h/b 3.0, both EXACTLY equal to FD.  Positive control (fix removed): both fail -- the
+        runner refuses a 16-bit gradient member.  Corpus I vs H (--differentiate, 1358 specs): 1357
+        identical, rc identical; 222/04 differs only in MIX_ADJ = {float, float, double} (was {half, i16,
+        float, double}) and its dead h accessors.  Harness: the VERIFY-AUTODIFF soa grammar now writes
+        half / bfloat16 members (binary16 / RNE bf16 bits) and finite-differences them; a gradient
+        member must still be float / double.  NOT on metal: a plain struct with a half field (the
+        struct= grammar assumes 4-byte fields).  The L0 host run of 14/15 is BUG 192.
+
+[ ] 192 THE HOST GENERATOR EMITS A 16-BIT FLOAT STRUCT MEMBER AS AN UNDEFINED C++ TYPE.
+        Found in 223 (2026-12-13), forward only -- not A|D.  (def-struct hsample (x float) (h half)) used
+        by a kernel: the L0 hoist's generate-cpp-structs (src/hoist-l0/main.lisp ~361) writes a scalar
+        member's Crisp type NAME as the C++ type, so the struct is `half h;` -> "unknown type name
+        'half'" (bfloat16 likewise).  crisp-type-to-cpp-type already maps half / bfloat16 -> uint16_t,
+        but the struct emitter does not call it (src/hoist-cuda/main.lisp ~381 looks the same).  A
+        uint16_t alone is not enough: the harness fills field arrays with 0 1 2 3 as INTEGERS, so a
+        16-bit float member would hold the bit patterns 0..3 (subnormals) and HOIST-EXPECT would read
+        nonsense; it needs the binary16 / bf16 encoding on fill and decoding on print.  Blocks the L0
+        host run of 223/14 and 223/15 (their gradient checks run on metal regardless).

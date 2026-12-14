@@ -300,3 +300,54 @@ Unit 392/392.
 pre-registration.  A probe copy of 14 with an explicit `(gen-sum-xw sample)` passes on L0:
 x 1.0, w 1.0 = FD.  For comparison, a template over `(vector T ...)` is not deduced at all, even
 forward -- `gen-` is required there.
+
+## The &out twins of 222/08 and 222/12, and BUG 187 refused (2026-12-13)
+
+222/06, 08 and 12 change their soa-vector in place, so they have no `&out` and no backward; their
+skips stay.  Each operation got an `&out` twin, because "no backward" had also meant "never
+differentiated" (06's member `set!` is already 223/02).
+
+| spec | operation | before | after (L0 metal) |
+|---|---|---|---|
+| 223/12 | `loop-soa-stride` | "Function SET! is not differentiable" | x 12.5, w 3.0 = FD |
+| 223/13 | `atomic-add!` on soa members | compiled; **analytical 0.0 vs FD 2.0** | x 2.0, w 0.0 = FD |
+
+- **loop-soa-stride.**  The forward analyzer rewrites it to `(loop-vector-stride (m1~ sv) (i) ...)`;
+  the syntactic backward walk never saw that.  `%223-canonicalize-loop-soa-stride` applies the same
+  rewrite to RAW-BODY, before `%bkg-prepare-body` -- which macroexpands `loop-vector-stride` (the
+  first attempt ran after it, and ANF treated the unexpanded loop as a call).
+- **member atomics.**  `%175-vjp-atomic-linear` knew only `(~ OUT i)` and DECLINED `(v~ out 0)`;
+  nothing else handled it -- a fourth silent zero.  The overlay adds the member place, through
+  gap 2b's `%223-soa-member-place-parts`: `x_adj +/-= (v~ OUT_GRAD i..)`; an input place is refused.
+  13 also has an `int` member in the output (the integer atomic is inert); the VERIFY-AUTODIFF
+  runner now allows integer members in `output-soa` (left out of f, seed 0 -- docs/tests.md).
+- **BUG 187** is refused: a parameter spelled `<P>_GRAD` for another parameter P.  Error spec
+  223/errors/01; the renamed kernel differentiates.
+- Corpus (--differentiate, 1358 specs) vs before: 1358 byte-identical.  Error suite 526/526.
+
+**Half / bfloat16 members (BUG 191 -- FIXED, see below).**  A probe with `(def-struct hs (x float) (h half))` as a
+soa input compiles cleanly on both targets, and is wrong: the gradient struct keeps `h` HALF, but
+its scatter is `atom.global.add.f32` at a 2-byte stride (BUG 188's shape).  Endeavour 163's policy
+(16-bit weights, 32-bit gradients) says the gradient member should be FLOAT.
+
+## BUG 191 fixed: 16-bit float members get a float gradient member (2026-12-13)
+
+- **One root cause, two symptoms.**  `%adj-type-for-field` (the 101 shadow struct) passed every
+  float type through, so `S_ADJ` kept a `half` / `bfloat16` member 16-bit.  For a soa input that
+  was a silent corruption (an f32 atomic into a 2-byte array); for a plain struct param it was a
+  refusal ("Expected HALF but inferred FLOAT").
+- **Fix (agreed):** a half / bfloat16 member, directly or as a brand's base, gets a FLOAT shadow
+  member, as endeavour 163 already does for 16-bit tensor and scratch elements (16-bit values,
+  32-bit gradients).  It uses 163's own predicate, `%crisp-narrow-float-scalar-p`.
+- **Specs:** 223/14 (half) and 223/15 (bfloat16).  On L0/BMG, x 2.5 and h/b 3.0, both exactly equal
+  to FD (the values and the step h=0.25 are exact at 16 bits).  Without the fix both fail: the
+  runner refuses a 16-bit gradient member.  The SPIR-V needs no 16-bit extension.
+- **Harness:** the `soa=` grammar writes half / bfloat16 members as 16-bit encodings and
+  finite-differences them.  A gradient member must be float or double, which also guards against
+  this bug coming back.  `output-soa` refuses 16-bit members.
+- **Not covered on metal:** a plain struct with a half field.  It compiles and its PTX is right
+  (`PS_ADJ = {float, float}`), but the `struct=` grammar assumes 4-byte fields.
+- **No L0 host run for 14/15:** the host generator emits `half h;` in the C++ struct (BUG 192,
+  forward only).
+- Corpus (--differentiate, 1358 specs): 1357 byte-identical; 222/04's `MIX_ADJ` becomes
+  `{float, float, double}`.

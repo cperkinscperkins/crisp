@@ -304,8 +304,11 @@
                               order (sv.x=[..] sv.w=[..]), all the same length;
                               at.<name>=I perturbs every member at element I and
                               expect.<name>.<member>=<float> checks one of them.
+                              half / bfloat16 members are written as 16-bit
+                              encodings: keep values and h= exact at 16 bits.
      output-soa=NAME:LENGTH   Endeavour 223.  The output is soa-vector NAME of LENGTH
-                              elements; f = the sum of all its members' elements.
+                              elements; f = the sum of its float members' elements
+                              (int members: seed 0; double / half / bfloat16: refused).
      output-elem=double       Endeavour 223.  The output-vec vector holds doubles.
 
    Return value, when a directive is present:

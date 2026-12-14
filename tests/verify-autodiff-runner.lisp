@@ -565,7 +565,7 @@
    every member's every element, by the same convention."
   (cond
     (*vad-output-soa*
-     (%vad-soa-sum queue output-buf (getf *vad-output-soa* :starts)
+     (%vad-soa-sum queue output-buf (getf *vad-output-soa* :sum-starts)
                    (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)))
     ((and output-vec-length *vad-output-double*)   ; 223: a double vector output
      (cffi:with-foreign-object (data :double output-vec-length)
@@ -598,7 +598,7 @@
    seed's own (S_ADJ) layout."
   (cond
     (*vad-output-soa*
-     (%vad-soa-fill queue grad-buf (getf *vad-output-soa* :grad-starts)
+     (%vad-soa-fill queue grad-buf (getf *vad-output-soa* :seed-starts)
                     (getf *vad-output-soa* :n) (getf *vad-output-soa* :grad-footprint)
                     seed-value))
     ((and output-vec-length *vad-output-double*)   ; 223
@@ -632,32 +632,49 @@
       (incf off (* n (getf p :size))))
     (values (nreverse starts) off)))
 
+(defun %vad-f32->bf16-bits (x)
+  "Endeavour 223 (BUG 191): encode a single-float X as the 16 bits of a bfloat16 -- the top half of
+   its binary32, rounded to nearest-even -- returned as an (unsigned-byte 16).  NaN becomes a quiet
+   NaN.  Host-side, for test inputs only."
+  (let* ((f (cl:float x 1.0))
+         (bits (logand #xFFFFFFFF (sb-kernel:single-float-bits f))))
+    (if (sb-ext:float-nan-p f)
+        (logior (logand (ash bits -16) #x8000) #x7FC0)
+        (logand #xFFFF
+                (ash (+ bits #x7FFF (logand (ash bits -16) 1)) -16)))))
+
 (defun %vad-soa-store-type (p)
-  "Endeavour 223: the CFFI type a soa member plan P's values are written as: float, double, and
-   the 8/16/32-bit integers.  Anything else (half, small vectors) is a clear error rather than
-   mis-sized bytes.  The plan's :size must agree with the type."
+  "Endeavour 223: the kind a soa member plan P's values are written as: the CFFI types :float,
+   :double and the 8/16/32-bit integers, or :half / :bfloat16 (BUG 191), which are written as
+   2-byte bit patterns (%vad-f32->f16-bits / %vad-f32->bf16-bits).  Anything else (small vectors)
+   is a clear error rather than mis-sized bytes.  The plan's :size must agree with the type."
   (let* ((tn (string-upcase (princ-to-string (getf p :type))))
          (ctype (cond ((string= tn "FLOAT") :float)
                       ((string= tn "DOUBLE") :double)
+                      ((string= tn "HALF") :half)
+                      ((string= tn "BFLOAT16") :bfloat16)
                       ((member tn '("INT" "INT32") :test #'string=) :int32)
                       ((member tn '("UINT" "UINT32") :test #'string=) :uint32)
                       ((member tn '("SHORT" "INT16") :test #'string=) :int16)
                       ((member tn '("USHORT" "UINT16") :test #'string=) :uint16)
                       ((member tn '("CHAR" "INT8") :test #'string=) :int8)
                       ((member tn '("UCHAR" "UINT8") :test #'string=) :uint8))))
-    (unless (and ctype (= (getf p :size) (cffi:foreign-type-size ctype)))
-      (error "VERIFY-AUTODIFF: soa-vector member ~a of type ~(~a~) (~d bytes) is not supported by the runner yet; float / double / 8-16-32-bit int members only."
+    (unless (and ctype (= (getf p :size)
+                          (if (member ctype '(:half :bfloat16)) 2 (cffi:foreign-type-size ctype))))
+      (error "VERIFY-AUTODIFF: soa-vector member ~a of type ~(~a~) (~d bytes) is not supported by the runner yet; float / double / half / bfloat16 / 8-16-32-bit int members only."
              (getf p :name) tn (getf p :size)))
     ctype))
 
 (defun %vad-soa-real-member-p (p)
-  "Endeavour 223: T when soa member plan P is a floating member (float / double) -- one that is
-   finite-differenced.  Integer members are not (as for a struct's int field)."
-  (member (%vad-soa-store-type p) '(:float :double)))
+  "Endeavour 223: T when soa member plan P is a floating member (float / double / half / bfloat16)
+   -- one that is finite-differenced.  Integer members are not (as for a struct's int field)."
+  (member (%vad-soa-store-type p) '(:float :double :half :bfloat16)))
 
 (defun %vad-soa-write (queue buffer plan n footprint member-values)
   "Endeavour 223: writes a soa-vector input's whole buffer image.  MEMBER-VALUES is a list
-   parallel to PLAN, each a list of N values; each is converted to its member's type."
+   parallel to PLAN, each a list of N values; each is converted to its member's type.  A half or
+   bfloat16 member is written as its 2-byte encoding (BUG 191), so a spec's values and its FD step
+   h= should be exactly representable at 16 bits."
   (let ((starts (%vad-soa-field-starts plan n)))
     (cffi:with-foreign-object (raw :uint8 footprint)
       (loop for i from 0 below footprint do (setf (cffi:mem-aref raw :uint8 i) 0))
@@ -667,11 +684,15 @@
             for ctype = (%vad-soa-store-type p)
             do (loop for v in vals
                      for i from 0
-                     do (setf (cffi:mem-ref raw ctype (+ start (* i (getf p :size))))
-                              (ecase ctype
-                                (:float (cl:float v 1.0))
-                                (:double (cl:float v 1d0))
-                                ((:int32 :uint32 :int16 :uint16 :int8 :uint8) (round v))))))
+                     do (let ((at (+ start (* i (getf p :size)))))
+                          (case ctype
+                            (:half (setf (cffi:mem-ref raw :uint16 at) (%vad-f32->f16-bits v)))
+                            (:bfloat16 (setf (cffi:mem-ref raw :uint16 at) (%vad-f32->bf16-bits v)))
+                            (t (setf (cffi:mem-ref raw ctype at)
+                                     (ecase ctype
+                                       (:float (cl:float v 1.0))
+                                       (:double (cl:float v 1d0))
+                                       ((:int32 :uint32 :int16 :uint16 :int8 :uint8) (round v)))))))))
       (write-bytes-to-buffer queue buffer raw footprint))))
 
 (defun %vad-soa-bind (kernel base buffer footprint n)
@@ -715,8 +736,11 @@
 
 (defun %vad-output-soa-info (output-soa soa-layouts)
   "Endeavour 223: the *VAD-OUTPUT-SOA* plist for OUTPUT-SOA (NAME . N), from its layout plans in
-   SOA-LAYOUTS.  Every member of the output and of its seed must be a 4-byte float: f is their
-   sum, and a seed of ones is written into each."
+   SOA-LAYOUTS.  f is the sum of the output's FLOAT members (:sum-starts), and a seed of ones is
+   written into exactly those members' gradients (:seed-starts; every other gradient member is
+   seeded 0).  An integer member (8-32 bit) is allowed but left out of f: it carries no gradient,
+   so its gradient member (float, in the S_ADJ struct) gets seed 0, matching finite differences.
+   Double members, and a gradient member that is not a 4-byte float, are refused."
   (let* ((name (car output-soa))
          (n (cdr output-soa))
          (layouts (cdr (assoc name soa-layouts :test #'string-equal)))
@@ -725,15 +749,31 @@
     (unless (and plan grad-plan)
       (error "VERIFY-AUTODIFF: output-soa=~a has no layout plan (is ~a the kernel's soa-vector &out?)"
              name name))
-    (dolist (p (append plan grad-plan))
+    (dolist (p plan)
+      (when (member (%vad-soa-store-type p) '(:double :half :bfloat16))
+        (error "VERIFY-AUTODIFF: output-soa ~a has member ~a of type ~(~a~); float and integer members only."
+               name (getf p :name) (getf p :type))))
+    (dolist (p grad-plan)
       (unless (eq (%vad-soa-store-type p) :float)
-        (error "VERIFY-AUTODIFF: output-soa ~a has member ~a of type ~(~a~); float members only."
+        (error "VERIFY-AUTODIFF: output-soa ~a's gradient member ~a is ~(~a~); a float gradient only."
                name (getf p :name) (getf p :type))))
     (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)
       (multiple-value-bind (grad-starts grad-footprint) (%vad-soa-field-starts grad-plan n)
-        (list :name name :n n
-              :plan plan :starts starts :footprint footprint
-              :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint)))))
+        (let* ((float-names (loop for p in plan
+                                  when (eq (%vad-soa-store-type p) :float)
+                                    collect (string (getf p :name))))
+               (sum-starts (loop for p in plan for s in starts
+                                 when (eq (%vad-soa-store-type p) :float) collect s))
+               (seed-starts (loop for p in grad-plan for s in grad-starts
+                                  when (member (string (getf p :name)) float-names :test #'string-equal)
+                                    collect s)))
+          (unless (= (length seed-starts) (length sum-starts))
+            (error "VERIFY-AUTODIFF: output-soa ~a: the gradient plan's members do not match the float members ~a."
+                   name float-names))
+          (list :name name :n n
+                :plan plan :starts starts :footprint footprint
+                :sum-starts sum-starts :seed-starts seed-starts
+                :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint))))))
 
 (defun %vad-soa-sum (queue buffer starts n footprint)
   "Endeavour 223: the sum of N floats at each byte offset in STARTS of BUFFER (FOOTPRINT bytes)."
@@ -785,7 +825,9 @@
                name (mapcar (lambda (p) (getf p :name)) plan)
                (mapcar (lambda (p) (getf p :name)) grad-plan)))
       (dolist (gp grad-plan)
-        (unless (%vad-soa-real-member-p gp)
+        ;; Not %vad-soa-real-member-p: a 16-bit GRADIENT member is BUG 191 (the S_ADJ member of a
+        ;; half / bfloat16 member is float), and %vad-read-real-at reads CFFI floats only.
+        (unless (member (%vad-soa-store-type gp) '(:float :double))
           (error "VERIFY-AUTODIFF: the gradient of soa-vector ~a has member ~a of type ~(~a~); the runner reads float / double gradients only."
                  name (getf gp :name) (getf gp :type))))
       (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)

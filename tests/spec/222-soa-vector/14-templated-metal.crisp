@@ -2,7 +2,7 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 4 6 8 10
-;; SKIP-WITH[--differentiate]: "223: the IMPLICIT instantiation of sum-xw (S deduced as sample) happens after the kernel's backward was built from the template's optimistic pre-registration (all params scalar, no tensor indices), so SUM-XW_GRAD is called with the wrong arguments.  With an explicit (gen-sum-xw sample) it differentiates: 223/07.  BUG 189 (length-of's ulong return) is fixed: 223/10."
+;; SKIP-WITH[--differentiate]: "BUG 190: the IMPLICIT instantiation of sum-xw (S deduced as sample) happens after the kernel's backward was built from the template's optimistic pre-registration (all params scalar, no tensor indices), so SUM-XW_GRAD is called with the wrong arguments.  With an explicit (gen-sum-xw sample) it differentiates: 223/07.  BUG 189 (length-of's ulong return) is fixed: 223/10."
 ;;
 ;; Endeavour 222, step 8: a function templated over the soa-vector's struct, (soa-vector S ...).
 ;; Calling it with a (soa-vector sample ...) infers S = sample; an explicit gen-length-of for a

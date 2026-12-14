@@ -527,6 +527,10 @@ Integer results (`floor`, bit ops) carry zero gradient, but quantized conversion
 (§11).  A store with a floating-point `:transformF` is refused by name (no backward yet, BUG 159); apply
 the function with `map-elements!` before the store, which differentiates.  See chapter 48.
 
+A templated `def-function` with a soa-vector parameter, called from a kernel compiled with
+`--differentiate`, needs its instance spelled out: `(gen-sum-xw sample)` after the template.  The forward
+compile deduces `S = sample` from the call, but the backward is built before that deduction (BUG 190).
+
 ---
 
 ## 13. Performance
