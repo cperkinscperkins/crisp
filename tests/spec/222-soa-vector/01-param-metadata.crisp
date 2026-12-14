@@ -1,6 +1,7 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-WITH[--metadata] : validate-222-soa-param-metadata
-;; SKIP-WITH[--differentiate]: "222 step 9 (A|D): a soa-vector input is not yet seen as differentiable"
+;; VERIFY-AUTODIFF: soa=s s.x=[1.0 2.0 3.0 4.0] s.w=[0.5 1.5 2.5 3.5] at.s=2 output-vec=4 group=4 atol=1e-2 expect.s.x=0.0 expect.s.w=0.0
+;;   (223) out does not depend on s: its gradient is exactly zero, checked on metal.
 ;;
 ;; Endeavour 222, step 2: a soa-vector kernel parameter.  It is passed as 7 slots -- the storage
 ;; parent exploded to (pointer, byte size), then offset (bytes), start, length, pitch and stride --

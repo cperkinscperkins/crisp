@@ -2,7 +2,9 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 3 6 9
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=1.0 expect.sv.w=2.0
+;;   (223) out = x + 2w: d/dx = 1, d/dw = 2.  The backward reads (x~ s) as (x~ sv i) -- s is a copy
+;;   of a soa INPUT, which is read-only under --differentiate (%223-canonicalize-soa-get-struct).
 ;;
 ;; Endeavour 222, step 6: (get-struct sv i) gathers element i of every field array into one new
 ;; struct value (the design doc: "this requires creation of a new structure to hold the value").

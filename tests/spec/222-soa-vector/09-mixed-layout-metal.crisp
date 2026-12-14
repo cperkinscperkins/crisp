@@ -2,7 +2,11 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 3 6 9
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;; VERIFY-AUTODIFF: soa=sv sv.c=[1 2 3 4] sv.f=[0.5 1.5 2.5 3.5] sv.d=[2.0 3.0 4.0 5.0] at.sv=2 output-vec=4 output-elem=double group=4 atol=1e-2 expect.sv.c=1.0 expect.sv.f=1.0 expect.sv.d=1.0
+;;   (223) out = c + f + d, every gradient 1.  The gradient soa-vector is mixed_ADJ: c becomes a
+;;   float, d stays a double -- so its layout differs from mixed's.  The output is double, so the
+;;   adjoint chain is double and the float members' atomics must be narrowed (BUG 188).  c is an
+;;   integer member: no finite difference, its gradient is checked against the expectation.
 ;;
 ;; Endeavour 222, steps 4-5: a struct whose members differ in size, so the field arrays need
 ;; padding.  For 4 elements (D1):  c char   : 0  .. 4

@@ -1584,6 +1584,38 @@
 
 
 
+(defun %vad-read-soa-layouts (file kernel-name soas)
+  "Endeavour 223: for each soa-vector parameter name in SOAS (inputs, and an output-soa), its
+   layout plans read from FILE's BACKWARD kernel .metacrisp :declared-signature -- the plan of the
+   parameter itself (:fwd, struct S) and of its gradient <name>_grad (:bwd, struct S_ADJ, whose
+   layout can differ from S's: an int member's adjoint is a float).  Returns an alist NAME -> (:fwd PLAN :bwd PLAN).  Each PLAN is
+   the compiler's :soa-layout, one plist per member (:name :type :size :align :pad-p).  NIL when
+   SOAS is empty; an error naming the missing piece when a plan cannot be found, since guessing
+   a layout would bind the kernel's members to the wrong bytes."
+  (when soas
+    (let ((meta-path (%vad-metacrisp-path file kernel-name :grad t)))
+      (unless (probe-file meta-path)
+        (error "VERIFY-AUTODIFF: soa=~{~a~^,~} needs the backward metacrisp ~a for the layouts, and it does not exist."
+               soas (uiop:native-namestring meta-path)))
+      (let* ((forms (with-open-file (s meta-path :direction :input)
+                      (loop for f = (read s nil :eof) until (eq f :eof) collect f)))
+             (bwd-name (format nil "~a_grad" kernel-name))
+             (sig (block find-sig
+                    (dolist (form forms nil)
+                      (when (and (consp form) (eq (first form) :kernels))
+                        (dolist (kern (rest form))
+                          (when (and (eq (first kern) :name)
+                                     (string-equal (second kern) bwd-name))
+                            (return-from find-sig (getf kern :declared-signature)))))))))
+        (flet ((plan-of (pname)
+                 (let ((p (find pname sig :key (lambda (e) (getf e :name)) :test #'string-equal)))
+                   (or (and p (getf p :soa-layout))
+                       (error "VERIFY-AUTODIFF: no :soa-layout for parameter ~a of ~a in ~a."
+                              pname bwd-name (uiop:native-namestring meta-path))))))
+          (loop for s in soas
+                collect (cons s (list :fwd (plan-of s)
+                                      :bwd (plan-of (format nil "~a_grad" s))))))))))
+
 (defun %vad-find-simd-width (forms)
   "The :SIMD-WIDTH recorded anywhere in the metacrisp FORMS (the hardware-profile section), or NIL."
   (labels ((walk (x)
@@ -1860,6 +1892,9 @@
             (seed-grad (getf spec :seed-grad))
             (at-points (getf spec :at-points))
             (structs (getf spec :structs))
+            (soas (getf spec :soas))
+            (output-soa (getf spec :output-soa))
+            (output-elem (getf spec :output-elem))
             (output-vec (getf spec :output-vec))
             ;; Endeavor 145 (P6): a 2-D matrix output.  ROWS*COLS also feeds
             ;; output-vec-length so every buffer-sized path in the runner (read-y,
@@ -1950,6 +1985,13 @@
                                  :inputs coerced-inputs
                                  :at-points at-points
                                  :structs structs
+                                 ;; Endeavour 223: soa-vector inputs and their layout plans.
+                                 :soas soas
+                                 :output-soa output-soa
+                                 :output-elem output-elem
+                                 :soa-layouts (%vad-read-soa-layouts
+                                               file kernel-name
+                                               (append soas (and output-soa (list (car output-soa)))))
                                  :output-vec-length (if output-mat
                                                         (* (first output-mat) (second output-mat))
                                                         output-vec)

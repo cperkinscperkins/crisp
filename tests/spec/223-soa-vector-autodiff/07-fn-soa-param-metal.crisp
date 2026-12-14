@@ -1,0 +1,33 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 8 18
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=8.5 expect.sv.w=3.0
+;;
+;; Endeavour 223: a soa-vector passed to a templated def-function.  222 registers a soa-vector as a
+;; def-RECORD (its 7 ABI slots), so the function-level A|D SROA'd it into six scalar adjoints and
+;; its member reads had no rule.  Now it is a gradient HANDLE, like a tensor: the companion
+;; SUM-XW_GRAD takes an &out (soa-vector sample_ADJ ..) and atomic-adds its member reads into it.
+;;     out = (x + w) * x       (x + w inside the function, * x in the kernel)
+;;     d/dx = 2x + w,  d/dw = x;   at element 2 (x=3, w=2.5): 8.5 and 3.
+;; The harness fills every field with 0 1 2 3: out = 2i * i = 0 2 8 18.
+;; (222/14 also calls a ulong-returning length-of, which is blocked by BUG 189, not by soa.)
+;; The instantiation is EXPLICIT (gen-sum-xw sample) on purpose: an IMPLICIT one happens in the
+;; forward analysis, AFTER the kernel's backward was built from the template's 'optimistic'
+;; pre-registration (every param a scalar delta, no tensor indices) -- an open 223 item.
+
+(def-struct sample (x float) (w float))
+
+(with-template-type (S)
+  (def-function sum-xw (sv i)
+    (declare #'((soa-vector S :address-space :global :align :compact) ulong => float))
+    (+ (x~ sv i) (w~ sv i))))
+
+(gen-sum-xw sample)
+
+(def-kernel soa_fn_param (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (sum-xw sv i) (x~ sv i)))))

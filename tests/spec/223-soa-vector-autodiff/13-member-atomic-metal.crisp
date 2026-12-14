@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out.n: 4 1 2 3
+;; HOIST-EXPECT: BUFFER out.v: 12 1 2 3
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=1 output-soa=out:4 group=4 atol=1e-2 expect.sv.x=2.0 expect.sv.w=0.0
+;;
+;; The &out twin of 222/08 (which counts into its own input, so has no &out and no backward):
+;; atomic-add! on soa-vector MEMBERS of an output.  Every thread adds
+;;     1 to out.n[0]  (an INT member: inert -- an integer atomic carries no gradient)
+;;     2 x_i to out.v[0]  (a float member: out.v[0] = 2 sum x)
+;; so  d/dsv.x = 2,  d/dsv.w = 0  at every element.
+;; The output's gradient struct is counter_ADJ (n promoted to float, endeavour 101).
+;; Before 223 the float atomic's VJP DECLINED the member place (it knew only (~ OUT i)) and
+;; nothing else handled it: this compiled, and gave analytical 0.0 against FD 2.0.
+;; The hoist harness fills every field array, out's too, with 0 1 2 3: n[0] = 0 + 4 = 4,
+;; v[0] = 0 + 2 (0+1+2+3) = 12, the rest untouched.
+
+(def-struct sample (x float) (w float))
+(def-struct counter (n int) (v float))
+
+(def-kernel soa_member_atomic_ad (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (soa-vector counter :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (atomic-add! (n~ out 0) 1)
+    (atomic-add! (v~ out 0) (* 2.0 (x~ sv i)))))

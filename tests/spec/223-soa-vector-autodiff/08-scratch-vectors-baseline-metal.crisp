@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 3 4 5 6
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=3.0
+;;
+;; Endeavour 223: the BASELINE for 222/13 -- the same cross-thread dataflow through two plain
+;; scratch vectors instead of one scratch soa-vector.  Thread i writes xs[i] = a[i], ws[i] = 2a[i];
+;; after the barrier it reads xs[3-i] (ANOTHER thread's element) and ws[i].
+;;     out[i] = a[3-i] + 2a[i],  f = sum out  =>  df/da_k = 1 + 2 = 3 for every k.
+;; If this holds on metal, a scratch soa-vector can be differentiated as one scratch vector per
+;; member.  The harness fills a with 0 1 2 3: out = 3 4 5 6 (as 222/13).
+
+(def-kernel scratch_vecs (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((xs (make-scratch-vector float 4))
+        (ws (make-scratch-vector float 4))
+        (i (get-local-id 0)))
+    (set! (~ xs i) (~ a i))
+    (set! (~ ws i) (* 2.0 (~ a i)))
+    (sync-workgroup)
+    (set! (~ out i) (+ (~ xs (- 3ul i)) (~ ws i)))))

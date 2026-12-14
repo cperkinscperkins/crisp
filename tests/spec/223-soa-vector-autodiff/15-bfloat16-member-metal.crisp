@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.b=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 h=0.25 atol=1e-2 expect.sv.x=2.5 expect.sv.b=3.0
+;;
+;; On metal, the gradient at element 2 (x=3, b=2.5): d/dx = b = 2.5, d/db = x = 3.0.  Every value,
+;; and every value +- the FD step h=0.25, is exact in bfloat16.
+;;
+;; Endeavour 223, BUG 191 -- 14's twin with a BFLOAT16 member.  BS_ADJ's b is FLOAT (endeavour
+;; 163: 16-bit values, 32-bit gradients), so the gradient's b array is 4-byte strided and takes
+;; an f32 atomic.  The module needs no bfloat16 extension (the forward reads the member as i16
+;; bits and widens them), so it loads on BMG.
+;;
+;; No L0 host run: the host generator does not yet emit a 16-bit struct member (BUG 192).  The
+;; gradient check above runs the forward and the backward on the GPU regardless.
+
+(def-struct bsample (x float) (b bfloat16))
+
+(def-kernel soa_bf16_member (sv &out out)
+  (declare #'((soa-vector bsample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (x~ sv i) (to-float (b~ sv i))))))

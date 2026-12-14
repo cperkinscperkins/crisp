@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.h=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 h=0.25 atol=1e-2 expect.sv.x=2.5 expect.sv.h=3.0
+;;
+;; On metal, the gradient at element 2 (x=3, h=2.5): d/dx = h = 2.5, d/dh = x = 3.0.  Every value,
+;; and every value +- the FD step h=0.25, is exact in binary16, so FD is exact up to fp32 rounding.
+;;
+;; Endeavour 223, BUG 191.  A soa-vector whose struct has a HALF member.  The gradient soa-vector
+;; is over the shadow struct HS_ADJ, and that shadow used to keep the member's type: h_ADJ was
+;; HALF, so the gradient's h array was 2-byte strided while the backward scattered an f32 atomic
+;; into it -- 4 bytes written into each 2-byte slot.  Endeavour 163's policy (16-bit values, 32-bit
+;; gradients) now covers struct members: HS_ADJ's h is FLOAT, so the gradient's h array is 4-byte
+;; strided and the f32 atomic lands where the runner reads it.
+;;
+;; No L0 host run: the host generator does not yet emit a 16-bit struct member (BUG 192).  The
+;; gradient check above runs the forward and the backward on the GPU regardless.
+
+(def-struct hsample (x float) (h half))
+
+(def-kernel soa_half_member (sv &out out)
+  (declare #'((soa-vector hsample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (x~ sv i) (to-float (h~ sv i))))))

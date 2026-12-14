@@ -262,6 +262,18 @@
 
 ;;; === Public entry point ===============================================
 
+(defun %vad-split-commas (str)
+  "Endeavour 223: the non-empty, whitespace-trimmed pieces of the comma-separated STR, in order."
+  (let ((parts nil) (start 0))
+    (loop for i from 0 below (length str)
+          when (char= (aref str i) #\,)
+            do (push (subseq str start i) parts)
+               (setf start (1+ i)))
+    (push (subseq str start) parts)
+    (loop for p in (nreverse parts)
+          for trimmed = (string-trim '(#\Space #\Tab) p)
+          when (> (length trimmed) 0) collect trimmed)))
+
 (defun parse-verify-autodiff (directive-lines)
   "Parses `;; VERIFY-AUTODIFF: <body>` directives from DIRECTIVE-LINES.
 
@@ -287,6 +299,17 @@
                               arg, with a shadow-struct grad cell as &out).
                               Without this, dotted-name parents are treated as
                               records (SROA'd into per-field plain args).
+     soa=<name,name,...>      Endeavour 223.  Comma-separated soa-vector input names.
+                              Members are dotted vectors in the struct's member
+                              order (sv.x=[..] sv.w=[..]), all the same length;
+                              at.<name>=I perturbs every member at element I and
+                              expect.<name>.<member>=<float> checks one of them.
+                              half / bfloat16 members are written as 16-bit
+                              encodings: keep values and h= exact at 16 bits.
+     output-soa=NAME:LENGTH   Endeavour 223.  The output is soa-vector NAME of LENGTH
+                              elements; f = the sum of its float members' elements
+                              (int members: seed 0; double / half / bfloat16: refused).
+     output-elem=double       Endeavour 223.  The output-vec vector holds doubles.
 
    Return value, when a directive is present:
      (:inputs         ((<name-string> . <scalar-or-list>) ...)
@@ -295,7 +318,10 @@
       :seed-grad      <float>
       :at-points      ((<name-string> . <integer>) ...)
       :expected-grads ((<name-string> . <float>) ...)
-      :structs        (<name-string> ...))
+      :structs        (<name-string> ...)
+      :soas           (<name-string> ...)
+      :output-soa     (<name-string> . <length>) or NIL
+      :output-elem    :double or NIL)
 
    In :inputs, the value is a real number for scalar inputs and a list of
    real numbers for vector inputs."
@@ -318,6 +344,9 @@
               (expected-grads nil)
               (fd-off nil)
               (structs nil)
+              (soas nil)
+              (output-soa nil)
+              (output-elem nil)
               (atol nil)
               (h 1e-3)
               (seed-grad 1.0)
@@ -407,6 +436,30 @@
                     (let ((trimmed (string-trim '(#\Space #\Tab) p)))
                       (when (> (length trimmed) 0)
                         (push trimmed structs))))))
+               ((string= key "output-elem")
+                ;; Endeavour 223: the output vector's element type.  float (default) | double.
+                (cond ((string-equal val-str "double") (setf output-elem :double))
+                      ((string-equal val-str "float") (setf output-elem nil))
+                      (t (error "VERIFY-AUTODIFF: output-elem must be float|double, got ~A" val-str))))
+               ((string= key "output-soa")
+                ;; Endeavour 223: the output is a soa-vector NAME of LENGTH elements.  f is the
+                ;; sum of every member's every element (the all-ones-seed convention of
+                ;; output-vec), and the seed NAME_GRAD is all ones in every member.
+                (let ((c (position #\: val-str)))
+                  (unless c
+                    (error "VERIFY-AUTODIFF: output-soa must be NAME:LENGTH, got ~A" val-str))
+                  (let ((nm (subseq val-str 0 c))
+                        (n (%vad-parse-float (subseq val-str (1+ c)) token)))
+                    (unless (and (> (length nm) 0) (integerp n) (> n 0))
+                      (error "VERIFY-AUTODIFF: output-soa must be NAME:LENGTH with a positive integer LENGTH, got ~A"
+                             val-str))
+                    (setf output-soa (cons nm n)))))
+               ((string= key "soa")
+                ;; Endeavour 223: comma-separated soa-vector input names.  Each one's members
+                ;; are given as dotted vectors (sv.x=[..] sv.w=[..]); at.<name>=I perturbs EVERY
+                ;; member at element I, and expect.<name>.<member> checks one member.
+                (dolist (p (%vad-split-commas val-str))
+                  (push p soas)))
                ;; 205: `fd=off` for a rule that disagrees with finite differences by design,
                ;; like a straight-through estimator.  The expect.<name> values are then the check.
                ((string= key "fd")
@@ -449,6 +502,9 @@
                :at-points (nreverse at-points)
                :expected-grads (nreverse expected-grads)
                :structs (nreverse structs)
+               :soas (nreverse soas)
+               :output-soa output-soa
+               :output-elem output-elem
                :output-vec output-vec
                :output-mat output-mat
                :group-size group-size

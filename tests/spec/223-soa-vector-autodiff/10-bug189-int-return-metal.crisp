@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 4 5 6 7
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-vec=4 group=4 atol=1e-2 expect.a=1.0
+;;
+;; BUG 189 regression (found in 223 on 222/14's length-of; not soa-specific).  A sub-function with
+;; an INTEGER RETURN, called from a FLOAT-chain kernel.  LEN-OF_GRAD declares its seed T_GRAD0 as
+;; DOUBLE (a ulong return's adjoint); the kernel passed its FLOAT adjoint and the call matched no
+;; overload.  The call boundary now widens the seed with (to-double ...).
+;;     out = a + length(a)  =>  d/da = 1 (the length carries no gradient);  at element 2: 1.
+;; The harness fills a with 0 1 2 3: out = 4 5 6 7.
+
+(def-function len-of (v)
+  (declare #'((vector float :address-space :global :align :compact) => ulong))
+  (length~ v))
+
+(def-kernel bug189_int_return (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (~ a i) (to-float (len-of a))))))

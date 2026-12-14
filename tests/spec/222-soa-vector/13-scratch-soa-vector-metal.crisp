@@ -2,7 +2,10 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 3 4 5 6
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a member read of a soa-vector has no VJP"
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=3.0
+;;   (223) out[i] = a[3-i] + 2a[i] (a cross-thread read through the scratch tile): df/da_k = 3.  The
+;;   backward splits the scratch soa-vector into one scratch vector per member
+;;   (%223-canonicalize-scratch-soa-vectors); 223/08 is the plain-scratch-vector baseline.
 ;;
 ;; Endeavour 222, step 7: (make-scratch-soa-vector S n) -- a workgroup-local SoA tile, the main use
 ;; case.  Each of the 4 threads writes its own x and w, the workgroup syncs, then each reads its

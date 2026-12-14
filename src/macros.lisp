@@ -674,6 +674,9 @@ processes float inputs — integer tensor inputs contribute zero gradient."
           (lambda (t-spec)
             (cl:let ((canonical (canonicalize-type-specifier t-spec)))
               (or (%crisp-float-type-p t-spec)
+                  ;; Endeavour 223: a soa-vector is differentiable (E1: its gradient is the
+                  ;; same view over S_ADJ; int members get float adjoints, never refused).
+                  (%soa-vector-parts t-spec)
                   (%crisp-integer-scalar-type-p t-spec)
                   (%crisp-float-tensor-type-p t-spec)
                   (%crisp-integer-tensor-type-p t-spec)
@@ -707,6 +710,9 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                              (member p record-exploded-syms :test #'eq)
                              (not (funcall has-grad-output-p t-spec)))
                 collect (cond
+                         ;; Endeavour 223 (E1): soa-vector of S -> soa-vector of S_ADJ.
+                         ((%soa-vector-parts t-spec)
+                           (%promote-to-float-adjoint t-spec))
                          ((%crisp-integer-tensor-type-p t-spec)
                            (%integer-tensor-elem-to-float t-spec))
                          ((%crisp-narrow-float-tensor-type-p t-spec)
@@ -759,6 +765,8 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                            (%crisp-float-type-p t-spec)
                            (funcall differentiable-non-rec-p t-spec))
                 collect t-spec)))
+    (log:debug "223: backward kernel params ~s types ~s; differentiable inputs ~s"
+               bwd-params bwd-types diff-flat-inputs)
     (values bwd-params bwd-types diff-flat-inputs diff-flat-input-types)))
 
 (defun %has-diff-capable-scalar-input-p (flat-input-types)
@@ -1247,9 +1255,14 @@ processes float inputs — integer tensor inputs contribute zero gradient."
    loop-vector-stride) in the kernel body so AD walks the expansion.
    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings
    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`
-   is bound in the backward body instead of dangling as \"Unknown variable M\"."
+   is bound in the backward body instead of dangling as \"Unknown variable M\".
+   Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
+   get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
+   scratch vector per member."
   (multiple-value-bind (inputs input-types outputs output-types)
       (%split-kernel-inputs-outputs params signature-types)
+    ;; BUG 187: a <P>_GRAD parameter would BE the generated gradient name of P.
+    (%187-refuse-grad-name-collisions name (append inputs outputs))
     (let* ((pkg (symbol-package name))
            (bwd-name (intern (format nil "~a_GRAD" (symbol-name name)) pkg)))
       (multiple-value-bind (flat-inputs flat-input-types record-reassembly-bindings
@@ -1257,8 +1270,19 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                                         record-subs-ht record-type-ht grad-cell-syms
                                         struct-shadow-info)
           (%expand-record-kernel-inputs inputs input-types pkg)
-        (let* ((expanded-body (%bkg-prepare-body raw-body record-subs-ht record-type-ht
-                                                 inputs input-types)))
+        (let* ((expanded-body
+                 ;; Endeavour 223: (~ ws i), ws a soa member VIEW, back to (m~ sv i) -- see
+                 ;; %223-canonicalize-soa-member-views.  Needs the OUTPUTS too (views of a soa &out).
+                 ;; Endeavour 223: get-struct copies of a soa INPUT -> member reads (inputs only:
+                 ;; a copy of an input can never go stale), then member views (inputs and outputs).
+                 (%223-canonicalize-soa-member-views
+                  (%223-canonicalize-soa-get-struct
+                   (%223-canonicalize-scratch-soa-vectors
+                    (%bkg-prepare-body (%223-canonicalize-loop-soa-stride
+                                       raw-body (append inputs outputs) (append input-types output-types))
+                                      record-subs-ht record-type-ht inputs input-types))
+                   inputs input-types)
+                  (append inputs outputs) (append input-types output-types))))
           (multiple-value-bind (bwd-params bwd-types diff-flat-inputs diff-flat-input-types)
               (%compute-backward-kernel-params flat-inputs flat-input-types outputs output-types
                                                record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)

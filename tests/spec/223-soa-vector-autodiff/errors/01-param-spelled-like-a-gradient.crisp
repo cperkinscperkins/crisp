@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "has the name the backward kernel gives the gradient of parameter a"
+;; CHECK-FAIL: "has the name the backward kernel gives the gradient of parameter a"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; BUG 187 (found in 223 on 02-grad-by-hand; not soa-specific).  The backward kernel names the
+;; gradient of parameter a  A_GRAD, and Crisp names are case-insensitive, so a parameter spelled
+;; a_grad IS that variable: the later binding won, the primal read of a_grad came from a's
+;; gradient buffer, and a's atomic-add landed there too -- it compiled, with a silently wrong
+;; gradient.  Refused under --differentiate, naming both parameters.  The forward kernel is fine
+;; (TEST-EXPECT: PASS); renaming a_grad (to b, as the message says) differentiates.
+
+(def-kernel two_inputs (a a_grad &out y)
+  (declare #'((vector float :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ a i) (~ a_grad i)))))

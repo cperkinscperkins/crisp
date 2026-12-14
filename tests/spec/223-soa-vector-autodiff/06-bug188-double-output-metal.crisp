@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 8 18
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 output-elem=double group=4 atol=1e-2 expect.a=8.0
+;;
+;; BUG 188 regression (found in 223 on 222/09; not soa-specific).  A FLOAT vector input, a DOUBLE
+;; output: the adjoint chain is double (endeavour 124 C), a_GRAD is (vector float).  The backward's
+;; scatter was an 8-byte atom.add.f64 at a_GRAD + 4i -- clobbering the neighbour, misaligned at odd
+;; i.  It must narrow first: cvt.rn.f32.f64, then atom.add.f32.
+;;     out = 2 a^2  =>  d/da = 4a;  at element 1 (a=2, an odd index): 8.
+;; The harness fills a with 0 1 2 3: out = 0 2 8 18.
+
+(def-kernel vec_f_to_d (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector double :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* 2.0d0 (to-double (* (~ a i) (~ a i)))))))

@@ -2,7 +2,8 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER out: 0 2 4 6
-;; SKIP-WITH[--differentiate]: "222 D12: soa-vector A|D is not implemented yet (its own endeavour) -- a soa-vector input is not seen as differentiable"
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=1.0 expect.sv.w=1.0
+;;   (223) out = x + w: d/dx = d/dw = 1 at every element.
 ;;
 ;; Endeavour 222, step 4: (m~ sv i) reads element i of member m's field array (D3: it is
 ;; (~ (m~ sv) i), the vector lowering).  The harness fills every field array with 0 1 2 3

@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=2.5 expect.sv.w=3.0
+;;
+;; Endeavour 223: member VIEWS.  (m~ sv) is member m's whole field array, an ordinary vector
+;; (222 D2), walked here by loop-vector-stride.  138's rule makes the adjoint of a view the same
+;; view of the adjoint, so (w~ sv)'s adjoint is (w~ sv_GRAD).  out = x*w, so at element 2
+;; (x=3, w=2.5): d/dx = w = 2.5, d/dw = x = 3.  The harness fills every field with 0 1 2 3: out = 0 1 4 9.
+;; This is the single-output twin of 222/07 (two &outs, one ulong, which VERIFY-AUTODIFF cannot read).
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_view_mul (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact-offset)
+              &out (vector float :address-space :global :align :compact)))
+  (let ((xs (x~ sv))
+        (ws (w~ sv)))
+    (loop-vector-stride ws (i)
+      (set! (~ out i) (* (~ xs i) (~ ws i))))))

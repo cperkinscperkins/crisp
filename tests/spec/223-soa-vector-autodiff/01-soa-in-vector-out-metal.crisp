@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 4 10 18
+;; VERIFY-AUTODIFF: soa=sv sv.x=[1.0 2.0 3.0 4.0] sv.w=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 atol=1e-2 expect.sv.x=6.0 expect.sv.w=3.0
+;;
+;; On metal, the gradient at element 2 (x=3): d/dx = 2x = 6, d/dw = 3, each against finite
+;; differences of the forward AND against those values.
+;;
+;; Endeavour 223, step 1: the smallest differentiable soa-vector kernel.  A soa-vector input,
+;; a plain float vector output, member reads only.  out = x*x + 3w -- nonlinear in x, linear in
+;; w, so the two members' gradients differ:  d out_i / d x_i = 2 x_i,  d out_i / d w_i = 3.
+;;
+;; The harness fills every field array with 0 1 2 3, so out = 0 4 10 18.
+;;
+;; Under --differentiate the backward is expected to be (Option A: the gradient soa-vector has
+;; the SAME struct and layout as the input -- the same view over a gradient buffer):
+;;     soa_sq_grad (sv out out_grad &out sv_grad)
+;;     sv_grad.x[i] = 2 x[i] out_grad[i]      sv_grad.w[i] = 3 out_grad[i]
+;; 02 is that backward written by hand.  The on-metal gradient check is added once the harness
+;; grammar takes a soa-vector input (step 3 of the plan).
+
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_sq (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (x~ sv i) (x~ sv i)) (* 3.0 (w~ sv i))))))
