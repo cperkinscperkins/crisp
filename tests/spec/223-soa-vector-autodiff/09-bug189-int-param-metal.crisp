@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-vec=4 group=4 atol=1e-2 expect.a=2.0
+;;
+;; BUG 189 regression (found in 223 on 222/14; not soa-specific).  A sub-function with an ACTIVE
+;; INTEGER parameter, called from a FLOAT-chain kernel.  SCALE-BY_GRAD returns n's delta as DOUBLE
+;; (a ulong's adjoint); accumulating it into the caller's FLOAT adjoint of i was "Expected FLOAT but
+;; inferred DOUBLE".  The call boundary now narrows that delta (it is dead here: i is an index).
+;;     out = a * i  =>  d/da = i;  at element 2: 2.
+;; The harness fills a with 0 1 2 3: out = 0 1 4 9.
+
+(def-function scale-by (x n)
+  (declare #'(float ulong => float))
+  (* x (to-float n)))
+
+(def-kernel bug189_int_param (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (scale-by (~ a i) i))))

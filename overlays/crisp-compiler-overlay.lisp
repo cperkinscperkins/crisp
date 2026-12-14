@@ -1800,3 +1800,194 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                                         `((let (,@all-reassembly)
                                             ,(%ad-assemble-primal-replay forward-bindings replay-statements
                                                                          backward-walk))))))))))))))
+
+;;; ===================================================================
+;;; BUG 189 (found in endeavour 223): a sub-function whose _GRAD companion types
+;;; a seed or a returned delta differently from the caller's adjoint chain.
+;;; An integer RETURN (ulong -> DOUBLE T_GRAD) or an active integer PARAM
+;;; (ulong -> DOUBLE delta) met a FLOAT-chain caller: overload mismatch on the
+;;; seed, "Expected FLOAT but inferred DOUBLE" on the delta accumulation; and a
+;;; FLOAT T_GRAD met a DOUBLE-chain caller: overload mismatch.
+;;; Fix: %emit-sub-fn-backward converts at the call boundary, reading the types
+;;; from the companion's OWN signatures in *function-table* -- each seed to the
+;;; T_GRAD<i> type, and a DOUBLE delta to FLOAT where the caller's adjoint is
+;;; FLOAT.  (A FLOAT delta into a DOUBLE adjoint already widens implicitly.)
+;;; The registry (*differentiable-functions*) is keyed by NAME, so it cannot say
+;;; which overload is called (001/03: int and long ADD-TWO); a position whose
+;;; type differs across the companion's overloads converts nothing, as before.
+;;; ===================================================================
+
+;; src/autodiff.lisp
+(defun %189-scalar-adj-kind (type-spec)
+  "BUG 189: :DOUBLE or :FLOAT when TYPE-SPEC is the scalar adjoint type double / float (any
+   package -- crisp.compiler shadows both names), else NIL (a struct, tensor, or unknown type,
+   which the boundary conversion leaves alone)."
+  (when (and type-spec (symbolp type-spec))
+    (cl:cond
+      ((string-equal (symbol-name type-spec) "DOUBLE") :double)
+      ((string-equal (symbol-name type-spec) "FLOAT") :float)
+      (t nil))))
+
+;; src/autodiff.lisp
+(defun %189-agreed-kind (kinds)
+  "BUG 189: the one scalar adjoint kind shared by every element of KINDS (one per companion
+   overload), or NIL when KINDS is empty, has a NIL, or disagrees."
+  (and kinds
+       (car kinds)
+       (every (lambda (k) (eq k (car kinds))) (cdr kinds))
+       (car kinds)))
+
+;; src/autodiff.lisp
+(defun %189-companion-boundary-kinds (bkwd-fn n-seeds n-deltas)
+  "BUG 189: the companion BKWD-FN's boundary types, read from its compiled signatures in
+   *function-table*.  Returns (values SEED-KINDS DELTA-KINDS): for seed i the kind
+   (%189-scalar-adj-kind) of its T_GRAD<i> parameter, for delta j that of its j-th return type
+   -- each :DOUBLE / :FLOAT when every overload of BKWD-FN agrees, else NIL (convert nothing).
+   An unregistered companion gives all NILs."
+  (let ((sigs (and bkwd-fn (gethash bkwd-fn *function-table*))))
+    (flet ((seed-kind (sig i)
+             (let* ((want (format nil "T_GRAD~A" i))
+                    (pd (find-if (lambda (p)
+                                   (let ((nm (parameter-def-name p)))
+                                     (and (symbolp nm) (string-equal (symbol-name nm) want))))
+                                 (function-signature-parameters sig))))
+               (and pd (%189-scalar-adj-kind (parameter-def-type pd)))))
+           (delta-kind (sig j)
+             (%189-scalar-adj-kind (nth j (function-signature-return-types sig)))))
+      (values
+       (loop for i from 0 below n-seeds
+             collect (and sigs (%189-agreed-kind (mapcar (lambda (s) (seed-kind s i)) sigs))))
+       (loop for j from 0 below n-deltas
+             collect (and sigs (%189-agreed-kind (mapcar (lambda (s) (delta-kind s j)) sigs))))))))
+
+;; src/autodiff.lisp
+(defun %189-caller-adj-double-p (arg)
+  "BUG 189: T when the CALLER's adjoint of ARG is DOUBLE.  The kernel walk zeroes a kernel INPUT's
+   adjoint at (or (%ad-promotes-to-double-p in-type) any-output-double) and every other adjoint at
+   the chain type (%gbw-assemble-backward), and the sub-function walk zeroes all of them at its
+   chain type.  So: the chain type (*ad-any-output-double*), or a kernel input param (from
+   *195-ad-param-types*, bound by generate-backward-walk) whose own adjoint promotes to double."
+  (let ((param (and (symbolp arg) (assoc arg *195-ad-param-types*))))
+    (and (or *ad-any-output-double*
+             (and param (%ad-promotes-to-double-p (cdr param))))
+         t)))
+
+;; src/autodiff.lisp
+(defun %189-seed-at-companion-kind (form kind)
+  "BUG 189: the caller's seed FORM (an adjoint at the caller's chain type) as the companion's
+   T_GRAD of KIND: (to-double FORM) for :DOUBLE under a FLOAT chain (an integer / double return),
+   (to-float FORM) for :FLOAT under a DOUBLE chain, else FORM (incl. KIND NIL: unknown)."
+  (cl:cond
+    ((and (eq kind :double) (not *ad-any-output-double*))
+     (log:debug "BUG 189: seed ~s widened to the companion's DOUBLE T_GRAD" form)
+     `(to-double ,form))
+    ((and (eq kind :float) *ad-any-output-double*)
+     (log:debug "BUG 189: seed ~s narrowed to the companion's FLOAT T_GRAD" form)
+     `(to-float ,form))
+    (t form)))
+
+;; src/autodiff.lisp
+(defun %189-delta-at-caller-type (delta kind arg)
+  "BUG 189: the returned DELTA (of KIND per the companion's signatures) as it is accumulated into
+   ARG's caller-side adjoint: (to-float DELTA) when KIND is :DOUBLE and that adjoint is FLOAT
+   (set! does not narrow a (+ float double)), else DELTA."
+  (cl:cond
+    ((and (eq kind :double) (not (%189-caller-adj-double-p arg)))
+     (log:debug "BUG 189: DOUBLE delta ~s for ~s narrowed to the caller's FLOAT adjoint" delta arg)
+     `(to-float ,delta))
+    (t delta)))
+
+;; src/autodiff.lisp
+(defun %emit-sub-fn-backward (fn args bkwd-fn t-adj-forms n-fp pkg emit-fn local-adj-fn &optional (sym-prefix "BW"))
+  "Emits the call to BKWD-FN and routes returned deltas / passed-through
+   &out grad-tensors per the AD convention.
+
+   - Scalar arg: one delta from multi-value return → accumulated into
+     (local-adj arg).
+   - Record/struct arg (looked up via *record-param-field-adjs*): N deltas
+     in declaration order → accumulated into each per-field synth adj.
+   - Tensor arg (identified via fn's :tensor-param-indices registry slot):
+     pairs with an &out arg in the call.  The kernel's corresponding
+     `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside
+     the sub-fn body.  No scalar delta to accumulate.
+
+   BUG 189: the call boundary converts between the caller's adjoint chain and
+   the companion's types, read from BKWD-FN's signatures
+   (%189-companion-boundary-kinds): each seed is passed at its T_GRAD type
+   (%189-seed-at-companion-kind) and a DOUBLE delta is narrowed into a FLOAT
+   caller adjoint (%189-delta-at-caller-type).  A position the companion's
+   overloads disagree on converts nothing, as before.
+
+   The call is emitted whenever there's any accumulation OR any tensor
+   arg (the tensor case writes via &out, not via accumulation, but the
+   call itself still needs to happen)."
+  (multiple-value-bind (seed-kinds delta-kinds)
+      (%189-companion-boundary-kinds bkwd-fn (length t-adj-forms) n-fp)
+   (let* ((info (and fn (gethash fn *differentiable-functions*)))
+          (tensor-indices (and info (getf info :tensor-param-indices)))
+          (has-tensor-args (consp tensor-indices))
+          (t-adj-forms (loop for form in t-adj-forms
+                             for kind in seed-kinds
+                             collect (%189-seed-at-companion-kind form kind)))
+          (deltas (loop for i from 0 below n-fp
+                        collect (intern (format nil "%~A_D~a" sym-prefix i) pkg)))
+          (accum-forms nil)
+          (delta-idx 0))
+     (log:debug "BUG 189: ~a backward call ~a: seed-kinds=~s delta-kinds=~s chain-double=~a"
+                fn bkwd-fn seed-kinds delta-kinds *ad-any-output-double*)
+     (dolist (arg args)
+       (cond
+        ;; Record arg with per-field adjs: distribute the next N deltas
+        ;; across the arg's fields in declaration order (alist iteration).
+        ((and (symbolp arg)
+              *record-param-field-adjs*
+              (gethash arg *record-param-field-adjs*))
+          (let ((field-alist (gethash arg *record-param-field-adjs*)))
+            (loop for (field-name-str . field-adj-sym) in field-alist
+                    when (< delta-idx n-fp)
+                  do (push `(set! ,field-adj-sym
+                                  (+ ,field-adj-sym ,(nth delta-idx deltas)))
+                           accum-forms)
+                    (incf delta-idx))))
+        ;; Scalar symbol arg: single delta accumulation, converted to the
+        ;; caller's adjoint type at the boundary (BUG 189).
+        ((symbolp arg)
+          (when (< delta-idx n-fp)
+                (push `(set! ,(funcall local-adj-fn arg)
+                             (+ ,(funcall local-adj-fn arg)
+                                ,(%189-delta-at-caller-type (nth delta-idx deltas)
+                                                            (nth delta-idx delta-kinds)
+                                                            arg)))
+                      accum-forms)
+                (incf delta-idx)))
+        (t nil)))
+     (setf accum-forms (nreverse accum-forms))
+     (cond
+      ;; Tensor-arg case: emit the call with grad-tensors appended.
+      ;; The grad-tensor for each tensor arg is the kernel-side `<arg>_GRAD`
+      ;; symbol (convention used at the kernel level for grad-out cells).
+      ;; `&out` appears in the signature, not the call form.
+      (has-tensor-args
+        (let* ((grad-args
+                (loop for i in tensor-indices
+                      for arg = (nth i args)
+                        when (symbolp arg)
+                      collect (intern (format nil "~A_GRAD" (symbol-name arg))
+                                      (symbol-package arg))))
+               (call-form `(,bkwd-fn ,@args ,@t-adj-forms ,@grad-args)))
+          (cond
+           ;; Has scalar deltas too: multi-value bind, then accumulate, plus call.
+           ((or accum-forms (> n-fp 0))
+             (funcall emit-fn
+               `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
+                  (let (,(append deltas (list call-form)))
+                    ,@accum-forms))))
+           ;; Tensor-only: just emit the call as a statement.
+           (t (funcall emit-fn call-form)))))
+      ;; No tensors, has scalar accumulations: existing multi-value-bind path.
+      (accum-forms
+        (funcall emit-fn
+          `(let (,@(mapcar (lambda (d) `(,d ,(%ad-zero *ad-any-output-double*))) deltas))
+             (let (,(append deltas (list `(,bkwd-fn ,@args ,@t-adj-forms))))
+               ,@accum-forms))))
+      (t nil)))))

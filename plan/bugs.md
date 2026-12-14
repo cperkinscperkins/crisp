@@ -5205,20 +5205,33 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         -- the bug's real effect.  Corpus (--differentiate, 1358): only 222/07 and 222/09 changed.
 
 
-[ ] 189 A SUB-FUNCTION WITH AN ACTIVE INTEGER PARAMETER, OR AN INTEGER RETURN, CANNOT BE CALLED FROM A FLOAT-CHAIN DIFFERENTIABLE KERNEL.
-        Found in 223 (222/14's length-of), NOT soa-specific.  Two repros (plain floats / vectors):
+[x] 189 A SUB-FUNCTION WITH AN ACTIVE INTEGER PARAMETER, OR AN INTEGER RETURN, CANNOT BE CALLED FROM A FLOAT-CHAIN DIFFERENTIABLE KERNEL.
+        Found in 223 (222/14's length-of), NOT soa-specific.  Three shapes (plain floats / vectors):
           (a) ACTIVE ulong PARAM:  (def-function scale-by (x n) #'(float ulong => float) (* x (to-float n)))
               called as (scale-by (~ a i) i)  ->  "Type mismatch! Expected FLOAT but inferred DOUBLE."
-              SCALE-BY_GRAD returns n's adjoint as DOUBLE (%ad-scalar-adjoint-type of ulong); the kernel's
-              %emit-sub-fn-backward binds the deltas to (%ad-zero *ad-any-output-double*) = FLOAT.
+              SCALE-BY_GRAD returns n's adjoint as DOUBLE (%ad-scalar-adjoint-type of ulong), accumulated
+              into the kernel's FLOAT adjoint of i.
           (b) ulong RETURN:  (def-function len-of (v) #'((vector float ..) => ulong) (length~ v)) called as
               (to-float (len-of a))  ->  "No matching function overload found for 'LEN-OF_GRAD' with
               argument types (TENSOR.. FLOAT TENSOR..)".  LEN-OF_GRAD declares T_GRAD0 DOUBLE (a ulong
-              return's adjoint); the float-chain kernel passes a FLOAT adjoint.
-        The comment on %active-scalar-vars' fallback ("a spuriously-active int just gets a 0-gradient
-        slot") assumes the slot is harmless; under a float chain it is a type error.
-        CANDIDATE FIX (not agreed): convert at the call boundary in %emit-sub-fn-backward -- pass each
-        T_GRAD as the companion's declared type ((to-double adj) for an integer return) and bind/accept
-        each delta at the companion's return type, converting into the caller's adjoint type.  Needs the
-        companion's T_GRAD / return-adjoint types in the *differentiable-functions* entry.
-        Repros: put_temp_files_here/223/g5/intact.crisp (a), vlen.crisp (b).
+              return's adjoint); the float-chain kernel passed a FLOAT adjoint.
+          (c) the other direction: (a)'s SCALE-BY under a DOUBLE output -- the kernel's chain is double
+              (124 C), SCALE-BY_GRAD's T_GRAD0 is FLOAT -> "No matching ... 'SCALE-BY_GRAD' (FLOAT ULONG DOUBLE)".
+        Also, silently: a def-function companion whose own chain is double (a cell param's ulong slots)
+        calling a float sub-function failed to generate and was unregistered -- 052/23, 052/27, 081/07,
+        101/05, 101/06 each lost the kernel body's function-level _grad (unused, so nothing failed).
+        FIXED (223): %emit-sub-fn-backward converts at the call boundary, reading the types from the
+        companion's OWN signatures in *function-table* (%189-companion-boundary-kinds): each seed is
+        passed at its T_GRAD<i> type ((to-double s) / (to-float s)), and a DOUBLE delta is narrowed with
+        (to-float d) into a FLOAT caller adjoint (%189-caller-adj-double-p: chain type, or a kernel
+        input's own type).  A FLOAT delta into a DOUBLE adjoint widens implicitly and is left alone.
+        NOT from the *differentiable-functions* entry: it is keyed by NAME, so with overloads (001/03's
+        int and long ADD-TWO) it describes only the last one registered -- a first try that stored the
+        types there dropped 001/03's int ADD-THREE_GRAD.  A position the overloads disagree on converts
+        nothing, as before.
+        EVIDENCE: 223/09 (a), 10 (b), 11 (c) on L0 metal: analytical 2.0 / 1.0 / 3.0 = FD; all three
+        fail to compile with the fix removed (positive control).  --differentiate corpus (1358 specs) vs
+        before: 1352 byte-identical; the other 6 are the 5 recovered companions above (pure additions,
+        one function each, no backward kernel changed) and 222/14, whose error moves on to the implicit
+        template instantiation of SUM-XW.
+        Repros: put_temp_files_here/223/g5/intact.crisp (a), vlen.crisp (b), intact-dbl.crisp (c).

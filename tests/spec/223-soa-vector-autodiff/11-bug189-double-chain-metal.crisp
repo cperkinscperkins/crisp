@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=3 output-vec=4 output-elem=double group=4 atol=1e-2 expect.a=3.0
+;;
+;; BUG 189, the other direction.  The same SCALE-BY as 09, but a DOUBLE output, so the kernel's
+;; adjoint chain is double (endeavour 124 C) while SCALE-BY_GRAD's seed T_GRAD0 is FLOAT (a float
+;; return).  The call boundary narrows the seed with (to-float ...); the float a_GRAD then takes a
+;; narrowed f32 atomic (BUG 188).
+;;     out = double(a * i)  =>  d/da = i;  at element 3: 3.
+;; The harness fills a with 0 1 2 3: out = 0 1 4 9.
+
+(def-function scale-by (x n)
+  (declare #'(float ulong => float))
+  (* x (to-float n)))
+
+(def-kernel bug189_double_chain (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector double :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (to-double (scale-by (~ a i) i)))))

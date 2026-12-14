@@ -271,3 +271,32 @@ ONLY in the def-function-level `_grad` companion of the kernel body (now `&out s
 six record-slot deltas) and, in 04, 90 dead S_ADJ property-accessor instances -- no backward KERNEL
 changed.  Regression (--differentiate): 222 23/23, 223 8/8, 056 12/12, 103 2/2, 124 23/23,
 145 19/19, 137 5/5, 175 82/82.  Normal: 222 23/23, 223 8/8.  Unit 392/392.
+
+## BUG 189 fixed: the sub-function call boundary converts adjoint types (2026-12-13)
+
+222/14's `length-of` returns a ulong, so its companion's seed `T_GRAD0` is DOUBLE; a float-chain
+kernel passed a FLOAT adjoint.  Same class, three shapes, none soa-specific:
+
+| spec | shape | before | after (L0 metal) |
+|---|---|---|---|
+| 223/09 | active ulong PARAM, float chain | "Expected FLOAT but inferred DOUBLE" (delta) | 2.0 = FD |
+| 223/10 | ulong RETURN, float chain | no overload `LEN-OF_GRAD` (seed) | 1.0 = FD |
+| 223/11 | float return, DOUBLE chain | no overload `SCALE-BY_GRAD` (seed) | 3.0 = FD |
+
+`%emit-sub-fn-backward` (overlay) now reads the companion's OWN signatures from `*function-table*`:
+each seed goes in at its `T_GRAD<i>` type, and a DOUBLE delta is narrowed into a FLOAT caller
+adjoint.  First try stored the types in `*differentiable-functions*` -- keyed by NAME, so with
+overloads (001/03: int and long `ADD-TWO`) it described the wrong one and silently dropped 001/03's
+int `ADD-THREE_GRAD`; the corpus caught it.  Where overloads disagree, nothing is converted (as before).
+
+Evidence: positive control (fix removed: 09/10/11 all fail to compile).  Corpus vs E: 1352 identical;
+5 specs (052/23, 052/27, 081/07, 101/05, 101/06) each GAIN the kernel body's function-level `_grad`,
+which BUG 189 had silently unregistered (unused; pure additions); 222/14's error moves on.
+Regression under --differentiate: 052 21/21, 081 7/7, 101 6/6, 124 23/23, 222 23/23, 223 11/11.
+Unit 392/392.
+
+222/14 keeps its skip, now for ONE reason: the IMPLICIT instantiation of `sum-xw` (S deduced as
+`sample`) comes after the kernel's backward was built from the template's optimistic
+pre-registration.  A probe copy of 14 with an explicit `(gen-sum-xw sample)` passes on L0:
+x 1.0, w 1.0 = FD.  For comparison, a template over `(vector T ...)` is not deduced at all, even
+forward -- `gen-` is required there.
