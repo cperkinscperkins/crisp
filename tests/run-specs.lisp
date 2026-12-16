@@ -1609,8 +1609,9 @@
                             (return-from find-sig (getf kern :declared-signature)))))))))
         (flet ((plan-of (pname)
                  (let ((p (find pname sig :key (lambda (e) (getf e :name)) :test #'string-equal)))
-                   (or (and p (getf p :soa-layout))
-                       (error "VERIFY-AUTODIFF: no :soa-layout for parameter ~a of ~a in ~a."
+                   ;; Endeavour 224: a vector of structs (aos=) carries an :aos-layout instead.
+                   (or (and p (or (getf p :soa-layout) (getf p :aos-layout)))
+                       (error "VERIFY-AUTODIFF: no :soa-layout / :aos-layout for parameter ~a of ~a in ~a."
                               pname bwd-name (uiop:native-namestring meta-path))))))
           (loop for s in soas
                 collect (cons s (list :fwd (plan-of s)

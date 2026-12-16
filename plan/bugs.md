@@ -5314,3 +5314,79 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         FIX (agreed, overlay, 224 build r3): set!'s %analyze-set!-call-accessor sub-case 2b' --
         (m~ sv i) on a soa-vector goes through %222-soa-member-access in :write mode
         (%224-soa-member-set-target).  224/02 passes on L0 metal; p10 compiles.  Pending the fold.
+
+[ ] 194 A|D OF A CELL OF A STRUCT GAVE A WRONG GRADIENT, SILENTLY.  NOW REFUSED.
+        Found in 224 (probe p8; 052/19 and 052/21 read in their backward IR).  A read of a whole
+        cell-of-struct element, (~ c) -- including (x~ (~ c)) -- gave the struct ONE scalar adjoint:
+        the members' adjoints were summed and stored, as one float, into the FIRST member of c_GRAD;
+        the other members' gradients were never written.  It compiled, and 052/19 and /21 were
+        compile-only checks, so nothing noticed.
+        224 refuses it (%224-refuse-whole-struct-element-access, "is a cell of a struct, and A|D does
+        not differentiate a cell of a struct yet"); 052/19, 052/21 and 224/errors/02 expect that.
+        FIX (not done): give a cell of a struct the member treatment a vector of structs has (224):
+        (m~ (~ c)) as a member read with a per-member atomic into c_GRAD -- a cell member view, as
+        (m~ v) is a strided vector view.
+
+[ ] 195 A HANDLE TYPE FIRST MET IN A BACKWARD KERNEL'S MARSHALL IS REGISTERED WITHOUT ITS IR.
+        Found in 224 (a vector of COMPLEX_FLOAT_ADJ, the gradient of a vector of complex).
+        %ensure-storage-struct-instantiated (called by %marshall-tensor during the backward's pass-1
+        scan) EVALs the tensor instance: it is registered in *crisp-structs* but its accessor
+        functions are never compiled into the module, and every later request finds it "already
+        instantiated".  The module then DECLARES parent__tensor_..._adj / length__... without defining
+        them: L0 zeKernelCreate fails with 0x78000018 (ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).
+        Any other handle type seen first in a backward kernel would do the same; float tensors escape
+        because the forward kernel instantiated them first.
+        Worked around for the AoS gradient type (224: %224-aos-adjoint-type instantiates it through
+        valid-parameterized-type-p, into the module, where it is made).  General fix (not done): make
+        %ensure-storage-struct-instantiated compile into the module when there is one, as
+        %instantiate-template-if-needed does.
+
+[ ] 196 A TEMPLATE STRUCT INSTANCE USED ONLY AS A VECTOR'S ELEMENT TYPE IS NEVER INSTANTIATED.
+        Found in 224 (probe p11).  (vector (complex float) ..) as a parameter, with no gen-complex and
+        no read of an element, then (set! (real~ (~ zs i)) x): "Unknown struct type '(COMPLEX FLOAT)'
+        during member lookup".  The TENSOR template auto-specializes for ((COMPLEX FLOAT) 1 ..) and
+        mangling records the token, but COMPLEX itself is not instantiated, so valid-type-p says T and
+        nothing is registered.  A soa-vector parameter of the same instance does instantiate it.
+        With a (gen-complex float) it works.
+        FIX (224, overlay): a def-kernel's declared types (%validate-kernel-parameters -- the kernel is
+        exploded before register-function-signature sees it) and a def-function's
+        (register-function-signature) instantiate every template struct instance they name
+        (%224-instantiate-signature-structs).  Pending the fold.
+
+[ ] 197 A UNARY MINUS, (- a), DIFFERENTIATED WITH THE WRONG SIGN.
+        Found in 224 (a complex-neg inlined by the scalarizer); general.  %handle-math-and-trig-backward's
+        rule for - read (- a) as the binary (- a b) with b = NIL -- and NIL is a SYMBOL -- so a got +adj
+        and a phantom nil_adj (declared, never read) got -adj.  (* 3.0 (- x)) differentiated to +3.
+        No spec differentiated a unary minus on metal.  FIX (224, overlay): its own rule, d/da = -1;
+        (+ a) and (- a b) no longer mint nil_adj.  224/12 passes VERIFY-AUTODIFF (-3).  Pending the fold.
+
+[ ] 198 MATH CODEGEN (sin cos exp log log2 tan asin acos atan pow atan2) DIES WHEN ITS OPERAND IS A CALL.
+        Found in 224 ((exp (real~ z)), (atan2 (imag~ z) (real~ z))).  def-unary-math-codegen and
+        def-binary-math-codegen look the operand type up with (gethash type *crisp-types*); a CALL's
+        type is its return-type LIST, (FLOAT), so the lookup was NIL: "NIL is not of type CRISP-TYPE".
+        sqrt and abs (another path) were fine; so was (exp x) of a variable.  FIX (224, overlay): the
+        methods redefined through %224-def-unary-math-codegen / %224-def-binary-math-codegen with a
+        by-name lookup that unwraps a one-element list (%224-crisp-type-by-name).  To fold: change the
+        two src macros.
+
+[ ] 199 A TEMPLATE STRUCT CONSTRUCTED INSIDE A FUNCTION CALLS A CONSTRUCTOR WRAPPER THAT IS NEVER COMPILED.
+        Found in 224 (make-complex in the prelude's conjugate, complex-mul, ...).  (make-S :a .. :b ..)
+        for a template instance resolves to MAKE-S_T_WRAPPER, and both template instantiation paths
+        (%instantiate-template-if-needed, ensure-template-instantiation) EVAL every _WRAPPER and never
+        compile it -- right when it has compile-time fields (a type-spec maps to void), wrong when it
+        has none: the module declared make_complex_float_wrapper_float_float and never defined it, and
+        L0 refused the module (ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).  Compile-only specs never
+        noticed (a declaration still "compiles").  FIX (224, overlay): skip only a wrapper with a :c-t
+        parameter (%224-wrapper-has-ct-params-p).  Pending the fold.
+
+[ ] 200 A STRUCT PASSED BY VALUE TO A SUB-FUNCTION GOT A ZERO GRADIENT.
+        Found in 224 (probe p15; endeavour 101's path).  The companion returns one delta per float leaf
+        of a struct argument ({float, float} for a complex), but %emit-sub-fn-backward knew only RECORD
+        arguments' per-field adjoints: it bound the deltas, added ONE to a scalar <arg>_adj that nothing
+        read, and z_GRAD was assembled from z_real_adj / z_imag_adj, still 0.  No spec checked a struct
+        argument's gradient on metal.  FIX (224, overlay): an argument with a struct shadow
+        (*struct-kernel-param-shadows*) gets its deltas in declaration order (%224-shadow-leaf-adjs).
+        224/20 passes VERIFY-AUTODIFF (6, 3).  Pending the fold.
+        Still open: a TEMPLATE function with a struct parameter is pre-registered with one delta per
+        parameter (BUG 190's mechanism), so the count is short; 224 inlines templates under
+        --differentiate (the scalarizer), which sidesteps it for complex.

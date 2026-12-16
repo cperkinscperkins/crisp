@@ -10,17 +10,11 @@
 ;; At element 2 (a=3, b=2.5): 3.5 and 5.0.
 ;; The harness fills a and b with 0 1 2 3, so zs.real = i^2 = 0 1 4 9 and zs.imag = 3i = 0 3 6 9.
 ;;
-;; `complex` is defined here until step 2 makes it built in.
-
-(with-template-type (T)
-  (def-struct complex (real T) (imag T)))
-
 (def-kernel cplx_soa_out (a b &out zs)
   (declare #'((vector float :address-space :global :align :compact)
               (vector float :address-space :global :align :compact)
               &out (soa-vector (complex float) :address-space :global :align :compact))
            (global-size :set-to 4))
-  (gen-complex float)
   (let ((i (get-global-id 0))
         (ai (~ a i))
         (bi (~ b i)))

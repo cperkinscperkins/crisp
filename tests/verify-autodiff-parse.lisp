@@ -300,6 +300,8 @@
                               Without this, dotted-name parents are treated as
                               records (SROA'd into per-field plain args).
      soa=<name,name,...>      Endeavour 223.  Comma-separated soa-vector input names.
+     aos=<name,...>           Endeavour 224.  The same, for a vector of structs input (members
+                              interleaved); output-aos=NAME:LENGTH likewise.
                               Members are dotted vectors in the struct's member
                               order (sv.x=[..] sv.w=[..]), all the same length;
                               at.<name>=I perturbs every member at element I and
@@ -441,7 +443,7 @@
                 (cond ((string-equal val-str "double") (setf output-elem :double))
                       ((string-equal val-str "float") (setf output-elem nil))
                       (t (error "VERIFY-AUTODIFF: output-elem must be float|double, got ~A" val-str))))
-               ((string= key "output-soa")
+               ((or (string= key "output-soa") (string= key "output-aos"))   ; 224: output-aos alias
                 ;; Endeavour 223: the output is a soa-vector NAME of LENGTH elements.  f is the
                 ;; sum of every member's every element (the all-ones-seed convention of
                 ;; output-vec), and the seed NAME_GRAD is all ones in every member.
@@ -454,7 +456,9 @@
                       (error "VERIFY-AUTODIFF: output-soa must be NAME:LENGTH with a positive integer LENGTH, got ~A"
                              val-str))
                     (setf output-soa (cons nm n)))))
-               ((string= key "soa")
+               ;; Endeavour 224: aos= (a vector of structs) is spelled like soa=; the layout the
+               ;; compiler records for the parameter (:aos-layout) tells the two apart.
+               ((or (string= key "soa") (string= key "aos"))
                 ;; Endeavour 223: comma-separated soa-vector input names.  Each one's members
                 ;; are given as dotted vectors (sv.x=[..] sv.w=[..]); at.<name>=I perturbs EVERY
                 ;; member at element I, and expect.<name>.<member> checks one member.

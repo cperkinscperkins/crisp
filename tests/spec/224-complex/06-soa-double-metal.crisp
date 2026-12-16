@@ -12,15 +12,9 @@
 ;; double members are unchanged by promotion, and the runner reads them as doubles.
 ;; The harness fills each member array with 0 1 2 3, so out = i^2 = 0 1 4 9.
 ;;
-;; `complex` is defined here until step 2 makes it built in.
-
-(with-template-type (T)
-  (def-struct complex (real T) (imag T)))
-
 (def-kernel cplx_soa_double (zs &out out)
   (declare #'((soa-vector (complex double) :address-space :global :align :compact)
               &out (vector double :address-space :global :align :compact))
            (global-size :set-to 4))
-  (gen-complex double)
   (let ((i (get-global-id 0)))
     (set! (~ out i) (* (real~ zs i) (imag~ zs i)))))

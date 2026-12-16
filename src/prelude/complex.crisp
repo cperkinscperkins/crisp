@@ -1,0 +1,174 @@
+;;;; complex.crisp -- Crisp's built-in complex numbers (endeavour 224).
+;;;;
+;;;; Registered by the compiler at initialize-compiler (%224-register-builtin-complex), before any
+;;;; user source.  Everything here is a TEMPLATE: nothing is compiled until a kernel uses it, so a
+;;;; kernel that never mentions complex compiles exactly as before.  It is ordinary Crisp; the same
+;;;; definitions could be passed as a library file instead.
+;;;;
+;;;; (complex T) is a struct of two T, real then imag -- the interleaved layout of C's float complex,
+;;;; std::complex<float>, cuFloatComplex and numpy's complex64.  T is float (complex64) or double
+;;;; (complex128); 16-bit members are not supported yet (BUG 192, the host struct).
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+;; If z = a + bi, (conjugate z) = a - bi.
+(with-template-type (T)
+  (def-function conjugate (z)
+    (declare #'((complex T) => (complex T)))
+    (make-complex :real (real~ z) :imag (- (imag~ z)))))
+
+;; |z|^2 = a^2 + b^2 -- no square root; the cheap one, and differentiable at 0.
+(with-template-type (T)
+  (def-function magnitude-squared (z)
+    (declare #'((complex T) => T))
+    (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z)))))
+
+;; |z| = sqrt(a^2 + b^2).  Its gradient is z / |z|, undefined at z = 0.
+(with-template-type (T)
+  (def-function magnitude (z)
+    (declare #'((complex T) => T))
+    (sqrt (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z))))))
+
+;; arg z = atan2(b, a), in (-pi, pi].
+(with-template-type (T)
+  (def-function phase (z)
+    (declare #'((complex T) => T))
+    (atan2 (imag~ z) (real~ z))))
+
+;;;; ---- Arithmetic (step 3) --------------------------------------------------------------------
+;;;; An arithmetic operator with a struct operand of type S calls the function named after S and
+;;;; the operator (compiler convention, endeavour 224):
+;;;;   (+ z w) complex-add   (- z w) complex-sub   (* z w) complex-mul   (/ z w) complex-div
+;;;;   (- z)   complex-neg
+;;;;   (* z x) complex-mul-scalar    (* x z) complex-scalar-mul   -- x a real of the same T
+;;;;   and likewise -add / -sub / -div with a real on either side.
+;;;; So (* a (+ z w)) is ordinary Crisp, and a user struct (dual numbers, quaternions) gets the same
+;;;; operators by defining dual-add, dual-mul, ...
+
+(with-template-type (T)
+  (def-function complex-add (z w)
+    (declare #'((complex T) (complex T) => (complex T)))
+    (make-complex :real (+ (real~ z) (real~ w)) :imag (+ (imag~ z) (imag~ w)))))
+
+(with-template-type (T)
+  (def-function complex-sub (z w)
+    (declare #'((complex T) (complex T) => (complex T)))
+    (make-complex :real (- (real~ z) (real~ w)) :imag (- (imag~ z) (imag~ w)))))
+
+;; (a+bi)(c+di) = (ac - bd) + (ad + bc)i
+(with-template-type (T)
+  (def-function complex-mul (z w)
+    (declare #'((complex T) (complex T) => (complex T)))
+    (make-complex :real (- (* (real~ z) (real~ w)) (* (imag~ z) (imag~ w)))
+                  :imag (+ (* (real~ z) (imag~ w)) (* (imag~ z) (real~ w))))))
+
+;; (a+bi)/(c+di) = ((ac + bd) + (bc - ad)i) / (c^2 + d^2).  The textbook formula: it overflows for
+;; |w| beyond sqrt(max float) where Smith's algorithm would not.
+(with-template-type (T)
+  (def-function complex-div (z w)
+    (declare #'((complex T) (complex T) => (complex T)))
+    (let ((den (+ (* (real~ w) (real~ w)) (* (imag~ w) (imag~ w)))))
+      (make-complex :real (/ (+ (* (real~ z) (real~ w)) (* (imag~ z) (imag~ w))) den)
+                    :imag (/ (- (* (imag~ z) (real~ w)) (* (real~ z) (imag~ w))) den)))))
+
+(with-template-type (T)
+  (def-function complex-neg (z)
+    (declare #'((complex T) => (complex T)))
+    (make-complex :real (- (real~ z)) :imag (- (imag~ z)))))
+
+;; complex (op) real, and real (op) complex
+(with-template-type (T)
+  (def-function complex-add-scalar (z x)
+    (declare #'((complex T) T => (complex T)))
+    (make-complex :real (+ (real~ z) x) :imag (imag~ z))))
+
+(with-template-type (T)
+  (def-function complex-scalar-add (x z)
+    (declare #'(T (complex T) => (complex T)))
+    (make-complex :real (+ x (real~ z)) :imag (imag~ z))))
+
+(with-template-type (T)
+  (def-function complex-sub-scalar (z x)
+    (declare #'((complex T) T => (complex T)))
+    (make-complex :real (- (real~ z) x) :imag (imag~ z))))
+
+(with-template-type (T)
+  (def-function complex-scalar-sub (x z)
+    (declare #'(T (complex T) => (complex T)))
+    (make-complex :real (- x (real~ z)) :imag (- (imag~ z)))))
+
+(with-template-type (T)
+  (def-function complex-mul-scalar (z x)
+    (declare #'((complex T) T => (complex T)))
+    (make-complex :real (* (real~ z) x) :imag (* (imag~ z) x))))
+
+(with-template-type (T)
+  (def-function complex-scalar-mul (x z)
+    (declare #'(T (complex T) => (complex T)))
+    (make-complex :real (* x (real~ z)) :imag (* x (imag~ z)))))
+
+(with-template-type (T)
+  (def-function complex-div-scalar (z x)
+    (declare #'((complex T) T => (complex T)))
+    (make-complex :real (/ (real~ z) x) :imag (/ (imag~ z) x))))
+
+;; x / (c+di) = x (c - di) / (c^2 + d^2)
+(with-template-type (T)
+  (def-function complex-scalar-div (x z)
+    (declare #'(T (complex T) => (complex T)))
+    (let ((den (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z)))))
+      (make-complex :real (/ (* x (real~ z)) den) :imag (/ (- (* x (imag~ z))) den)))))
+
+;;;; ---- Transcendentals (step 4) ---------------------------------------------------------------
+;;;; (exp z), (log z), (sqrt z), (sin z), (cos z) and (abs z) on a complex call complex-exp, ...,
+;;;; complex-abs.  Principal branches, as C99 / numpy: log and sqrt cut along the negative real
+;;;; axis; (phase z) is in (-pi, pi].
+
+;; |z|, as numpy's abs and C++'s std::abs.
+(with-template-type (T)
+  (def-function complex-abs (z)
+    (declare #'((complex T) => T))
+    (sqrt (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z))))))
+
+;; e^(a+bi) = e^a (cos b + i sin b)
+(with-template-type (T)
+  (def-function complex-exp (z)
+    (declare #'((complex T) => (complex T)))
+    (let ((ea (exp (real~ z))))
+      (make-complex :real (* ea (cos (imag~ z))) :imag (* ea (sin (imag~ z)))))))
+
+;; log z = log|z| + i atan2(b, a)
+(with-template-type (T)
+  (def-function complex-log (z)
+    (declare #'((complex T) => (complex T)))
+    (make-complex :real (log (sqrt (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z)))))
+                  :imag (atan2 (imag~ z) (real~ z)))))
+
+;; sqrt z = sqrt((|z| + a)/2) + i sgn(b) sqrt((|z| - a)/2), sgn(b) = -1 for b < 0 else 1.
+;; Its derivative 1/(2 sqrt z) is unbounded at z = 0.
+(with-template-type (T)
+  (def-function complex-sqrt (z)
+    (declare #'((complex T) => (complex T)))
+    (let ((r (sqrt (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z))))))
+      (let ((re (sqrt (* (as T 0.5) (+ r (real~ z)))))
+            (im (sqrt (* (as T 0.5) (- r (real~ z))))))
+        (make-complex :real re :imag (if (< (imag~ z) (as T 0.0)) (- im) im))))))
+
+;; sin(a+bi) = sin a cosh b + i cos a sinh b
+(with-template-type (T)
+  (def-function complex-sin (z)
+    (declare #'((complex T) => (complex T)))
+    (let ((ep (exp (imag~ z)))
+          (em (exp (- (imag~ z)))))
+      (make-complex :real (* (sin (real~ z)) (* (as T 0.5) (+ ep em)))
+                    :imag (* (cos (real~ z)) (* (as T 0.5) (- ep em)))))))
+
+;; cos(a+bi) = cos a cosh b - i sin a sinh b
+(with-template-type (T)
+  (def-function complex-cos (z)
+    (declare #'((complex T) => (complex T)))
+    (let ((ep (exp (imag~ z)))
+          (em (exp (- (imag~ z)))))
+      (make-complex :real (* (cos (real~ z)) (* (as T 0.5) (+ ep em)))
+                    :imag (- (* (sin (real~ z)) (* (as T 0.5) (- ep em))))))))

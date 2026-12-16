@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 10 7 4 1
+;; VERIFY-AUTODIFF: x=[1.0 2.0 3.0 4.0] at.x=2 output-vec=4 group=4 atol=1e-2 expect.x=-3.0
+;;
+;; BUG 197 (found in 224, not complex-specific): a UNARY minus, (- a), differentiated with the
+;; WRONG SIGN.  The backward rule for - read it as the binary (- a b) with b = NIL -- and NIL is a
+;; symbol -- so a got +adj and a phantom nil_adj got -adj.  out = 10 + 3 (-x): d out / d x = -3.
+;; The host fills x with 0 1 2 3: 10 7 4 1.
+
+(def-kernel unary_minus (x &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ 10.0 (* 3.0 (- (~ x i)))))))

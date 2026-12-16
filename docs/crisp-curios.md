@@ -211,3 +211,12 @@ Things that surprise people:
 * A kernel's own tensor arguments, their extents, `reduce-warp` results, `(warp-id)` and function
   results are inferred; `(/ (get-local-id 0) 32)` is NOT -- write `(warp-id)` or assert it.
 See tests/spec/194-uniformity/uniformity.md and ideal_001 "Two levels: workgroup-uniform and warp-uniform".
+
+#   Operators on structs call functions BY NAME (Endeavour 224)
+`+ - * /` (and `exp log sqrt sin cos abs`) cannot be overloaded with `(def-function + ..)` -- the compiler
+lowers them directly.  But when an operand is a STRUCT of type `S`, the operator calls the function named
+`S-add` / `S-sub` / `S-mul` / `S-div` / `S-neg` / `S-exp` ... (`S-mul-scalar`, `S-scalar-mul` with a real
+on one side).  That is how the built-in `complex` gets its arithmetic, and how a user's `dual` or
+`quaternion` gets it too.  Under `--differentiate` those functions (when they are templates) are inlined
+and the struct values split into one real per member before the backward walk.
+See tests/spec/224-complex/complex.md and ideal_001 "Complex Numbers".

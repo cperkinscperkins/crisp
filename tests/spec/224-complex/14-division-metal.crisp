@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 -4 -8 -12
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=-6.0 expect.zs.imag=2.0
+;;
+;; Endeavour 224, step 3 (D2): / on complexes, unary -, and a complex plus a real.
+;; u = i + 1 (complex-add-scalar);  z / u = ((a + b) + (b - a) i) / 2 (complex-div);  -z (complex-neg).
+;; out = re(z/u) + 3 im(z/u) + 5 re(-z) = 2b - 6a.  The host fills z_i = (i, i): -4i = 0 -4 -8 -12.
+;; Gradient: -6 and 2.
+
+(def-kernel cplx_div (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (z (~ zs i))
+        (u (+ (make-complex :real 0.0 :imag 1.0) 1.0))
+        (q (/ z u))
+        (n (- z)))
+    (set! (~ out i) (+ (real~ q) (* 3.0 (imag~ q)) (* 5.0 (real~ n))))))

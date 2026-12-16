@@ -566,7 +566,8 @@
   (cond
     (*vad-output-soa*
      (%vad-soa-sum queue output-buf (getf *vad-output-soa* :sum-starts)
-                   (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)))
+                   (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)
+                   (or (getf *vad-output-soa* :step) 4)))
     ((and output-vec-length *vad-output-double*)   ; 223: a double vector output
      (cffi:with-foreign-object (data :double output-vec-length)
        (read-bytes-from-buffer queue output-buf data (* 8 output-vec-length))
@@ -600,7 +601,7 @@
     (*vad-output-soa*
      (%vad-soa-fill queue grad-buf (getf *vad-output-soa* :seed-starts)
                     (getf *vad-output-soa* :n) (getf *vad-output-soa* :grad-footprint)
-                    seed-value))
+                    seed-value (or (getf *vad-output-soa* :grad-step) 4)))
     ((and output-vec-length *vad-output-double*)   ; 223
      (%vad-write-doubles queue grad-buf (make-list output-vec-length :initial-element seed-value)))
     (output-vec-length
@@ -623,6 +624,11 @@
    and the footprint.  The arithmetic of the hoist's NAME_field_start lambda and the compiler's
    %soa-layout-form: each array starts at the previous end, aligned up only where :pad-p says so.
    Returns (values STARTS FOOTPRINT)."
+  ;; Endeavour 224: a vector of structs (AoS) plan gives each member's :start in the struct and its
+  ;; :step (the struct's size); its members interleave, so the footprint is N structs.
+  (when (and plan (getf (first plan) :start))
+    (return-from %vad-soa-field-starts
+      (values (mapcar (lambda (p) (getf p :start)) plan) (* n (getf (first plan) :step)))))
   (let ((off 0) (starts nil))
     (dolist (p plan)
       (when (getf p :pad-p)
@@ -684,7 +690,7 @@
             for ctype = (%vad-soa-store-type p)
             do (loop for v in vals
                      for i from 0
-                     do (let ((at (+ start (* i (getf p :size)))))
+                     do (let ((at (+ start (* i (or (getf p :step) (getf p :size))))))  ; 224: AoS :step
                           (case ctype
                             (:half (setf (cffi:mem-ref raw :uint16 at) (%vad-f32->f16-bits v)))
                             (:bfloat16 (setf (cffi:mem-ref raw :uint16 at) (%vad-f32->bf16-bits v)))
@@ -695,9 +701,17 @@
                                        ((:int32 :uint32 :int16 :uint16 :int8 :uint8) (round v)))))))))
       (write-bytes-to-buffer queue buffer raw footprint))))
 
-(defun %vad-soa-bind (kernel base buffer footprint n)
+(defun %vad-soa-bind (kernel base buffer footprint n &optional aos)
   "Endeavour 223: binds a compact soa-vector of N elements over BUFFER (FOOTPRINT bytes) as the
-   7 args at BASE: PTR BYTE_SIZE OFFSET (a cell's three), then START LENGTH PITCH STRIDE."
+   7 args at BASE: PTR BYTE_SIZE OFFSET (a cell's three), then START LENGTH PITCH STRIDE.
+   Endeavour 224: with AOS, a compact vector of N structs instead -- the 6 args of a rank-1
+   tensor: PTR BYTE_SIZE OFFSET, then STRIDE 1, EXTENT N, LENGTH N."
+  (when aos
+    (bind-cell-arg kernel base buffer :byte-size footprint :offset 0)
+    (bind-uint64-scalar-arg kernel (+ base 3) 1)
+    (bind-uint64-scalar-arg kernel (+ base 4) n)
+    (bind-uint64-scalar-arg kernel (+ base 5) n)
+    (return-from %vad-soa-bind nil))
   (bind-cell-arg kernel base buffer :byte-size footprint :offset 0)
   (bind-uint64-scalar-arg kernel (+ base 3) 0)    ; START
   (bind-uint64-scalar-arg kernel (+ base 4) n)    ; LENGTH
@@ -773,23 +787,29 @@
           (list :name name :n n
                 :plan plan :starts starts :footprint footprint
                 :sum-starts sum-starts :seed-starts seed-starts
-                :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint))))))
+                :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint
+                ;; Endeavour 224: a vector of structs output -- 6-arg binds, members STEP apart.
+                :aos (and (getf (first plan) :start) t)
+                :step (getf (first plan) :step)
+                :grad-step (getf (first grad-plan) :step)))))))
 
-(defun %vad-soa-sum (queue buffer starts n footprint)
-  "Endeavour 223: the sum of N floats at each byte offset in STARTS of BUFFER (FOOTPRINT bytes)."
+(defun %vad-soa-sum (queue buffer starts n footprint &optional (step 4))
+  "Endeavour 223: the sum of N floats at each byte offset in STARTS of BUFFER (FOOTPRINT bytes).
+   Endeavour 224: STEP bytes apart (4, or a vector of structs' struct size)."
   (cffi:with-foreign-object (raw :uint8 footprint)
     (read-bytes-from-buffer queue buffer raw footprint)
     (loop for s in starts
           sum (loop for i from 0 below n
-                    sum (cffi:mem-ref raw :float (+ s (* 4 i)))))))
+                    sum (cffi:mem-ref raw :float (+ s (* step i)))))))
 
-(defun %vad-soa-fill (queue buffer starts n footprint value)
-  "Endeavour 223: writes VALUE into N floats at each byte offset in STARTS of BUFFER, zero elsewhere."
+(defun %vad-soa-fill (queue buffer starts n footprint value &optional (step 4))
+  "Endeavour 223: writes VALUE into N floats at each byte offset in STARTS of BUFFER, zero elsewhere.
+   Endeavour 224: STEP bytes apart (4, or a vector of structs' struct size)."
   (cffi:with-foreign-object (raw :uint8 footprint)
     (loop for i from 0 below footprint do (setf (cffi:mem-aref raw :uint8 i) 0))
     (dolist (s starts)
       (loop for i from 0 below n
-            do (setf (cffi:mem-ref raw :float (+ s (* 4 i))) (cl:float value 1.0))))
+            do (setf (cffi:mem-ref raw :float (+ s (* step i))) (cl:float value 1.0))))
     (write-bytes-to-buffer queue buffer raw footprint)))
 
 (defun %vad-finalize-soa-desc (d members at-points soa-layouts)
@@ -836,12 +856,13 @@
           (list :name name
                 :value nil
                 :kind :soa-float
+                :aos (and (getf (first plan) :start) t)   ; 224: a vector of structs
                 :length n
                 :perturb-i (cdr (assoc name at-points :test #'string=))
-                :arg-width 7
+                :arg-width (if (getf (first plan) :start) 6 7)
                 :fwd-arg-base (getf d :fwd-arg-base)
                 :bwd-arg-base (getf d :bwd-arg-base)
-                :grad-arg-width 7
+                :grad-arg-width (if (getf (first plan) :start) 6 7)
                 :grad-arg-base nil
                 :buffer nil
                 :grad-buffer nil
@@ -900,8 +921,12 @@
                (push (list :name parent :kind :soa-float
                            :fwd-arg-base fwd-base :bwd-arg-base bwd-base)
                      descs)
-               (incf fwd-base 7)
-               (incf bwd-base 7))
+               ;; Endeavour 224: a vector of structs (its plan has member :start's) binds 6 args.
+               (let ((w (if (getf (first (getf (cdr (assoc parent soa-layouts :test #'string-equal)) :fwd))
+                                  :start)
+                            6 7)))
+                 (incf fwd-base w)
+                 (incf bwd-base w)))
              (setf (gethash parent soa-members)
                    (append members
                            (list (list :name name
@@ -988,7 +1013,7 @@
     ;; 1D-compact vector (6 args: ptr, byte-size, offset, stride, extent, length).
     ;; output-vec-length non-nil triggers the vector ABI for the output AND
     ;; its grad (107: per-element kernels need a vector seed).
-    (let* ((output-width (cond (*vad-output-soa* 7)   ; endeavour 223
+    (let* ((output-width (cond (*vad-output-soa* (if (getf *vad-output-soa* :aos) 6 7))   ; 223, 224
                                (output-mat-dims 9) (output-vec-length 6) (t 3)))
            (output-fwd-base fwd-base)
            (output-bwd-base bwd-base)
@@ -1328,7 +1353,8 @@
                                                         (getf d :rows) (getf d :cols)))
                         ;; Endeavour 223
                         (:soa-float (%vad-soa-bind kernel base (getf d :buffer)
-                                                   (getf d :footprint) (getf d :length)))))))
+                                                   (getf d :footprint) (getf d :length)
+                                                   (getf d :aos)))))))
                 (bind-grad-args ()
                   (dolist (d descs)
                     (let ((base (getf d :grad-arg-base)))
@@ -1353,7 +1379,8 @@
                         ;; Endeavour 223: the S_ADJ soa-vector, its own layout.
                         (:soa-float
                          (%vad-soa-bind bwd-kernel base (getf d :grad-buffer)
-                                        (getf d :grad-footprint) (getf d :length)))))))
+                                        (getf d :grad-footprint) (getf d :length)
+                                        (getf d :aos)))))))
                 (zero-grads ()
                   (dolist (d descs)
                     (case (getf d :kind)
@@ -1388,7 +1415,8 @@
              (cond
                (*vad-output-soa*                                  ; endeavour 223
                 (%vad-soa-bind fwd-kernel output-fwd-base output-buf
-                               (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n)))
+                               (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n)
+                               (getf *vad-output-soa* :aos)))
                (output-mat-dims                                   ; 145 (P6)
                 (bind-matrix-arg fwd-kernel output-fwd-base output-buf
                                  (first output-mat-dims) (second output-mat-dims)))
@@ -1405,9 +1433,11 @@
              (cond
               (*vad-output-soa*                                   ; endeavour 223
                (%vad-soa-bind bwd-kernel output-bwd-base output-buf
-                              (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n))
+                              (getf *vad-output-soa* :footprint) (getf *vad-output-soa* :n)
+                              (getf *vad-output-soa* :aos))
                (%vad-soa-bind bwd-kernel grad-output-bwd-base output-grad-buf
-                              (getf *vad-output-soa* :grad-footprint) (getf *vad-output-soa* :n)))
+                              (getf *vad-output-soa* :grad-footprint) (getf *vad-output-soa* :n)
+                              (getf *vad-output-soa* :aos)))
               (t
              (if output-vec-length
                  (progn
@@ -1600,7 +1630,7 @@
                                   for gstart in (getf d :grad-starts)
                                   do (push (cons (getf m :name)
                                                  (%vad-read-real-at queue (getf d :grad-buffer)
-                                                                    (+ gstart (* at (getf gp :size)))
+                                                                    (+ gstart (* at (or (getf gp :step) (getf gp :size))))
                                                                     (%vad-soa-store-type gp)))
                                            ana-rows)))))))
 

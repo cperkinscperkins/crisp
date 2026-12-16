@@ -8,12 +8,6 @@
 ;; parameters".  The same kernel over a plain struct differentiates (103/02), so the template
 ;; instance is what A|D does not recognise as float-bearing.
 ;;
-;; `complex` is defined here until step 2 makes it built in.
-
-(with-template-type (T)
-  (def-struct complex (real T) (imag T)))
-
 (def-kernel cplx_by_value (z &out c)
   (declare #'((complex float) &out (cell float :address-space :global)))
-  (gen-complex float)
   (set! (~ c) (* (real~ z) (imag~ z))))

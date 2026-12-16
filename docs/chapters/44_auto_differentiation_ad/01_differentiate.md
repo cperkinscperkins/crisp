@@ -21,6 +21,17 @@ To be compatible with `--differentiate`, a kernel must meet the following criter
 - Composite Inputs: Records, structs (including nested), tensors, cells, and
   soa-vectors are all supported at the kernel boundary. See "Generated Gradient
   Signature" below for how each is paired with its adjoint.
+- Vectors of structs ✅ (endeavour 224): a vector or rank-1 tensor of a struct
+  differentiates like a soa-vector -- its gradient is a vector of `S_ADJ`, and a
+  member read `(m~ v i)` scatters its adjoint with
+  `(atomic-add! (m~ v_GRAD i) adj)`.  An element copy `(let ((z (~ v i))) ..)` is
+  fine.  A struct VALUE (a call's result, an operator on structs, an element handed
+  to a function) is scalarized before the walk: one real per member, and every
+  template function or struct operator that takes or returns a struct is inlined.
+  A struct element passed whole to a plain (non-template) `def-function`, and a
+  cell of a struct, are refused rather than differentiated -- a struct element has
+  one adjoint per member, and before 224 they silently got one.  Complex numbers
+  ([Complex Numbers](#complex-numbers-)) are the main user.
 - Parameter names: no parameter may be spelled `<P>_grad` for another parameter
   `P`. Crisp symbols are case-insensitive, so in the backward kernel that name *is*
   the generated gradient of `P`, and one would silently shadow the other. The

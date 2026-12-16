@@ -28,7 +28,7 @@
 - [Type Limits: `type-min`, `type-max`, `type-infinity` ✅](07_crisp_types/02_type_limits_type_min_type_max_type_infinity.md)
 - [Vector Numeric Types ✅](07_crisp_types/03_vector_numeric_types.md)
 - [Numeric Type Promotion, Casting, Conversion ✅](07_crisp_types/04_numeric_type_promotion_casting_conversion.md)
-- [Quantized Integers, Microfloats and Complex Numbers ⚠️](07_crisp_types/05_quantized_integers_microfloats_and_complex_numbers.md)
+- [Quantized Integers, Microfloats and Complex Numbers ✅](07_crisp_types/05_quantized_integers_microfloats_and_complex_numbers.md)
 - [Other Basic Types](07_crisp_types/06_other_basic_types.md)
 - [Declaring Types - Functions ✅](07_crisp_types/07_declaring_types_functions.md)
 - [Function Overloading ✅](07_crisp_types/08_function_overloading.md)
@@ -219,8 +219,13 @@
 - [Microfloats and Autodiff ✅](33_low_precision_floats_microfloats/10_microfloats_and_autodiff.md)
 - [Refused at compile time ✅](33_low_precision_floats_microfloats/11_refused_at_compile_time.md)
 
-## Complex Numbers 📝
-- [soa-vector and complex 📝](34_complex_numbers/01_soa_vector_and_complex.md)
+## Complex Numbers ✅
+- [Making and reading a complex ✅](34_complex_numbers/01_making_and_reading_a_complex.md)
+- [Functions ✅](34_complex_numbers/02_functions.md)
+- [Arithmetic ✅](34_complex_numbers/03_arithmetic.md)
+- [Containers ✅](34_complex_numbers/04_containers.md)
+- [Automatic differentiation ✅](34_complex_numbers/05_automatic_differentiation.md)
+- [soa-vector and complex ✅](34_complex_numbers/06_soa_vector_and_complex.md)
 
 ## Fast Fourier Transform (FFT) 📝
 

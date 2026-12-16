@@ -1,0 +1,18 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 1 -0.155168 -4.86352 -11.3806
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=0 output-vec=4 group=4 atol=1e-2 expect.zs.real=-1.230414 expect.zs.imag=-0.667316
+;;
+;; Endeavour 224, step 4: (cos z) on a complex is complex-cos (the prelude), principal branch.
+;; out = re(cos z) + im(cos z).  The host fills z_i = (i, i); the expected values, and the
+;; gradient at element 0 (z = 1 + 0.5i), were computed independently with Python's cmath (the
+;; gradient by central differences of the same f), not read off a GPU run.
+;; Under --differentiate the call is inlined and its complex values scalarized (D5).
+
+(def-kernel cplx_cos (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (w (cos (~ zs i))))
+    (set! (~ out i) (+ (real~ w) (imag~ w)))))

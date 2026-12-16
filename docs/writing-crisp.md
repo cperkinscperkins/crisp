@@ -211,6 +211,7 @@ well supported inside the MMA paths.
 | `op-fma op-saturate op-min3 op-max3 op-rsqrt-approx` ... | hardware ops, chapter 32/07. |
 | `*! +! -! widen` | widening ops; on the basic types they are `* + -` and the identity.  Quantized types: §11. |
 | `to-sat` | `(to-sat char x)`: float to integer, nearest (ties to even), saturating, NaN to 0. |
+| complex | `+ - * /`, `exp log sqrt sin cos abs`, `conjugate magnitude phase` on `(complex float)` -- §17. |
 
 Not yet: the chapter 14 bit-twiddling ops (`op-count-leading-zeros`, `op-bit-reverse`, ...), the chapter 15
 pack/unpack ops, `fmin` / `fmax` (use `min` / `max`).
@@ -562,6 +563,14 @@ signature is the vector one:
   `--differentiate`, needs its instance spelled out: `(gen-sum-xw sample)` after the template.  The forward
   compile deduces `S = sample` from the call, but the backward is built before that deduction (BUG 190).
 
+**Vectors of structs differentiate too** (endeavour 224): the gradient of a `(vector S ...)` is a
+`(vector S_ADJ ...)`, and `(m~ v i)` -- member `m` of element `i`, as on a soa-vector -- reads, writes and
+scatters its adjoint per member.  Struct VALUES (a `(* z w)` on complexes, a call's result, an element
+handed to a function) are scalarized before the backward walk: one real per member, with every template
+function or struct operator that takes or returns a struct inlined.  Refused, with a message: a struct
+element passed whole to a plain (non-template) `def-function` -- make it a template, or pass members -- and
+a `cell` of a struct.
+
 ---
 
 ## 13. Performance
@@ -713,3 +722,40 @@ LOG FULL: kept 1024 bytes; the launch wanted 1296 (recompile with --logging-size
 `(is-logging?)` and `(is-runtime-checking?)` are compile-time truths, for `if+` / `when+`.  Under
 `--differentiate` the log is off (the gradient kernels are compiled without it); `--runtime-checks` still
 applies.  More: `docs/ideal_001.md`, "Logging and Debugging"; specs in `tests/spec/193-logging-output/`.
+
+---
+
+## 17. Complex numbers
+
+`complex` is built in (endeavour 224): `(complex float)` and `(complex double)`, two members `real` and
+`imag`, laid out like C's `float complex` / `std::complex<float>` / `cuFloatComplex` (interleaved, real
+first).  It is a template struct defined in Crisp in the compiler's prelude, so nothing is compiled unless
+a kernel uses it, and it goes wherever a struct goes: by value, in a vector or tensor, or in a `soa-vector`
+(planar: all real parts, then all imaginary parts).
+
+```lisp
+(def-kernel cplx_demo (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (z (~ zs i))
+        (w (make-complex :real 1.0 :imag -1.0))
+        (q (/ (+ (* z z) (* 2.0 z)) w)))
+    (set! (~ out i) (+ (magnitude q) (phase (conjugate z)) (real~ (exp z))))))
+```
+
+- Make one with `(make-complex :real a :imag b)`; read it with `(real~ z)`, `(imag~ z)`.
+- `+ - * /` take two complexes, or a complex and a real of the same element type in either order;
+  `(- z)` negates.  `exp log sqrt sin cos` and `abs` (= `magnitude`) take a complex.  Also `conjugate`,
+  `magnitude`, `magnitude-squared`, `phase`.  `log` and `sqrt` are the principal branches (C99, numpy).
+- On a vector of complex, `(real~ zs i)` is element `i`'s real part: readable, a `set!` place, and an
+  `atomic-add!` place (a complex scatter-add is two float atomics).  `(real~ zs)` is a strided view of
+  all the real parts.  Rank-1 only; on a rank-N tensor write `(real~ (~ t i j))`.
+- Operators on any struct follow one rule: an operator or math function with a struct operand of type `S`
+  calls `S-add`, `S-sub`, `S-mul`, `S-div`, `S-neg`, `S-exp`, ... (`S-mul-scalar` / `S-scalar-mul` with a
+  real on the right / left).  Define `dual-mul` and `(* x y)` on duals works.  `(def-function * ..)` is
+  still refused.
+- `--differentiate` works through all of it; the gradient of a complex is `(dL/dreal, dL/dimag)` (PyTorch's
+  convention for a real loss).  `tests/spec/224-complex/` has a `VERIFY-AUTODIFF` check for each function.
+- Not yet: 16-bit complex (BUG 192); a type constraint on `T` (`(complex int)` instantiates, uselessly).

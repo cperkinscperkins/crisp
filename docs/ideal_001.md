@@ -556,12 +556,12 @@ Example: `(as uint someInt)`
 Note there is no equivalent shorthand for _conversion_ (ie no `to`). Use  `to-XXXX` .
 
 
-### Quantized Integers, Microfloats and Complex Numbers ⚠️
+### Quantized Integers, Microfloats and Complex Numbers ✅
 
 Crisp has in-language support for quantized integers ✅ and block-scaled microfloats ✅, popular
-optimizations among the GPU-dev-literati, as well as complex numbers 📝. See
+optimizations among the GPU-dev-literati, as well as complex numbers ✅. See
 [Quantized Integers](#quantized-integers-), [Low Precision Floats](#low-precision-floats-microfloats-)
-and [Complex Numbers](#complex-numbers) below.
+and [Complex Numbers](#complex-numbers-) below.
 
 
 
@@ -9047,100 +9047,116 @@ A kernel whose float input reaches one fails loudly, naming the function. Traini
 | `(scale q-a)` on a qint | only a microfloat block has a scale |
 
 
-## Complex Numbers 📝
+## Complex Numbers ✅
 
-Complex numbers are fairly straightforward in Crisp.
+Crisp has complex numbers built in.  They are written in Crisp itself: a template struct and a set
+of template functions in the compiler's prelude (`src/prelude/complex.crisp`), registered before any
+user source.  Nothing in it is compiled until a kernel uses it.
 
-The implementation Crisp provides uses a template and `def-struct` like so:
-
-```
+```lisp
 (with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-  ;; -- complex --
   (def-struct complex (real T) (imag T)))
-
-```
-Thus to make them: `(make-complex :real someFloat :imag otherFloat)`
-Or declare their type: `(complex-type double)`
-
-The arithmetic functions fall out easily:
-
-> Design conflict: since endeavour 202, a `def-function` of `+ - * /` is refused, because the compiler
-> lowers those operators directly and would never call the overload (see
-> [Function Overloading](#function-overloading-)). The definitions below need either named functions
-> (`complex+`, ...) or operators that consult user overloads. Undecided.
-
 ```
 
-;; this macro lets us use "a b c d" notation in the body of our
-;; binary arithmetic functions. Much easier to read. 
-;; Just remmber to wrap in parantheses: (a)
+The type is `(complex float)` (complex64) or `(complex double)` (complex128).  A complex is two `T`
+side by side, real first -- the layout of C's `float complex`, C++'s `std::complex<float>`, CUDA's
+`cuFloatComplex` and numpy's `complex64`, so a buffer of them is interchangeable with those.  16-bit
+members are not supported yet (the host struct, BUG 192).
 
-;; -- with-complex-components --
-(defmacro with-complex-components ((z1 z2) &body body)
-  "Establishes local macros a, b, c, d for the components of z1 and z2."
-  `(macrolet ((a () '(real~ ,z1))
-               (b () '(imag~ ,z1))
-               (c () '(real~ ,z2))
-               (d () '(imag~ ,z2)))
-     ;; Execute the body within the scope of the local macros
-     ,@body))
+### Making and reading a complex ✅
 
-(with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-
-  ;; ( + ) Addition
-  (def-function + (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(a+c) + (b+d)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (+ (a) (c))
-                    :imag (+ (b) (d)))))
-
-  ;; ( - ) Subtraction
-  (def-function - (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(a-c) + (b-d)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (- (a) (c))
-                    :imag (- (b) (d)))))
-
-  ;; ( * ) Multiplication
-  (def-function * (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(ac-bd) + (ad+bc)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (- (* (a) (c)) (* (b) (d)))
-                    :imag (+ (* (a) (d)) (* (b) (c))))))
-
-  ;; ( / ) Division
-  (def-function / (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; Formula: (ac+bd)/(c²+d²) + (bc-ad)/(c²+d²) i
-    (with-complex-components (Z1 Z2)
-      (let ((denom (+ (* (c) (c)) (* (d) (d)))))
-        (make-complex
-          :real (/ (+ (* (a) (c)) (* (b) (d))) denom)
-          :imag (/ (- (* (b) (c)) (* (a) (d))) denom))))))
+```lisp
+(let ((z (make-complex :real 3.0 :imag 4.0)))
+  (real~ z)          ; 3.0
+  (imag~ z))         ; 4.0
 ```
 
-Additionally, Crisp provides the following operations for complex numbers:
+### Functions ✅
 
-| Operation       | Descrption                                              |
-|-----------------|---------------------------------------------------------|
-| `(conjugate z)` |  If $z = a + bi$, returns $a - bi$.                     |
-| `(magnitude z)` | Returns $\sqrt{a^2 + b^2}$ (a real number).             |
-| `(phase z)`     | Returns the angle $\text{atan2}(b, a)$ (a real number). |
-| `(real~ Z)`     | Retrieve the `:real` part of the complex                |
-| `(imag~ Z)`     | Retrive the `:imag` part of the complex                 |
+| Operation                 | Result                                                          |
+|---------------------------|-----------------------------------------------------------------|
+| `(conjugate z)`           | $a - bi$ for $z = a + bi$                                       |
+| `(magnitude z)`, `(abs z)`| $\sqrt{a^2 + b^2}$, a real                                      |
+| `(magnitude-squared z)`   | $a^2 + b^2$, a real -- no square root, and smooth at 0          |
+| `(phase z)`               | $\operatorname{atan2}(b, a)$, a real in $(-\pi, \pi]$           |
+| `(exp z)`                 | $e^a(\cos b + i \sin b)$                                        |
+| `(log z)`                 | $\log\lvert z\rvert + i\,\operatorname{phase}(z)$ -- principal branch |
+| `(sqrt z)`                | the principal square root (real part $\ge 0$)                   |
+| `(sin z)`, `(cos z)`      | $\sin a\cosh b + i\cos a\sinh b$, $\cos a\cosh b - i\sin a\sinh b$ |
 
+`log` and `sqrt` cut along the negative real axis, as C99 and numpy do.
 
-And the transcendantals ( `exp`, `log`, `sqrt`, `sin`, `cos`, etc )
+### Arithmetic ✅
 
-### soa-vector and complex 📝
+`+ - * /` work on complex operands, and on a complex and a real (of the same `T`) in either order;
+`(- z)` negates.
 
-Because complex numbers are defined as Crisp structs, they can take advantage
-of `soa-vector`  support. 
+```lisp
+(let ((q (/ (+ (* z z) (* 2.0 z)) w)))      ; (z^2 + 2z) / w
+  (magnitude q))
+```
+
+This is a general rule, not a special case for complex: **an arithmetic operator or math function
+with a struct operand of type `S` calls the function named after `S` and the operation** --
+`S-add`, `S-sub`, `S-mul`, `S-div`, `S-neg` (unary `-`), `S-exp`, `S-log`, `S-sqrt`, `S-sin`,
+`S-cos`, `S-abs` -- with `S-<op>-scalar` / `S-scalar-<op>` when a real is on the right / left.
+The prelude defines `complex-add`, `complex-mul`, `complex-scalar-mul`, ...; a struct of your own
+(dual numbers, quaternions) gets operators the same way:
+
+```lisp
+(def-struct dual (v float) (d float))
+(def-function dual-mul (x y)
+  (declare #'(dual dual => dual))
+  (make-dual :v (* (v~ x) (v~ y)) :d (+ (* (v~ x) (d~ y)) (* (d~ x) (v~ y)))))
+;; now (* x y) on two duals calls dual-mul
+```
+
+On primitive operands the operators lower directly, as always -- `(def-function + ..)` is still
+refused (see [Function Overloading](#function-overloading-)).  A missing function is an error that
+names the function the operation wanted.
+
+`complex-div` is the textbook formula; it overflows for $\lvert w\rvert$ beyond the square root of
+the largest float, where Smith's algorithm would not.
+
+### Containers ✅
+
+A complex goes anywhere a struct does: by value, in a `cell`, in a `vector` / `tensor` (the
+interleaved layout above), or in a `soa-vector` (the planar layout: all real parts, then all
+imaginary parts -- see below).
+
+On a vector of complex, `(real~ zs i)` is the real part of element `i`, spelled as on a
+`soa-vector`.  It is readable, a `set!` place, and an atomic place:
+
+```lisp
+(set! (imag~ out i) (real~ zs i))           ; write one member
+(atomic-add! (real~ acc 0) (real~ zs i))    ; a complex scatter-add is two float atomics
+```
+
+`(real~ zs)` alone is the member's view: a strided `(vector float ..)` over the same storage.
+Member access by index is for vectors (rank 1); on a rank-N tensor, read the element:
+`(real~ (~ t i j))`.
+
+### Automatic differentiation ✅
+
+A complex differentiates as a struct of two reals: the gradient of a complex is
+$(\partial L/\partial a, \partial L/\partial b)$, held in the shadow struct `complex_ADJ`.  For a
+real-valued loss this is PyTorch's convention ($\lvert z\rvert^2$ has gradient $2z$); JAX's differs
+by a conjugate.  The gradient of a vector of complex is a vector of `complex_ADJ`, of a `soa-vector`
+a `soa-vector` of it.
+
+Under `--differentiate`, complex values are scalarized before the backward walk: each complex local
+becomes two reals, and every template function or operator that takes or returns a complex (all of
+the prelude, and your own templates) is inlined.  So `(magnitude (* z w))` differentiates like the
+real arithmetic it stands for.  Not differentiated, with a message: a complex element passed whole to
+a plain (non-template) `def-function` -- write it as a template, or pass members; a `cell` of a
+complex; `(m~ t i j)` on a rank-N tensor.
+
+### soa-vector and complex ✅
+
+Because complex numbers are Crisp structs, they can take advantage of `soa-vector` support: a
+`(soa-vector (complex float) ..)` holds all the real parts in one array and all the imaginary parts
+in another, which is what split-complex FFT kernels want.  `(real~ zs i)` reads it exactly as it
+reads a vector of complex.
 
 
 ## Fast Fourier Transform (FFT) 📝
@@ -10015,6 +10031,17 @@ To be compatible with `--differentiate`, a kernel must meet the following criter
 - Composite Inputs: Records, structs (including nested), tensors, cells, and
   soa-vectors are all supported at the kernel boundary. See "Generated Gradient
   Signature" below for how each is paired with its adjoint.
+- Vectors of structs ✅ (endeavour 224): a vector or rank-1 tensor of a struct
+  differentiates like a soa-vector -- its gradient is a vector of `S_ADJ`, and a
+  member read `(m~ v i)` scatters its adjoint with
+  `(atomic-add! (m~ v_GRAD i) adj)`.  An element copy `(let ((z (~ v i))) ..)` is
+  fine.  A struct VALUE (a call's result, an operator on structs, an element handed
+  to a function) is scalarized before the walk: one real per member, and every
+  template function or struct operator that takes or returns a struct is inlined.
+  A struct element passed whole to a plain (non-template) `def-function`, and a
+  cell of a struct, are refused rather than differentiated -- a struct element has
+  one adjoint per member, and before 224 they silently got one.  Complex numbers
+  ([Complex Numbers](#complex-numbers-)) are the main user.
 - Parameter names: no parameter may be spelled `<P>_grad` for another parameter
   `P`. Crisp symbols are case-insensitive, so in the backward kernel that name *is*
   the generated gradient of `P`, and one would silently shadow the other. The

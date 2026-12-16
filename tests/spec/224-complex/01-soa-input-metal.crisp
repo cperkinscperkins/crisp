@@ -13,16 +13,10 @@
 ;; per template instance -- and --differentiate dies with a Lisp type error,
 ;; (COMPLEX FLOAT) is not a SYMBOL.  The same kernel over a plain struct is 223/01.
 ;;
-;; `complex` is defined here until step 2 makes it built in.
-
-(with-template-type (T)
-  (def-struct complex (real T) (imag T)))
-
 (def-kernel cplx_soa_mag2 (zs &out out)
   (declare #'((soa-vector (complex float) :address-space :global :align :compact)
               &out (vector float :address-space :global :align :compact))
            (global-size :set-to 4))
-  (gen-complex float)
   (let ((i (get-global-id 0)))
     (set! (~ out i) (+ (* (real~ zs i) (real~ zs i))
                        (* (imag~ zs i) (imag~ zs i))))))

@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: z.real=3.0 z.imag=4.0 struct=z atol=1e-2 expect.z.real=6.0 expect.z.imag=3.0
+;;
+;; Endeavour 224 (found in D5, general -- endeavour 101's path): a struct passed BY VALUE to a plain
+;; def-function.  The companion msq_grad returns one delta per member ({float, float}), but the call
+;; site bound them to a scalar z_adj that nothing read, and z_GRAD was built from z_real_adj /
+;; z_imag_adj, which stayed 0 -- a ZERO gradient, no diagnostic.  The deltas now go to the members'
+;; adjoints (%emit-sub-fn-backward).  msq(z) = re^2 + 3 im: at (3, 4), 6 and 3.
+
+(def-function msq (z)
+  (declare #'((complex float) => float))
+  (+ (* (real~ z) (real~ z)) (* 3.0 (imag~ z))))
+
+(def-kernel cplx_struct_arg (z &out c)
+  (declare #'((complex float) &out (cell float :address-space :global)))
+  (set! (~ c) (msq z)))

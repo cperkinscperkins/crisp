@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 3 12 27
+;; VERIFY-AUTODIFF: aos=xs xs.v=[1.0 2.0 3.0 4.0] xs.d=[0.5 1.5 2.5 3.5] at.xs=2 output-vec=4 group=4 atol=1e-2 expect.xs.v=11.0 expect.xs.d=6.0
+;;
+;; Endeavour 224 (D2): the struct-operator rule is general, not complex's.  A user struct `dual`
+;; gets (* x y) by defining dual-mul, exactly as the prelude gives complex complex-mul.  The doc
+;; example (ideal_001 "Complex Numbers", writing-crisp.md section 17).  dual-mul is a TEMPLATE here so
+;; --differentiate inlines it (a plain def-function returning a struct is not differentiable).
+;; x = v + d e:  x x = v^2 + 2vd e;  out = v^2 + 2vd.  The host fills x_i = (i, i): 3i^2 = 0 3 12 27.
+;; Gradient: d/dv = 2v + 2d, d/dd = 2v; at element 2 (v 3, d 2.5): 11 and 6.
+
+(with-template-type (T)
+  (def-struct dual (v T) (d T)))
+
+(with-template-type (T)
+  (def-function dual-mul (x y)
+    (declare #'((dual T) (dual T) => (dual T)))
+    (make-dual :v (* (v~ x) (v~ y)) :d (+ (* (v~ x) (d~ y)) (* (d~ x) (v~ y))))))
+
+(def-kernel dual_square (xs &out out)
+  (declare #'((vector (dual float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (x (~ xs i))
+        (y (* x x)))
+    (set! (~ out i) (+ (v~ y) (d~ y)))))

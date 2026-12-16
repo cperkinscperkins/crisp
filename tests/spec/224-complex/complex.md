@@ -192,6 +192,115 @@ coincidence.  `REAL~` falls to the plain-struct setter.  Tested: w-probe.lisp pr
 - Still open in step 1: G3 (vector / tensor of structs under A|D, plus a runner key), G4 / G5
   (the host for an AoS vector / tensor) -- 04 and 05.
 
+## The night of 2026-12-15/16 -- Chris away, "finish the endeavour"; decisions made and logged here
+Each **DECISION** below is mine, for review.  Everything is in overlays/crisp-compiler-overlay.lisp
+(appended, each block headed with the src file it belongs to), plus the src edits listed.
+
+### Step 1 finished: a vector / tensor of structs (G3, G4, G5)
+- **G4/G5 (host), src/hoist edits** (the hoist overlay hook is broken -- memory): a template
+  instance (COMPLEX FLOAT) names its host struct complex_float (crisp-type-to-cpp-type,
+  struct-type-p, %struct-base-type, a struct member of instance type); a vector of structs is
+  sized from its members (%elem-type-bytes / %hoist-elem-type-bytes via %hoist-struct-layout:
+  BYTE_SIZE 32, was 16).  **DECISION: the fill.**  The host struct gets `T() = default;` and
+  `explicit T(size_t v)` setting every member to v, so every existing `(T)_i` fill site works
+  unchanged; only for "fillable" structs (arithmetic scalars, arrays of them, nested fillable
+  structs; not 16-bit floats, BUG 192).  Trivially copyable still.  Hoist corpus: the only
+  changes in 26 files are these constructor lines (138 lines, script-checked).
+- **(m~ v i) on a vector of structs** (forward): member m of element i, spelled as on a
+  soa-vector; (m~ v) is the member's field view, a :strided (vector F) over the same storage
+  (offset off(m)/size(F), stride sizeof(S)/size(F)).  So `(real~ zs i)` reads, is a set! place,
+  and is an ATOMIC place (a complex scatter-add is two float atomics).  Rank 1 only; a rank-N
+  tensor is refused with a message (read the element instead).  Specs 07, 08 (metal: exact).
+- **G3 (A|D of a vector / tensor of structs)**: as 223 did soa-vectors -- the gradient is a
+  vector of S_ADJ; (m~ (~ av i)) and element copies used only as (m~ z) become (m~ av i), whose
+  adjoint is (atomic-add! (m~ av_GRAD i) adj).  Runner: `aos=` / `output-aos=` (aliases of soa= /
+  output-soa=; the compiler's new metacrisp :aos-layout tells them apart).  04, 05, 07, 08 pass
+  VERIFY-AUTODIFF on L0 with exact analytical gradients.
+- **Refusals (no silent wrong gradients).**  A whole struct element left over after scalarizing
+  (below) is refused, as is a cell of a struct -- which "differentiated" before to a WRONG
+  gradient (BUG 194, read in the IR of 052/19: x and y adjoints summed into A_GRAD.x).
+  **DECISION:** 052/19, 052/21 (compile-only checks) and 031/13 now expect the refusal; nothing
+  is refused in a kernel with no inputs (031/15).  errors/01, errors/02.
+- BUG 195 (a handle type first met in a backward marshall had no IR: L0 MODULE_UNLINKED) -- worked
+  around where the AoS gradient type is made.  BUG 196 (an instance named only as a vector's
+  element was never instantiated) -- fixed: kernel and function signatures instantiate the
+  instances they name.
+
+### Step 2: complex is built in
+- **DECISION: src/prelude/complex.crisp, registered at every initialize-compiler, templates only.**
+  A template compiles nothing until used, so a kernel without complex is byte-identical (the IR
+  corpus checks this).  The file is read when the system LOADS (the exe carries it; an edit is
+  seen by the next build, no stale fasl).  It is ordinary Crisp: it could be passed as a library
+  instead.  User code that defines its own `complex` template now collides -- the 224 specs
+  dropped their local definitions.
+- Contents: (complex T), make-complex, real~ / imag~, conjugate, magnitude, magnitude-squared,
+  phase.  No `type-is` constraint (templates have none): (complex int) instantiates; documented.
+- **DECISION: (abs z) is |z|** (numpy, C++ std::abs), via complex-abs.
+
+### Step 3: operators (D2, option B)
+- **DECISION: the naming convention.**  An operator / math function with a struct operand of
+  family S calls S-add S-sub S-mul S-div S-neg (unary -), S-exp S-log S-sqrt S-sin S-cos S-abs;
+  a real on the right / left is S-<op>-scalar / S-scalar-<op>.  Named functions, not
+  `(def-function + ..)`: + - * / exp log sin cos are CL symbols, a template of one would define
+  GEN-+ in COMMON-LISP (package lock), and 202's refusal stays as it is.  Any user struct gets
+  operators the same way (dual-add, dual-mul ...).  A missing function is a clear error naming it.
+- **DECISION: dispatch after failure.**  The operator's own analyzer runs first and the struct
+  dispatch only when it signals (it always does for a struct operand) -- analyzing operands up
+  front doubled the work at every nesting level.  Zero cost for primitive arithmetic.
+- complex-div is the textbook formula, not Smith's (overflow beyond sqrt(max float)); noted.
+
+### Step 4: transcendentals
+exp, log, sqrt, sin, cos (principal branches, as C99 / numpy), as prelude functions.  Two pre-existing
+codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin acos atan) and binary
+(pow atan2) codegen looked the operand type up with EQ, and an accessor CALL's type is the list
+(FLOAT) -- "NIL is not of type CRISP-TYPE" for (exp (real~ z)) anywhere (BUG 198).
+
+### A|D of complex VALUES (D5)
+- **DECISION: scalarize, don't teach the walk structs.**  In the backward pass only
+  (%224-scalarize-struct-values, at the A|D entry), every struct-valued local is split into one
+  scalar per member, and every TEMPLATE function or struct operator that takes or returns a struct
+  is inlined (no recursion in Crisp, so it ends).  What is left is scalars and member accesses the
+  walk already differentiates.  A struct passed to a PLAIN def-function cannot be inlined (its body
+  is not kept): left alone, refused if it is a whole element (errors/01).  A struct parameter by
+  value passed to a plain function now gets its gradient (it got ZERO: the companion returned one
+  delta per member, and one went to a scalar nothing read -- fixed in %emit-sub-fn-backward).
+- Convention: d/d re and d/d im separately (the struct-of-two-reals gradient); for a real loss that
+  is PyTorch's (|z|^2 gives 2z), conjugate of JAX's.  Pinned by 09-19's VERIFY-AUTODIFF values.
+- BUG 197 (found here, general): unary (- a) differentiated with the WRONG SIGN (the rule read it
+  as binary with b = NIL).  Fixed; spec 12.
+
+### Results (build r12)
+- **On metal (L0, BMG), forward: 224/01-22 all pass**; transcendental expectations were computed
+  independently (Python cmath, C++ %g formatting), not read off a run.
+- **VERIFY-AUTODIFF on L0: every 224 gradient spec passes with the analytical value equal to the
+  hand / cmath value** -- conjugate 16/4, magnitude 0.768221/0.640184, phase -0.163934/0.196721,
+  unary minus -3, operators 12/2, division -6/2, exp 3.68873/1.08230, log 0.4/1.2, sqrt
+  0.351578/0.568864, sin 0.170772/1.047745, cos -1.230414/-0.667316, struct arg 6/3, plus the
+  container specs 01-08.  errors/01, errors/02 refuse as written; their positive controls pass.
+- **Corpus vs the pre-224 baseline (2549 IR + 305 CUDA-hoist jobs):** IR changes are (a) constructor
+  wrapper DEFINITIONS added where the module only declared them (009/07, 009/09, 009/11, 010/10,
+  010/13, 010/15, 015, 035/31, 060/12, 060/13, 064) -- BUG 199, those modules called an undefined
+  function; (b) an unused companion mf_decode_code_grad added in nine 206 -ad jobs, kernels
+  byte-identical -- the operator dispatch re-analyzes the operands of an operation that failed
+  inside an outer fallback, and under --differentiate that registers the callee for a companion;
+  dead code, accepted; (c) 064 gains an unused POINT_INT_ADJ shadow; (d) the refusals 031/13,
+  052/19, 052/21.  182/04 -ad failed in the corpus run with an llc temp-file error and is identical
+  rerun alone (the known Windows flake).  Hoist: the T(size_t) constructor lines only.
+- Suites (build r12): unit 392/392, negative 528/528, E2E 1949/1949.  Then 21 (dual numbers) and 22
+  (abs) were added: 21's FORWARD host run printed garbage -- the hoisted constructor's parameter was
+  named `v`, and dual has a member `v` (`v = (float)v` assigned the parameter).  Renamed
+  `crisp_fill_` (build r13); 224 24/24, 029-hoist-l0 14/14, 056 12/12 rerun on L0; both specs' VAD
+  pass (dual 11/6, abs 0.768221/0.640184).  The CUDA host for 09 and 21 compiles with nvcc 12.8
+  (docker nvidia/cuda:12.8.1-devel).  No pod rented: nothing here is NVIDIA-specific beyond what
+  the PTX corpus already covers.
+
+### Not done (step 5, and limits)
+- **DECISION: step 5 (16-bit complex, widening) deferred** -- blocked on BUG 192 (the host struct
+  for 16-bit members), as planned.  Step 6 (host interop): the host struct IS interleaved
+  {real, imag}, layout-compatible with std::complex / cuFloatComplex; nothing more done.
+- A cell of a struct under A|D (BUG 194), a rank-N tensor's (m~ t i j), a struct-returning PLAIN
+  def-function under A|D -- refused with messages.
+
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
    Forward and `--differentiate`, vector / soa-vector / tensor / cell, on metal.
