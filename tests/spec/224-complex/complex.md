@@ -9,3 +9,112 @@ We might want to consider a Widening one too (<T W> ...) .  We have the +! and *
 
 We'll want auto-differentiation support as well over the complex number, soa-vector<C> and storage handles.
 
+---
+
+# Endeavour 224 -- complex numbers: the plan (2026-12-15)
+
+## Decisions
+- **D1. `complex` is built in, written in Crisp.**  One templated
+  `(with-template-type (T) (def-struct complex (real T) (imag T)))` plus its functions, in a Crisp
+  source file that ships with the compiler and is loaded automatically.  The same file could later
+  be passed as a library instead (`crisp-compile.exe complex.crisp my-kernel.crisp`), so the choice
+  stays open.  Being a struct, it gets the existing machinery for free: vector / soa-vector /
+  tensor / cell, the shadow struct, and sub-function differentiation (so `conjugate`, `magnitude`
+  and the transcendentals, written as `def-function`s, need no hand-written VJP).
+- **D2. Operators: option (B).**  `+ - * /` (and `*! +! -!`) dispatch to a user `def-function`
+  when an operand is a STRUCT.  Primitive arithmetic still lowers directly, so endeavour 202's
+  refusal still holds for primitive signatures.  It is general (dual numbers, quaternions, ...),
+  and scalar x complex is just another overload.  A|D goes through the existing sub-function path.
+- **D3. Widening is per operation, not a `(T W)` type.**  Only `(complex T)` is ever stored.
+  `(*! a b)` on two `(complex half)` operands returns a `(complex float)`, computed in fp32; the
+  accumulator is an ordinary `(complex float)` variable.  W is never stored.
+- **D4. Element types, in order of priority:**
+  1. **`float` (complex64)** -- the workhorse: cuFFT / cuBLAS C2C, numpy and PyTorch defaults, and
+     fast on every GPU we target.  Every container and every A|D check is tested with it, on metal.
+  2. **`double` (complex128)** -- for scientific users and as a precision reference.  It is slow on
+     consumer GPUs (an RTX 4090 runs FP64 at 1/64 of the FP32 rate) but full rate on H100 / B200.
+     The template makes it nearly free in code; it gets a few specs to prove the template is
+     generic, not the whole matrix.
+  3. **`half` / `bfloat16`** -- for memory-bound FFTs, through D3's widening.  A later step; BUG 192
+     (the host struct for 16-bit members) blocks it on the host side first.
+  4. **fp8 / fp4 -- not planned.**  No complex fp8 / fp4 ecosystem or hardware path exists.  If one
+     appears, it would be a quantized storage format dequantized to `(complex float)` (the
+     quantized types' model, writing-crisp.md §11), not a new complex type.
+- **D5. A|D treats complex as a struct of two reals.**  The gradient is `(dL/dre, dL/dim)` in
+  `complex_ADJ`.  For a real-valued loss that should match PyTorch's convention (`|z|^2` gives `2z`);
+  JAX's differs by a conjugate.  To be pinned by a hand-computed VERIFY-AUTODIFF check and written
+  into the design doc either way.
+
+## Starting point: probes (put_temp_files_here/224/probe/, 2026-12-15)
+A templated `(def-struct complex (real T) (imag T))` with `(gen-complex float)`:
+
+| probe | forward | `--differentiate` |
+|---|---|---|
+| p2: `(vector (complex float))`, `(~ zs i)` | compiles | refused: "no differentiable parameters (all inputs have non-float types)" |
+| p1: `(soa-vector (complex float))`, `(real~ zs i)` | **no `REAL~` overload** for `SOA-VECTOR_COMPLEX_FLOAT_...` | Lisp type error: `(COMPLEX FLOAT)` is not a SYMBOL |
+
+None of the three is specific to complex.  Endeavours 222 and 223 were built and tested on plain
+structs, and templated structs don't make it through either of them:
+- a soa-vector's member accessors aren't generated for a template instance;
+- A|D doesn't see a `(complex float)` element as float-bearing;
+- somewhere the struct name is assumed to be a symbol.
+
+## Step 1 -- the gaps, and the specs that pin them (2026-12-15)
+More probes (p3-p8, plain `cpl` vs templated `complex`) split the failures:
+
+| gap | where | template-only? | evidence |
+|---|---|---|---|
+| **G1** | a soa-vector of a template instance has no member accessors (read AND write); `--differentiate` dies with a Lisp type error, `(COMPLEX FLOAT)` is not a SYMBOL | yes (plain: 222 / 223) | p1, p5 |
+| **G2** | a template instance passed by value: "no differentiable parameters" | yes (plain: 103/02) | p4 |
+| **G3** | a vector or tensor of ANY struct: "no differentiable parameters" | **no** -- general | p2, p3, p7 |
+| **G4** | the L0 host generator writes `/* TODO: (COMPLEX FLOAT) */` for a template instance's element type | yes (plain: `cpl*`) | 04 / 05 hoist |
+| **G5** | the L0 host generator cannot fill a vector of ANY struct: `zs_host[_i] = (cpl)_i` (clang: no conversion from size_t to cpl).  Also seen: `zs BYTE_SIZE = 16` for four 8-byte elements -- to check | **no** -- general | p3 .cpp |
+
+A cell of a struct differentiates, plain and templated (p6, p8; the backwards have the
+`(z c c_GRAD &out z_GRAD)` shape) -- not checked on metal: the runner has no cell-of-struct key.
+
+| spec | covers | normal pass | --differentiate |
+|---|---|---|---|
+| 01-soa-input-metal | G1 read; VAD `soa=` | FAIL: no `REAL~` overload | FAIL: same |
+| 02-soa-output-metal | G1 write; VAD `output-soa=` | FAIL: `REAL~` expects 1 argument | FAIL: same |
+| 03-by-value-metal | G2; VAD `struct=` | PASS (forward compiles) | FAIL: no differentiable parameters |
+| 04-vector-aos-metal | G3, G4, G5 | FAIL: hoist (G4) | FAIL: no differentiable parameters |
+| 05-tensor-aos-metal | G3, G4, G5 | FAIL: hoist (G4) | FAIL: no differentiable parameters |
+| 06-soa-double-metal | G1 with `(complex double)`; VAD `output-elem=double` | FAIL: no `REAL~` overload | FAIL: same |
+
+- 04 / 05 expect the host to fill element i with every member = i (the soa-vector fill
+  convention) -- a G5 decision, written into the specs as an assumption.
+- 04 / 05 have no VERIFY-AUTODIFF line: the runner has no key for a vector / tensor of structs.
+  Adding one is part of G3; until then, compiling under `--differentiate` proves nothing.
+- `tests/ci-stop.txt` stays at 223 while these are red.  To run them locally, set it to
+  `224-complex` for the run and restore it (the runner has no flag for this).
+- Probes: put_temp_files_here/224/probe/; run logs: put_temp_files_here/224/run1.log, run1-d.log.
+
+Not yet investigated -- causes are theories until tested.  A first guess for G1, G2 and G4: the
+per-struct machinery (222's accessor generation, A|D's float-bearing check, the host type names)
+keys on the def-struct NAME, a symbol, while a template instance is the list `(complex float)`
+with a mangled name.
+
+## Steps
+1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
+   Forward and `--differentiate`, vector / soa-vector / tensor / cell, on metal.
+2. **The built-in `complex`**: the struct, `make-complex`, `real~` / `imag~`, `conjugate`,
+   `magnitude`, `phase`, the prelude file and how it is loaded.  Named functions only, no operators
+   yet.
+3. **Operators (D2).**  Struct-operand dispatch for `+ - * /`, then the complex overloads, including
+   scalar x complex.  A|D through the sub-function path.
+4. **Transcendentals**: `exp`, `log`, `sqrt`, `sin`, `cos`, ... as `def-function`s.  Branch cuts
+   (`log`, `sqrt`, `phase` = atan2) need care, under A|D too.
+5. **Widening and 16-bit (D3, D4.3)**, after BUG 192.
+6. **Host interop**: the hoisted host struct, layout-compatible with `cuFloatComplex` /
+   `std::complex<float>` (interleaved); the planar soa-vector form.
+
+Each step: on-metal specs (`TEST-HOIST[L0]`, `HOIST-EXPECT`) and `VERIFY-AUTODIFF` checks.
+
+## Open questions
+- Where the prelude file lives, and how it is loaded (always, or on first mention of `complex`).
+- Does `(complex float)` get 8-byte alignment, so an element loads as one 64-bit access like `float2`?
+- Chapter 34 tidy-ups: it spells the type `(complex-type double)`, but a templated struct is
+  `(complex double)`; the FFT chapter calls `make-complex` positionally; `is-complex?` does not exist.
+- `abs` on a complex: an alias for `magnitude`, or refused?
+

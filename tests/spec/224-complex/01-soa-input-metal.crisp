@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 8 18
+;; VERIFY-AUTODIFF: soa=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=6.0 expect.zs.imag=5.0
+;;
+;; Endeavour 224, step 1 (gap G1): a soa-vector of a TEMPLATED struct, as an input.
+;; out = |z|^2 = re^2 + im^2, so d out_i / d re_i = 2 re_i and d out_i / d im_i = 2 im_i.
+;; At element 2 (re=3, im=2.5): 6.0 and 5.0, against finite differences and those values.
+;; The harness fills each member array with 0 1 2 3, so out = 2 i^2 = 0 2 8 18.
+;;
+;; Before 224 (probe p1): the forward fails with no REAL~ overload for
+;; SOA-VECTOR_COMPLEX_FLOAT_GLOBAL_COMPACT -- 222's soa accessors are made per def-struct, not
+;; per template instance -- and --differentiate dies with a Lisp type error,
+;; (COMPLEX FLOAT) is not a SYMBOL.  The same kernel over a plain struct is 223/01.
+;;
+;; `complex` is defined here until step 2 makes it built in.
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+(def-kernel cplx_soa_mag2 (zs &out out)
+  (declare #'((soa-vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (gen-complex float)
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (real~ zs i) (real~ zs i))
+                       (* (imag~ zs i) (imag~ zs i))))))

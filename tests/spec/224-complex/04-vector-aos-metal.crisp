@@ -1,0 +1,34 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 8 18
+;;
+;; Endeavour 224, step 1 (gap G3, general): a VECTOR of complex -- the interleaved layout that
+;; cuFFT, cuBLAS and numpy use.  out = |z|^2 = re^2 + im^2.
+;;
+;; The forward compiles today.  --differentiate refuses it (probe p2): "no differentiable
+;; parameters (all inputs have non-float types)".  Not template-specific: a vector of a PLAIN
+;; struct is refused the same way (probe p3), while a cell of one differentiates (p6).
+;;
+;; No VERIFY-AUTODIFF line yet: the runner has no key for a vector of structs (soa= and struct=
+;; only).  That runner key is part of step 1; until then, compiling under --differentiate is
+;; not evidence of a gradient.
+;;
+;; The expected buffer assumes the host fills element i with every member = i, as it fills each
+;; member array of a soa-vector with 0 1 2 3.  That is a decision for gap G5: today the L0 host
+;; generator cannot fill a vector of ANY struct (`(cpl)_i`, a C-style cast of size_t to a struct,
+;; probe p3) and writes `/* TODO: (COMPLEX FLOAT) */` for a template instance's element type (G4).
+;;
+;; `complex` is defined here until step 2 makes it built in.
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+(def-kernel cplx_vec_mag2 (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (gen-complex float)
+  (let ((i (get-global-id 0))
+        (z (~ zs i)))
+    (set! (~ out i) (+ (* (real~ z) (real~ z))
+                       (* (imag~ z) (imag~ z))))))

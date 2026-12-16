@@ -1,0 +1,29 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;;
+;; Endeavour 224, step 1 (gap G3, general): a TENSOR of complex.  out = re * im.
+;;
+;; The forward compiles today (plain struct: probe p7).  --differentiate refuses a tensor of a
+;; plain struct with "no differentiable parameters", as for a vector (04).
+;;
+;; No VERIFY-AUTODIFF line yet: the runner has no key for a tensor of structs.  See 04.
+;;
+;; The expected buffer assumes the host fills element i with every member = i, as it fills each
+;; member array of a soa-vector with 0 1 2 3.  That is a decision for gap G5: today the L0 host
+;; generator cannot fill a vector of ANY struct (`(cpl)_i`, a C-style cast of size_t to a struct,
+;; probe p3) and writes `/* TODO: (COMPLEX FLOAT) */` for a template instance's element type (G4).
+;;
+;; `complex` is defined here until step 2 makes it built in.
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+(def-kernel cplx_tensor_prod (zs &out out)
+  (declare #'((tensor (complex float) 1 :address-space :global :align :compact :contiguous-term :last)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (gen-complex float)
+  (let ((i (get-global-id 0))
+        (z (~ zs i)))
+    (set! (~ out i) (* (real~ z) (imag~ z)))))

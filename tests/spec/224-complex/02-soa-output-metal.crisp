@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER zs.real: 0 1 4 9
+;; HOIST-EXPECT: BUFFER zs.imag: 0 3 6 9
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] b=[0.5 1.5 2.5 3.5] at.a=2 at.b=2 output-soa=zs:4 group=4 atol=1e-2 expect.a=3.5 expect.b=5.0
+;;
+;; Endeavour 224, step 1 (gap G1): a soa-vector of a TEMPLATED struct, as the &out.
+;; zs[i] = (a b) + (a + 2b) i.  f = the sum of both members, so
+;;     d f / d a_i = b_i + 1,   d f / d b_i = a_i + 2.
+;; At element 2 (a=3, b=2.5): 3.5 and 5.0.
+;; The harness fills a and b with 0 1 2 3, so zs.real = i^2 = 0 1 4 9 and zs.imag = 3i = 0 3 6 9.
+;;
+;; `complex` is defined here until step 2 makes it built in.
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+(def-kernel cplx_soa_out (a b &out zs)
+  (declare #'((vector float :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              &out (soa-vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (gen-complex float)
+  (let ((i (get-global-id 0))
+        (ai (~ a i))
+        (bi (~ b i)))
+    (set! (real~ zs i) (* ai bi))
+    (set! (imag~ zs i) (+ ai (* 2.0 bi)))))

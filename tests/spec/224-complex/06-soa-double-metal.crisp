@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: soa=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 output-elem=double group=4 atol=1e-6 expect.zs.real=2.5 expect.zs.imag=3.0
+;;
+;; Endeavour 224, step 1 (gap G1, D4.2): the template is generic -- (complex double).
+;; out = re * im, so d out_i / d re_i = im_i and d out_i / d im_i = re_i.
+;; At element 2 (re=3, im=2.5): 2.5 and 3.0.  The gradient soa-vector is (complex double):
+;; double members are unchanged by promotion, and the runner reads them as doubles.
+;; The harness fills each member array with 0 1 2 3, so out = i^2 = 0 1 4 9.
+;;
+;; `complex` is defined here until step 2 makes it built in.
+
+(with-template-type (T)
+  (def-struct complex (real T) (imag T)))
+
+(def-kernel cplx_soa_double (zs &out out)
+  (declare #'((soa-vector (complex double) :address-space :global :align :compact)
+              &out (vector double :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (gen-complex double)
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (real~ zs i) (imag~ zs i)))))
