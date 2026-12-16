@@ -166,6 +166,32 @@ the same way (p10).  set!'s dispatch takes the assignable-lvalue route only when
 coincidence.  `REAL~` falls to the plain-struct setter.  Tested: w-probe.lisp prints
 `REAL~ -> NIL`, `X~ -> ANALYZE-DVEC-COMPONENT-REF`.  Logged in plan/bugs.md.
 
+### The fixes, as recommended (build r3, 2026-12-15) -- Chris agreed; order his to pick
+- **BUG 193:** set!'s `%analyze-set!-call-accessor` gets a sub-case 2b' between 2b and 2c: a
+  target `(m~ sv i)`, SV a soa-vector with member M, is analyzed in `:write` mode through
+  `%222-soa-member-access` (`%224-soa-member-set-target`) -- the route reads already take -- and
+  stored like any aref (boundary and element-type checks included).  After 2b, so `x~` / `w~`
+  keep their old route.  p10 and 02 compile; 02's IR stores `a*b` and `a+2b` into the two member
+  views; **02 PASSES on L0 metal** (`zs.real 0 1 4 9`, `zs.imag 0 3 6 9`).
+- **O1 (2a, on demand) + O2 (3a, one canonicalization)**, both at the A|D entry: a wrapper on
+  `%generate-backward-kernel-ast` maps `%224-canonicalize-instance-types` over the signature types.
+  Each def-struct template instance (`%224-struct-template-p`: a template whose body is a
+  `def-struct`) is instantiated if needed (`%224-ensure-struct-instance`, via
+  `valid-parameterized-type-p`, as analysis does), given its shadow (`%224-ensure-shadow-struct`:
+  the `def-struct S_ADJ` built from the registered members by `%generate-shadow-def-struct-form`,
+  compiled as template instantiation compiles), and replaced by its instance symbol.  Records
+  (tensor, cell, soa-vector) stay lists; their arguments are walked.  2a hit no problem, so no
+  `gen-` is required.
+- **`--differentiate`, on L0 metal (VERIFY-AUTODIFF): 01, 02, 03, 06 PASS** with exact analytical
+  gradients: 01 6.0 / 5.0, 02 3.5 / 5.0, 03 4.0 / 3.0, 06 2.5 / 3.0.  06's tolerance was 1e-6 and
+  its finite difference carries ~2e-4 of single-precision noise, so it is now 1e-3 (the other
+  double VAD specs use 1e-2).  p5 (no gen) and p9 (top-level gen) compile under --differentiate.
+- **Corpus, pre-224 baseline vs r3: 2549 IR jobs (forward and --differentiate), 0 changed**; file-set
+  differences only 224/01, 02, 03, 06 (now produce .ll / _grad.ll).  **305 CUDA hoist jobs, 0
+  changed.**  Suites: unit 392/392, negative 526/526, E2E 1931/1933 (only 224/04, 05).
+- Still open in step 1: G3 (vector / tensor of structs under A|D, plus a runner key), G4 / G5
+  (the host for an AoS vector / tensor) -- 04 and 05.
+
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
    Forward and `--differentiate`, vector / soa-vector / tensor / cell, on metal.

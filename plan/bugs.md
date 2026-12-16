@@ -5310,4 +5310,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         component accessors (analyze-dvec-component-ref), nothing to do with structs -- so every 222 /
         223 write spec, all using members x and w, worked by coincidence.  REAL~ is not, so it falls to
         %analyze-set!-struct-accessor, the plain-struct setter, which wants one argument.
-        Blocks 224/02.  Fix not agreed.
+        Blocks 224/02.
+        FIX (agreed, overlay, 224 build r3): set!'s %analyze-set!-call-accessor sub-case 2b' --
+        (m~ sv i) on a soa-vector goes through %222-soa-member-access in :write mode
+        (%224-soa-member-set-target).  224/02 passes on L0 metal; p10 compiles.  Pending the fold.

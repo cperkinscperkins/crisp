@@ -426,3 +426,214 @@
           (when (consp s0) (log:debug "224: soa-vector element ~s -> instance ~s" s0 s))
           (log:debug "223: soa-vector adjoint type ~s -> ~s" type-spec result)
           result)))))
+
+
+;;; ---- Endeavour 224: BUG 193 -- soa-vector member writes for any member name ----
+
+;; src/analysis/structs.lisp
+(defun %224-soa-member-set-target (op arg-nodes target-form env context location)
+  "Endeavour 224 (BUG 193): when TARGET-FORM is (m~ sv i) -- ARG-NODES its two analyzed
+   arguments -- and SV is a soa-vector whose element struct has a member M, analyzes the target in
+   :write mode through %222-soa-member-access and returns that node (an aref of the member's
+   field view).  Returns NIL for anything else, so set! carries on as before."
+  (when (and (symbolp op)
+             (= (length arg-nodes) 2)
+             (let ((n (symbol-name op)))
+               (and (> (length n) 1) (alexandria:ends-with #\~ n))))
+    (let ((member-name (intern (string-right-trim "~" (symbol-name op)) (symbol-package op)))
+          (obj-type    (semantic-node-type (first arg-nodes))))
+      (log:debug "224: set! target ~s, object type ~s" target-form obj-type)
+      (let ((*analysis-access-mode* :write))
+        (%222-soa-member-access op member-name target-form obj-type
+                                env context (append location '(1)))))))
+
+;; src/analysis/structs.lisp
+(defun %analyze-set!-call-accessor (target-form value-node env context location)
+  "Helper to analyze set! when target is a function call or struct accessor.
+   Endeavour 224 (BUG 193): sub-case 2b' -- a soa-vector member write (m~ sv i) for any member
+   name, not only those that happen to be vector-component accessors (x~ y~ z~ w~ ...)."
+  (let* ((op           (first target-form))
+         (op-args      (rest target-form))
+         (arg-nodes    (loop for arg in op-args
+                             for i from 1
+                             collect (analyze-expression arg env context
+                                                         (append location (list 1 i)))))
+         (all-arg-nodes  (append arg-nodes (list value-node)))
+         (all-arg-types  (mapcar #'semantic-node-type all-arg-nodes))
+         (full-setter-name (intern (format nil "~a_SET!" op) (symbol-package op)))
+         (signatures   (append (gethash op *function-table*)
+                               (gethash full-setter-name *function-table*)))
+         (match        (find-if (lambda (sig)
+                                  (types-list-compatible-p
+                                   all-arg-types
+                                   (mapcar #'parameter-def-type
+                                           (function-signature-parameters sig))))
+                                signatures)))
+
+    ;; Try template instantiation if no direct match.
+    (unless match
+      (let ((template-op (if (gethash full-setter-name *template-registry*)
+                             full-setter-name op)))
+        (when (and (gethash template-op *template-registry*)
+                   (not (and (eq template-op op)
+                             (gethash op *expression-analyzers*))))
+          (ensure-template-instantiation
+           template-op all-arg-types
+           (lambda (f l) (declare (ignore l)) (eval f)))
+          (setf signatures (append (gethash op *function-table*)
+                                   (gethash full-setter-name *function-table*)))
+          (setf match (find-if
+                       (lambda (sig)
+                         (types-list-compatible-p
+                          all-arg-types
+                          (mapcar #'parameter-def-type
+                                  (function-signature-parameters sig))))
+                       signatures)))))
+
+    (let ((soa-target-node nil))
+    (cond
+      ;; Sub-case 2a: Found an overloaded setter function -> call it.
+      (match
+       (make-semantic-call
+        :name (function-signature-name match)
+        :type (function-signature-return-types match)
+        :args all-arg-nodes
+        :signature match
+        :source-location location))
+
+      ;; Sub-case 2b: Expression analyzer — only if result is an assignable lvalue.
+      ((gethash op *expression-analyzers*)
+       (let ((target-node
+              (let ((*analysis-access-mode* :write))
+                (analyze-expression target-form env context (append location '(1))))))
+         (if (or (semantic-extract-value-p target-node)
+                 (semantic-aref-p target-node))
+             (progn
+               ;; Array boundary immutability check
+               (when (semantic-aref-p target-node)
+                 (%check-aref-boundary-mutation target-node location)
+                 (%check-element-store-type target-node value-node location))
+               (make-semantic-set!
+                :target-node target-node
+                :value-node value-node
+                :source-location location))
+             ;; Not an assignable lvalue — fall through to Sub-case 2c (struct accessor).
+             (%analyze-set!-struct-accessor op arg-nodes value-node env context location target-form))))
+
+      ;; Sub-case 2b': Endeavour 224 (BUG 193): (set! (m~ sv i) v) where SV is a soa-vector and
+      ;; M a member of its element struct -- the target goes through the soa member path in
+      ;; :write mode (the path reads take), giving an assignable aref of the member's field view.
+      ((setf soa-target-node
+             (%224-soa-member-set-target op arg-nodes target-form env context location))
+       (log:debug "224: set! of soa-vector member ~a -> ~a" op (type-of soa-target-node))
+       (unless (or (semantic-extract-value-p soa-target-node)
+                   (semantic-aref-p soa-target-node))
+         (error 'crisp-compiler-error
+                :message (format nil "set!: (~(~a~) sv i) on a soa-vector is not assignable here" op)
+                :source-location location))
+       (when (semantic-aref-p soa-target-node)
+         (%check-aref-boundary-mutation soa-target-node location)
+         (%check-element-store-type soa-target-node value-node location))
+       (make-semantic-set!
+        :target-node soa-target-node
+        :value-node value-node
+        :source-location location))
+
+      ;; Sub-case 2c: Struct member update (legacy accessor logic).
+      (t
+       (%analyze-set!-struct-accessor op arg-nodes value-node env context location target-form))))))
+
+;;; ---- Endeavour 224: O1 + O2 -- template struct instances at the A|D entry ----
+;;; The backward kernel is built while def-kernel macroexpands, before analysis meets the
+;;; kernel's types (BUG 190's class), so a template instance such as (complex float) may not be
+;;; registered yet (O1), and the A|D struct paths take a type's HEAD, COMPLEX, where the
+;;; instance is COMPLEX_FLOAT (O2).  %generate-backward-kernel-ast now canonicalizes its
+;;; signature types first: each def-struct template instance is instantiated on demand, given
+;;; its shadow struct, and replaced by its instance symbol, so A|D sees an ordinary struct.
+
+;; src/autodiff.lisp
+(defun %224-struct-template-p (head)
+  "Endeavour 224: T when HEAD names a with-template-type DEF-STRUCT template (not a record, not a
+   function template).  Looked up by symbol, then by name, as %instantiate-template-if-needed does."
+  (when (and head (symbolp head))
+    (let ((templates (or (gethash head *template-registry*)
+                         (block scan
+                           (maphash (lambda (k v)
+                                      (when (and (symbolp k)
+                                                 (string-equal (symbol-name k) (symbol-name head)))
+                                        (return-from scan v)))
+                                    *template-registry*)
+                           nil))))
+      (some (lambda (td)
+              (let ((body (template-data-body td)))
+                (and (consp body) (symbolp (car body))
+                     (string-equal (symbol-name (car body)) "DEF-STRUCT"))))
+            templates))))
+
+;; src/autodiff.lisp
+(defun %224-ensure-struct-instance (type)
+  "Endeavour 224 (O1): when TYPE is an instance (NAME P ...) of a def-struct template, returns its
+   registered instance symbol (e.g. COMPLEX_FLOAT), instantiating the template first when no use
+   or gen- has done so yet.  NIL when TYPE is anything else."
+  (when (and (consp type) (%224-struct-template-p (first type)))
+    (or (%224-struct-instance-symbol type)
+        (progn
+          (log:info "224: instantiating ~s on demand for the backward kernel" type)
+          (valid-parameterized-type-p type)
+          (or (%224-struct-instance-symbol type)
+              (error 'crisp-compiler-error
+                     :message (format nil "The template struct instance ~(~s~) could not be instantiated for differentiation -- instantiate it at top level first, e.g. (gen-~(~a~) ~{~(~a~)~^ ~})"
+                                      type (first type) (rest type))))))))
+
+;; src/autodiff.lisp
+(defun %224-ensure-shadow-struct (struct-sym)
+  "Endeavour 224 (O1): makes sure STRUCT-SYM's shadow struct STRUCT-SYM_ADJ exists.  Top-level
+   def-structs get theirs from %inject-shadow-struct-forms; a template instance never passes
+   through there, so its (def-struct S_ADJ ...) is generated from the registered members and
+   compiled (into the module when there is one, as template instantiation does).  Returns the
+   shadow symbol."
+  (let ((shadow (%shadow-type-name-for struct-sym)))
+    (unless (gethash shadow *crisp-structs*)
+      (let* ((def (gethash struct-sym *crisp-structs*))
+             (form `(def-struct ,struct-sym
+                      ,@(mapcar #'copy-list (crisp-struct-definition-members def))))
+             (shadow-form (%generate-shadow-def-struct-form form)))
+        (log:info "224: shadow struct for instance ~s: ~s" struct-sym shadow-form)
+        (if (and *compiler-session* (compiler-session-module *compiler-session*))
+            (compile-toplevel-form shadow-form nil
+                                   *current-module*
+                                   *current-builder*
+                                   *current-di-builder*
+                                   *current-di-compile-unit*
+                                   *current-location-map*)
+            (eval shadow-form))))
+    shadow))
+
+;; src/autodiff.lisp
+(defun %224-canonicalize-instance-types (type)
+  "Endeavour 224 (O1, O2): TYPE with every def-struct template instance replaced by its instance
+   symbol -- (complex float) -> COMPLEX_FLOAT, (soa-vector (complex float) :global :compact) ->
+   (soa-vector COMPLEX_FLOAT :global :compact) -- each instantiated and given its shadow on
+   demand.  Records (tensor, cell, soa-vector, ...) stay lists; only their arguments are walked.
+   The mangled names are the same either way, so the types are the same types."
+  (if (atom type)
+      type
+      (let ((sym (%224-ensure-struct-instance type)))
+        (if sym
+            (progn (%224-ensure-shadow-struct sym) sym)
+            (mapcar #'%224-canonicalize-instance-types type)))))
+
+;; src/macros.lisp -- a wrapper.  To fold: at the top of %generate-backward-kernel-ast, rebind
+;; (signature-types (mapcar #'%224-canonicalize-instance-types signature-types)).
+(defvar *224-orig-generate-backward-kernel-ast* (fdefinition '%generate-backward-kernel-ast)
+  "Endeavour 224: %generate-backward-kernel-ast as src defines it (wrapped below).")
+
+;; src/macros.lisp
+(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+  "Endeavour 224 wrapper: canonicalizes SIGNATURE-TYPES (%224-canonicalize-instance-types) -- each
+   def-struct template instance instantiated on demand, given its shadow, and named by its
+   instance symbol -- then builds the backward kernel as before."
+  (let ((canon (mapcar #'%224-canonicalize-instance-types signature-types)))
+    (unless (equal canon signature-types)
+      (log:info "224: backward kernel ~a: signature types ~s -> ~s" name signature-types canon))
+    (funcall *224-orig-generate-backward-kernel-ast* name params canon raw-body)))
