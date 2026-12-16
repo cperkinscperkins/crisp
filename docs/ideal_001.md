@@ -2389,6 +2389,10 @@ Possible Implementation
 The hoisting code that the compiler generates includes helper functions that give the same property-to-vector and property-index-to-element 
 access that Crisp enjoys, making it easy to initialize or inspect data and interoperate with Crisp kernels.
 
+#### Automatic differentiation ✅
+
+A soa-vector is differentiable. Its gradient is a soa-vector over the struct's shadow struct `S_ADJ`, with the same address space and alignment; member reads, member writes into a soa-vector `&out`, member views, `get-struct`, `loop-soa-stride` and scratch soa-vectors all differentiate. See "soa-vectors at the kernel boundary" in the Auto Differentiation chapter.
+
 
 
 
@@ -10008,9 +10012,14 @@ To be compatible with `--differentiate`, a kernel must meet the following criter
   *exclusively* non-differentiable (e.g. all `ulong` indices with no float math)
   receives a trivial backward — the gradient kernel is still emitted but contains
   no chain-rule computation.
-- Composite Inputs: Records, structs (including nested), tensors, and cells are
-  all supported at the kernel boundary. See "Generated Gradient Signature" below
-  for how each is paired with its adjoint.
+- Composite Inputs: Records, structs (including nested), tensors, cells, and
+  soa-vectors are all supported at the kernel boundary. See "Generated Gradient
+  Signature" below for how each is paired with its adjoint.
+- Parameter names: no parameter may be spelled `<P>_grad` for another parameter
+  `P`. Crisp symbols are case-insensitive, so in the backward kernel that name *is*
+  the generated gradient of `P`, and one would silently shadow the other. The
+  compiler refuses it: "… has the name the backward kernel gives the gradient of
+  parameter P". Rename it (`dout`, not `out_grad`).
 - Control flow: `if` / `when` / `unless` / `cond`, `let`, and `dotimes` all
   differentiate, as do their uniform `+` variants — `if+`, `when+`, `unless+`, and
   `dotimes+`. The backward pass mirrors the forward control flow; a uniform `+`
@@ -10134,6 +10143,87 @@ Tensor and cell primals are paired by a same-shape grad-handle whose element
 type is the promoted adjoint type. Accumulation into indexed slots uses
 atomic-add by default (or `set!` under `one-thread-per-element`).
 
+##### soa-vectors at the kernel boundary ✅
+
+A soa-vector of `S` is, mathematically, one vector per member of `S`, sharing one
+buffer. Its gradient follows from two existing rules: `(x~ sv i)` is a read through
+the member view `(x~ sv)`, and the adjoint of a view is the same view of the adjoint.
+So a soa-vector primal is paired with a soa-vector gradient **over the shadow struct**
+(see Shadow Structs above), with the same address space and alignment:
+
+```
+(soa-vector S :address-space :global :align :compact)       ;; primal
+(soa-vector S_ADJ :address-space :global :align :compact)   ;; its gradient
+```
+
+The signature follows the vector convention, with a soa-vector in a vector's place:
+
+```
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_sq (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (x~ sv i) (x~ sv i)) (* 3.0 (w~ sv i))))))
+
+;; Generated Backward (sv_GRAD is a (soa-vector sample_ADJ ...)):
+(def-kernel soa_sq_grad (sv out out_GRAD &out sv_GRAD) ...)
+;;   x~ of sv_GRAD at i  +=  2 x[i] out_GRAD[i]
+;;   w~ of sv_GRAD at i  +=  3 out_GRAD[i]
+```
+
+A soa-vector `&out` works the same way in the other direction: its seed
+`out_GRAD` is a `(soa-vector S_ADJ ...)` and a member write `(set! (x~ out i) v)`
+sends `(x~ out_GRAD i)` back into `v`.
+
+**Member types.** Each member of `S_ADJ` has the promoted adjoint type of its
+member in `S` (the table above): `float` and `double` are unchanged, integers
+become `float` (`long` / `ulong` become `double`), and `half` / `bfloat16` become
+`float`. So the gradient's layout can differ from the primal's:
+
+```
+(def-struct mix (x float) (n int) (h half))   ;; mix_ADJ is (x float) (n float) (h float)
+```
+
+> **ABI consequence.** A host allocates a soa-vector gradient by the layout of
+> `S_ADJ`, not `S`: the `h` array above is 4 bytes per element in the gradient and
+> 2 in the primal. When every member is 32 or 64 bits wide, the two layouts are
+> identical.
+
+**What differentiates.** Every soa-vector operation that reads or writes members:
+
+- reading a member, `(x~ sv i)`, from a soa-vector input;
+- writing a member of a soa-vector `&out`, by `set!` or by a linear atomic
+  (`atomic-add!`, `atomic-sub!`);
+- a member view bound in a `let`, `(let ((xs (x~ sv))) ... (~ xs i) ...)`, read or
+  written;
+- `get-struct` of an input element, read through its members,
+  `(let ((s (get-struct sv i))) ... (x~ s) ...)`;
+- `loop-soa-stride`;
+- a scratch soa-vector (`make-scratch-soa-vector`) used through
+  `(m~ tile i)`;
+- a soa-vector parameter of a `def-function`, which becomes a gradient handle
+  (see Sub-Function Differentiation).
+
+The member-view, `get-struct` and scratch forms are rewritten to plain member
+accesses before the backward pass. That rewrite is sound only for the simple
+form: the view, copy or scratch is bound once and never `set!`, and the
+soa-vector is never rebound.
+
+**What does not.**
+
+- Writing a member of a soa-vector *input* is refused, as a `(set! (~ A i) ...)`
+  into a vector input is: the kernel would change the very value it is being
+  differentiated against.
+- A kernel that changes a soa-vector in place has no `&out`, so it has no backward.
+  Give it an `&out` soa-vector instead.
+- A `get-struct` copy that is written is not differentiable.
+- A templated `def-function` with a soa-vector parameter must be instantiated
+  explicitly, `(gen-NAME S)`, when the kernel is differentiated: the backward is built
+  before the forward deduces `S` from the call (BUG 190).
+
 
 #### Memory Safety and Accumulation
 
@@ -10150,12 +10240,21 @@ differentiated. Each receives a `_GRAD` companion whose signature uses a
 - Scalar contributions return through Crisp's multi-value return — the
   `_GRAD` function's primary return is the original return value, with
   per-scalar-input gradients trailing.
-- Handle contributions (tensors, cells) are passed as additional `&out`
-  grad-handles, since their gradient lands by atomic accumulation at indexed
-  slots rather than by value.
+- Handle contributions (tensors, cells, soa-vectors) are passed as additional
+  `&out` grad-handles, since their gradient lands by atomic accumulation at
+  indexed slots rather than by value. A soa-vector's grad-handle is a
+  `(soa-vector S_ADJ ...)`, as at the kernel boundary.
 - Record and struct sub-function arguments use the same conventions as at
   the kernel boundary (per-field grad cells for records, shadow-struct
   cells for structs).
+- At the call, each gradient is converted to the type the other side declares.
+  A `_GRAD` companion's seeds and gradients have their *promoted* types: an
+  integer return or an active integer parameter has a `double` gradient (`long`,
+  `ulong`) or a `float` one, and a `float` function's gradients are `float`. When
+  the caller's chain has a different type, a `float` chain calling a function that
+  returns `ulong` for example, the seed is widened on the way in and the gradient
+  narrowed on the way out. Where overloads of the function disagree, nothing is
+  converted.
 
 This mixed convention lets the backward pass thread gradients through
 helper functions without forcing tensor-shaped gradients onto the

@@ -161,6 +161,10 @@ Possible Implementation
 The hoisting code that the compiler generates includes helper functions that give the same property-to-vector and property-index-to-element 
 access that Crisp enjoys, making it easy to initialize or inspect data and interoperate with Crisp kernels.
 
+#### Automatic differentiation ✅
+
+A soa-vector is differentiable. Its gradient is a soa-vector over the struct's shadow struct `S_ADJ`, with the same address space and alignment; member reads, member writes into a soa-vector `&out`, member views, `get-struct`, `loop-soa-stride` and scratch soa-vectors all differentiate. See "soa-vectors at the kernel boundary" in the Auto Differentiation chapter.
+
 
 
 

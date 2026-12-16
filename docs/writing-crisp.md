@@ -525,11 +525,42 @@ the inputs.  Most of the language is differentiable (including `sqrt`, `abs`, `c
 transcendentals, reductions with a declared VJP, matmul).  A kernel needs inputs and at least one `&out`.
 Integer results (`floor`, bit ops) carry zero gradient, but quantized conversions are straight-through
 (§11).  A store with a floating-point `:transformF` is refused by name (no backward yet, BUG 159); apply
-the function with `map-elements!` before the store, which differentiates.  See chapter 48.
+the function with `map-elements!` before the store, which differentiates.  See chapter 44.
 
-A templated `def-function` with a soa-vector parameter, called from a kernel compiled with
-`--differentiate`, needs its instance spelled out: `(gen-sum-xw sample)` after the template.  The forward
-compile deduces `S = sample` from the call, but the backward is built before that deduction (BUG 190).
+Do not name a parameter `<P>_grad` for another parameter `P` (`out_grad` next to `out`).  Symbols are
+case-insensitive, so in the backward it *is* the generated gradient of `P`; the compiler refuses it ("has
+the name the backward kernel gives the gradient of parameter ...").  Call it `dout`.
+
+**soa-vectors differentiate.**  The gradient of a `(soa-vector S ...)` is a `(soa-vector S_ADJ ...)` with
+the same address space and alignment, where `S_ADJ` is the struct's shadow struct (chapter 44).  The
+signature is the vector one:
+
+```lisp
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_sq (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (x~ sv i) (x~ sv i)) (* 3.0 (w~ sv i))))))
+;; backward: soa_sq_grad (sv out out_GRAD &out sv_GRAD), sv_GRAD a (soa-vector sample_ADJ ...)
+```
+
+- `S_ADJ`'s members have promoted types: integers and `half` / `bfloat16` become `float`, `long` / `ulong`
+  become `double`.  A host sizes a gradient soa-vector by `S_ADJ`: a `half` member is 4 bytes per element
+  in the gradient.
+- These differentiate: member reads; member `set!`, `atomic-add!` and `atomic-sub!` into a soa-vector
+  `&out`; member views `(let ((xs (x~ sv))) ... (~ xs i))`; `(get-struct sv i)` read through its members;
+  `loop-soa-stride`; scratch soa-vectors; soa-vector parameters of a `def-function`.
+- Keep views, `get-struct` copies and scratch soa-vectors simple.  The backward rewrites them to plain
+  member accesses only when the name is bound once and never `set!`, and the soa-vector is never rebound.
+  Check anything more elaborate with `VERIFY-AUTODIFF`.
+- Refused or absent: a member write into a soa-vector *input*; a written `get-struct` copy.  A kernel that
+  changes a soa-vector in place has no `&out`, so it has no backward.  Give it an `&out` soa-vector instead.
+- A templated `def-function` with a soa-vector parameter, called from a kernel compiled with
+  `--differentiate`, needs its instance spelled out: `(gen-sum-xw sample)` after the template.  The forward
+  compile deduces `S = sample` from the call, but the backward is built before that deduction (BUG 190).
 
 ---
 
