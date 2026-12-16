@@ -90,10 +90,81 @@ A cell of a struct differentiates, plain and templated (p6, p8; the backwards ha
   `224-complex` for the run and restore it (the runner has no flag for this).
 - Probes: put_temp_files_here/224/probe/; run logs: put_temp_files_here/224/run1.log, run1-d.log.
 
-Not yet investigated -- causes are theories until tested.  A first guess for G1, G2 and G4: the
-per-struct machinery (222's accessor generation, A|D's float-bearing check, the host type names)
-keys on the def-struct NAME, a symbol, while a template instance is the list `(complex float)`
-with a mangled name.
+`tests/ci-stop.txt` is now `224-complex` (Chris, 2026-12-15: our own branch, so no interference
+with main).
+
+### G1 and G2: one root, tested (2026-12-15)
+Scripts: put_temp_files_here/224/g1-probe2.lisp, g2-probe.lisp (run through run-probe.lisp; the
+inspection runs from an exit hook, because compile-files exits on a compile error).
+
+- **Theory 1, REFUTED: the unmangling is wrong.**  It is right.  BUG 186's token table turns
+  `SOA-VECTOR_COMPLEX_FLOAT_GLOBAL_COMPACT` back into `(soa-vector (complex float) :global :compact)`,
+  and `%soa-vector-parts` returns S = the LIST `(COMPLEX FLOAT)`.
+- **Theory 2, CONFIRMED: a template instance is registered under its mangled name, and the
+  lookups are given the list.**
+
+  | call | result |
+  |---|---|
+  | `(mangle-template-struct-name 'complex '(float))` | `COMPLEX_FLOAT` |
+  | `(find-struct-definition-by-name 'COMPLEX_FLOAT)` | found |
+  | `(find-struct-definition-by-name '(complex float))` | nil |
+  | `(%soa-find-member 'COMPLEX_FLOAT 'real)` | `(REAL FLOAT)` |
+  | `(%soa-find-member '(complex float) 'real)` | nil -> G1's "no REAL~ overload" |
+  | `(%crisp-struct-type-p 'COMPLEX_FLOAT)` | T |
+  | `(%crisp-struct-type-p '(complex float))` | nil -> G2 (it takes the head, COMPLEX, which is not a type) |
+
+- G1 under `--differentiate` is the same root: `%223-soa-vector-adjoint-type` gets S =
+  `(COMPLEX FLOAT)` and names the shadow struct from a symbol (frame 0 of the backtrace).
+- Not an ordering problem: with `(gen-complex float)` at top level (p9) the forward compiles and
+  G2 is unchanged.  But note that the backward signature is built in the signatures pass,
+  before a `gen-` INSIDE a kernel body runs -- the shadow `COMPLEX_FLOAT_ADJ` may need minting
+  on demand (to check once the names resolve).
+- G4 (host) is probably the same root on the hoist side -- not yet tested.
+
+### The resolver (overlay, 2026-12-15) -- option (1), Chris agreed
+`%224-struct-instance-symbol`: a symbol is returned unchanged; a template instance list
+`(complex float)` returns its mangled instance symbol `COMPLEX_FLOAT` IF that instance is registered
+in `*crisp-structs*`, else NIL.  It is pure: it rebuilds the name with
+`%224-instance-mangled-string` (the same format as `mangle-template-struct-name`) and uses
+`find-symbol`, so a lookup records no BUG 186 tokens and interns nothing.  It never instantiates.
+
+Called from (whole-function overlays): `find-struct-definition-by-name` (a list used to return NIL
+at once), `%crisp-struct-type-p` (looked up the head, the template), and
+`%223-soa-vector-adjoint-type` (named the shadow from S, now `COMPLEX_FLOAT_ADJ`; an unregistered
+element is refused by name instead of crashing).
+Corpus for the A/B: put_temp_files_here/224/corpus/ (corpus.py, hoistcorpus.py, compare.py,
+copied from 223-fold and re-pointed).
+
+**Result (build r1; run2.log, run2-d.log):**
+- Normal pass 3/6 -> **01, 03, 06 PASS, 01 and 06 on L0 metal** (forward G1 fixed, read side).
+  02 still fails: the soa member WRITE, `(set! (real~ zs i) ..)`: "Struct accessor REAL~ expects
+  exactly 1 argument".  04 / 05 fail at the host (G4 / G5), as expected.
+- A soa-vector of `(complex float)` now compiles forward with NO `gen-` at all (p5): naming the
+  instance in the signature instantiates it during analysis.
+- `--differentiate` 0/6, two new causes:
+  - **O1, ordering (as feared above).**  01 / 02 / 06: "The soa-vector element (COMPLEX FLOAT) is not
+    a registered struct instance".  The backward kernel's signature is built in the signatures
+    pass, BEFORE analysis instantiates the struct -- whether by a `gen-` in the kernel body or by
+    use in the signature.  BUG 190's class.  A top-level `(gen-complex float)` registers it in time.
+  - **O2, the struct-by-value path takes the head.**  p9 (top-level gen) now gets past G2's
+    refusal, then "Malformed let binding: (NIL 0.0)": the struct branch of
+    `%expand-record-kernel-inputs` names the shadow from `(first t-spec)` = COMPLEX ->
+    `COMPLEX_ADJ`, and the field adjoints come out NIL.  The same `(if (consp t) (first t) t)`
+    idiom appears 13 times in autodiff.lisp / macros.lisp (some are for records, some for structs).
+- Cosmetic: the new refusal prints "(gen-complex ...).." -- the message's own full stop plus the
+  printer's.  Drop the message's.
+- **Corpus, before vs after the resolver: 2549 IR jobs, 0 changed; 305 CUDA hoist jobs, 0 changed.**
+  File-set differences: 224/01 and 224/06 now produce their .ll (expected); 175/43's after run hit
+  "Error opening ...\Temp\tmp*.tmp: Access is denied" in llc (environment) -- rerun alone, its PTX
+  is byte-identical to before.
+
+### BUG 193 (general, 222): a soa member write needs an xyzw-like member name
+02's write failure is not the template.  A plain `(def-struct cpl (real float) (imag float))` fails
+the same way (p10).  set!'s dispatch takes the assignable-lvalue route only when the accessor is in
+`*expression-analyzers*`; `X~` and `W~` are there as the small-vector COMPONENT accessors
+(`analyze-dvec-component-ref`), so every 222 / 223 write spec (members x and w) worked by
+coincidence.  `REAL~` falls to the plain-struct setter.  Tested: w-probe.lisp prints
+`REAL~ -> NIL`, `X~ -> ANALYZE-DVEC-COMPONENT-REF`.  Logged in plan/bugs.md.
 
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).

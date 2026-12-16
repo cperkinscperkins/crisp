@@ -5300,3 +5300,14 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         16-bit float member would hold the bit patterns 0..3 (subnormals) and HOIST-EXPECT would read
         nonsense; it needs the binary16 / bf16 encoding on fill and decoding on print.  Blocks the L0
         host run of 223/14 and 223/15 (their gradient checks run on metal regardless).
+
+[ ] 193 A SOA-VECTOR MEMBER WRITE COMPILES ONLY WHEN THE MEMBER IS NAMED LIKE A VECTOR COMPONENT (x y z w ...).
+        Found in 224 (2026-12-15), forward, not A|D, not template-specific.  (def-struct cpl (real float)
+        (imag float)) and `(set! (real~ zs i) v)` into a soa-vector &out: "Struct accessor REAL~ expects
+        exactly 1 argument (the struct), got 2" (put_temp_files_here/224/probe/p10.crisp).  Reads work.
+        Traced: set!'s dispatch (src/analysis/structs.lisp ~740) takes the assignable-lvalue route only
+        when the accessor is in *expression-analyzers*.  X~ and W~ are there -- as the small-vector
+        component accessors (analyze-dvec-component-ref), nothing to do with structs -- so every 222 /
+        223 write spec, all using members x and w, worked by coincidence.  REAL~ is not, so it falls to
+        %analyze-set!-struct-accessor, the plain-struct setter, which wants one argument.
+        Blocks 224/02.  Fix not agreed.

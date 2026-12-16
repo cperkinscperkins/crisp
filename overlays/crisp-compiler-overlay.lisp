@@ -310,3 +310,119 @@
 
 
 (in-package :crisp.compiler)
+
+;;;; ==========================================================================================
+;;;; Endeavour 224 -- a template struct instance (complex float) resolves to its mangled
+;;;; instance symbol (COMPLEX_FLOAT) at the struct lookups.  Gaps G1 / G2.
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ==========================================================================================
+
+;; src/structs.lisp
+(defun %224-instance-mangled-string (head params)
+  "Endeavour 224: the name mangle-template-struct-name gives the instance HEAD PARAMS, as a
+   string -- POINT (FLOAT) -> \"POINT_FLOAT\", nested instances mangled the same way.  Pure: it
+   records no BUG 186 tokens and interns nothing."
+  (if params
+      (format nil "~a_~{~a~^_~}" head
+              (mapcar (lambda (p)
+                        (if (consp p) (%224-instance-mangled-string (first p) (rest p)) p))
+                      params))
+      (format nil "~a" head)))
+
+;; src/structs.lisp
+(defun %224-struct-instance-symbol (type)
+  "Endeavour 224: the registered struct symbol TYPE denotes.  A symbol is returned unchanged.  A
+   template instance list (NAME P1 ...), e.g. (complex float), returns its mangled instance
+   symbol (COMPLEX_FLOAT) when that instance is registered in *crisp-structs* (by gen- or by
+   use), else NIL.  Anything else is NIL.  Pure: unlike mangle-template-struct-name it records
+   no BUG 186 tokens and interns nothing, so a lookup cannot change state."
+  (cond
+    ((and type (symbolp type)) type)
+    ((and (consp type) (first type) (symbolp (first type)) (rest type)
+          (every (lambda (p) (or (symbolp p) (consp p) (integerp p))) (rest type)))
+     (let* ((head (first type))
+            (home (symbol-package head))
+            (pkg (if (or (null home)
+                         (member (package-name home) '("COMMON-LISP" "KEYWORD") :test #'string=))
+                     *package*
+                     home))
+            (str (%224-instance-mangled-string head (rest type)))
+            (sym (find-symbol str pkg))
+            (hit (cond
+                   ((and sym (gethash sym *crisp-structs*)) sym)
+                   ;; mangle-template-struct-name interns a CL / KEYWORD head's name in the
+                   ;; *package* of THAT moment, so fall back to a by-name scan of the registry.
+                   (t (block scan
+                        (maphash (lambda (k v)
+                                   (declare (ignore v))
+                                   (when (and (symbolp k) (string-equal (symbol-name k) str))
+                                     (return-from scan k)))
+                                 *crisp-structs*)
+                        nil)))))
+       (log:debug "224: struct instance ~s -> ~a -> ~s" type str hit)
+       hit))
+    (t nil)))
+
+;; src/structs.lisp
+(defun find-struct-definition-by-name (name-or-symbol)
+  "Robustly finds a struct definition by symbol or name string, ignoring package.
+   Endeavour 224: a template instance list, e.g. (complex float), finds its instance
+   (COMPLEX_FLOAT) through %224-struct-instance-symbol; before, any list returned NIL."
+  (when (consp name-or-symbol)
+    (let ((inst (%224-struct-instance-symbol name-or-symbol)))
+      (log:debug "224: find-struct-definition-by-name ~s -> instance ~s" name-or-symbol inst)
+      (return-from find-struct-definition-by-name
+        (and inst (find-struct-definition-by-name inst)))))
+  (let ((def (gethash name-or-symbol *crisp-structs*)))
+    (if def
+        def
+        ;; Fallback: Scan for name match
+        (if (or (symbolp name-or-symbol) (stringp name-or-symbol))
+            (let ((target-name (string (if (symbolp name-or-symbol) (symbol-name name-or-symbol) name-or-symbol))))
+              (maphash (lambda (k v)
+                         (when (string-equal (symbol-name k) target-name)
+                           (return-from find-struct-definition-by-name v)))
+                       *crisp-structs*)
+              nil)
+            nil))))
+
+;; src/autodiff.lisp
+(defun %crisp-struct-type-p (type-spec)
+  "Returns T if TYPE-SPEC names a registered def-struct (category :struct).
+   Distinct from %crisp-record-type-p (which checks category :record).
+   Endeavour 224: a template instance list, e.g. (complex float), is checked as its instance
+   (COMPLEX_FLOAT); before, the head COMPLEX -- the template, not a type -- was looked up."
+  (let* ((inst (and (consp type-spec) (%224-struct-instance-symbol type-spec)))
+         (base (cond (inst inst)
+                     ((consp type-spec) (first type-spec))
+                     (t type-spec)))
+         (info (and (symbolp base) (gethash base *crisp-types*))))
+    (when inst (log:debug "224: %crisp-struct-type-p ~s -> instance ~s" type-spec inst))
+    (and info (eq (crisp-type-category info) :struct))))
+
+;; src/autodiff.lisp
+(defun %223-soa-vector-adjoint-type (type-spec)
+  "Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow
+   struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int
+   members to float (as an integer tensor's gradient is a float tensor), and is minted for every
+   def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,
+   length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when
+   TYPE-SPEC is not a soa-vector.
+   Endeavour 224: S may be a template instance list, (complex float); its shadow is named from
+   the instance symbol, COMPLEX_FLOAT -> COMPLEX_FLOAT_ADJ (%224-struct-instance-symbol)."
+  (let ((parts (%soa-vector-parts type-spec)))
+    (when parts
+      (destructuring-bind (s0 addr aln) parts
+        (let* ((s (if (consp s0) (or (%224-struct-instance-symbol s0) s0) s0))
+               (adj (progn
+                      (unless (symbolp s)
+                        (error 'crisp.compiler:crisp-compiler-error
+                               :message (format nil "The soa-vector element ~s is not a registered struct instance -- instantiate it first, e.g. (gen-~(~a~) ...)."
+                                                s0 (if (consp s0) (first s0) s0))))
+                      (intern (format nil "~A_ADJ" (symbol-name s)) (symbol-package s))))
+               (result (append (list 'soa-vector adj)
+                               (when addr (list :address-space addr))
+                               (when aln (list :align aln)))))
+          (when (consp s0) (log:debug "224: soa-vector element ~s -> instance ~s" s0 s))
+          (log:debug "223: soa-vector adjoint type ~s -> ~s" type-spec result)
+          result)))))
