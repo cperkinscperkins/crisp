@@ -1,5 +1,8 @@
 ;;
 ;; TEST-WITH[--metadata] : validate-point-in-metadata
+;; FAIL-WITH[--differentiate]: "is a cell of a struct, and A|D does not differentiate a cell of a struct yet"
+;;   (endeavour 224, BUG 194: under --differentiate this compiled to a WRONG gradient -- c2 contributes
+;;   only through y, and its one scalar adjoint was stored into c2_GRAD.x.  Refused now.)
 ;;
 
 

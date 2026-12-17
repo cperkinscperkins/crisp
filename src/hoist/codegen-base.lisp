@@ -36,6 +36,10 @@
           (symbolp (first crisp-type))
           (string-equal (symbol-name (first crisp-type)) "ARRAY"))
      (crisp-type-to-cpp-type (second crisp-type)))
+    ;; Endeavour 224: a template struct instance, e.g. (COMPLEX FLOAT) -> complex_float, the
+    ;; name its host struct is emitted under (the metacrisp holds it as COMPLEX_FLOAT).
+    ((and (consp crisp-type) (%hoist-instance-struct-name crisp-type))
+     (substitute #\_ #\- (string-downcase (symbol-name (%hoist-instance-struct-name crisp-type)))))
     ((consp crisp-type)
      (format nil "/* TODO: ~a */" crisp-type))
     (t (format nil "/* UNKNOWN: ~a */" crisp-type))))
@@ -201,8 +205,11 @@
   (third array-type))
 
 (defun %struct-base-type (param-type)
-  "Extract the base struct name from PARAM-TYPE (symbol or list form)."
-  (if (symbolp param-type) param-type (first param-type)))
+  "Extract the base struct name from PARAM-TYPE (symbol or list form).
+   Endeavour 224: a template struct instance list names its instance (COMPLEX_FLOAT)."
+  (cond ((symbolp param-type) param-type)
+        ((%hoist-instance-struct-name param-type))
+        (t (first param-type))))
 
 (defun record-base-type (type)
   "Extract the base record type symbol from a plain symbol or a list-form like (V-POINT EARNESTNESS 3.0)."
@@ -252,11 +259,118 @@
                      (string-equal (symbol-name n) (symbol-name (second f)))))))
 
 (defun struct-type-p (type)
-  "Returns T if TYPE names a def-struct in *hoist-current-structs*."
+  "Returns T if TYPE names a def-struct in *hoist-current-structs*.
+   Endeavour 224: a template struct instance list names its instance (COMPLEX_FLOAT)."
   (let ((base (cond ((symbolp type) type)
+                    ((%hoist-instance-struct-name type))
                     ((and (consp type) (symbolp (first type))) (first type))
                     (t nil))))
     (and base (not (null (%find-struct-def base))))))
+
+(defun %hoist-instance-mangled-string (head params)
+  "Endeavour 224: the mangled name of the template instance (HEAD . PARAMS), as the compiler's
+   mangle-template-struct-name spells it: HEAD_P1_P2..., a nested instance spelled the same way."
+  (format nil "~a_~{~a~^_~}" (symbol-name head)
+          (mapcar (lambda (p)
+                    (cond ((consp p) (%hoist-instance-mangled-string (first p) (rest p)))
+                          ((symbolp p) (symbol-name p))
+                          (t (princ-to-string p))))
+                  params)))
+
+(defun %hoist-instance-struct-name (type)
+  "Endeavour 224: when TYPE is a template struct instance list such as (COMPLEX FLOAT) whose
+   instance (def-struct COMPLEX_FLOAT ...) is in *hoist-current-structs*, returns that struct's
+   NAME symbol; else NIL.  Storage handles (tensor, cell, ...) are never instances."
+  (when (and (consp type) (first type) (symbolp (first type)) (rest type)
+             (every (lambda (p) (or (consp p) (integerp p) (and (symbolp p) (not (keywordp p)))))
+                    (rest type)))
+    (let* ((str (%hoist-instance-mangled-string (first type) (rest type)))
+           (def (find str *hoist-current-structs*
+                      :test (lambda (s f)
+                              (and (consp f) (symbolp (first f))
+                                   (string-equal (symbol-name (first f)) "DEF-STRUCT")
+                                   (symbolp (second f))
+                                   (string-equal s (symbol-name (second f))))))))
+      (and def (second def)))))
+
+(defun %hoist-struct-def-by-cpp-name (cpp-name)
+  "Endeavour 224: the (def-struct NAME ...) in *hoist-current-structs* whose host name (NAME
+   downcased, - as _) is CPP-NAME, or NIL."
+  (find cpp-name *hoist-current-structs*
+        :test (lambda (s f)
+                (and (consp f) (symbolp (first f))
+                     (string-equal (symbol-name (first f)) "DEF-STRUCT")
+                     (symbolp (second f))
+                     (string= s (substitute #\_ #\- (string-downcase (symbol-name (second f)))))))))
+
+(defun %hoist-member-type-def (member-type)
+  "Endeavour 224: the struct definition a member type names (a symbol or an instance list), or NIL."
+  (cond ((symbolp member-type) (%find-struct-def member-type))
+        ((%hoist-instance-struct-name member-type)
+         (%find-struct-def (%hoist-instance-struct-name member-type)))
+        (t nil)))
+
+(defun %hoist-struct-layout (struct-def scalar-bytes-fn)
+  "Endeavour 224: (values size align) in bytes of STRUCT-DEF's host struct under C layout -- each
+   member at its natural alignment, the size rounded up to the largest.  SCALAR-BYTES-FN maps a
+   C++ scalar type string to its size (the hoister's own).  NIL when a member is not a scalar, an
+   array of scalars, or a nested struct."
+  (let ((offset 0) (max-align 1))
+    (dolist (m (cddr struct-def))
+      (let ((mtype (second m)))
+        (multiple-value-bind (size align)
+            (cond ((%array-type-p mtype)
+                   (let ((b (funcall scalar-bytes-fn (crisp-type-to-cpp-type (%array-element-type mtype)))))
+                     (values (* b (%array-size mtype)) b)))
+                  ((%hoist-member-type-def mtype)
+                   (%hoist-struct-layout (%hoist-member-type-def mtype) scalar-bytes-fn))
+                  ((symbolp mtype)
+                   (let ((b (funcall scalar-bytes-fn (crisp-type-to-cpp-type mtype))))
+                     (values b b)))
+                  (t nil))
+          (unless size (return-from %hoist-struct-layout nil))
+          (setf offset (* align (ceiling offset align))
+                max-align (max max-align align))
+          (incf offset size))))
+    (values (* max-align (ceiling offset max-align)) max-align)))
+
+(defun %hoist-struct-fillable-p (struct-def)
+  "Endeavour 224: T when every member of STRUCT-DEF can be set from an index -- a scalar, an array
+   of arithmetic scalars, or a nested fillable struct -- so the host struct can have the T(size_t)
+   constructor.  16-bit floats (uint16_t bit patterns, BUG 192) and vector types are not fillable."
+  (every (lambda (m)
+           (let ((mtype (second m)))
+             (cond ((%array-type-p mtype) (symbolp (%array-element-type mtype)))
+                   ((%hoist-member-type-def mtype)
+                    (%hoist-struct-fillable-p (%hoist-member-type-def mtype)))
+                   ((symbolp mtype)
+                    (member (crisp-type-to-cpp-type mtype)
+                            '("int" "unsigned int" "int64_t" "uint64_t" "float" "double" "char"
+                              "unsigned char" "short" "unsigned short" "int32_t")
+                            :test #'string=))
+                   (t nil))))
+         (cddr struct-def)))
+
+(defun %hoist-emit-struct-fill-constructors (stream struct-def struct-name-str)
+  "Endeavour 224: emits T() = default and explicit T(size_t v), which sets every member to v (the
+   fill convention for a vector / tensor of structs, as for a soa-vector's member arrays), so a
+   harness fill (T)_i works for a struct element.  Nothing when the struct is not fillable.
+   The parameter is crisp_fill_ -- a Crisp member can never be spelled so (v shadowed a member v)."
+  (when (%hoist-struct-fillable-p struct-def)
+    (format stream "    ~a() = default;~%" struct-name-str)
+    (format stream "    explicit ~a(size_t crisp_fill_) {~%" struct-name-str)
+    (dolist (m (cddr struct-def))
+      (let* ((mtype (second m))
+             (mname (substitute #\_ #\- (string-downcase (symbol-name (first m))))))
+        (cond ((%array-type-p mtype)
+               (format stream "        for (int _k = 0; _k < ~a; _k++) ~a[_k] = (~a)crisp_fill_;~%"
+                       (%array-size mtype) mname (crisp-type-to-cpp-type (%array-element-type mtype))))
+              ((%hoist-member-type-def mtype)
+               (format stream "        ~a = ~a(crisp_fill_);~%" mname
+                       (substitute #\_ #\- (string-downcase
+                                            (symbol-name (second (%hoist-member-type-def mtype)))))))
+              (t (format stream "        ~a = (~a)crisp_fill_;~%" mname (crisp-type-to-cpp-type mtype))))))
+    (format stream "    }~%")))
 
 (defun %struct-emit-fields (stream var-path members aliases)
   "Recursively emit C++ field assignments for a struct variable."

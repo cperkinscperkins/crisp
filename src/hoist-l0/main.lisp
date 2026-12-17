@@ -371,11 +371,18 @@
                         (format stream "    ~a ~a[~a];~%" elem-str member-name-str arr-size))
                       ;; Scalar/nested-struct field (type may be a list like (STORAGE GLOBAL))
                       (let ((member-type-str
-                             (if (symbolp member-type)
-                                 (substitute #\_ #\- (string-downcase (symbol-name member-type)))
-                                 ;; Nested record/struct: use the first element's name
-                                 (substitute #\_ #\- (string-downcase (symbol-name (first member-type)))))))
+                             (cond
+                               ((symbolp member-type)
+                                (substitute #\_ #\- (string-downcase (symbol-name member-type))))
+                               ;; Endeavour 224: a template struct instance member, e.g. (COMPLEX FLOAT)
+                               ((%hoist-instance-struct-name member-type)
+                                (crisp-type-to-cpp-type member-type))
+                               ;; Nested record/struct: use the first element's name
+                               (t (substitute #\_ #\- (string-downcase (symbol-name (first member-type))))))))
                         (format stream "    ~a ~a;~%" member-type-str member-name-str)))))
+
+              ;; Endeavour 224: T() = default and explicit T(size_t), so (T)_i fills a struct element.
+              (%hoist-emit-struct-fill-constructors stream struct-def struct-name-str)
 
               ;; operator<<
               (format stream "    friend std::ostream& operator<<(std::ostream& os, const ~a& obj) {~%" struct-name-str)
@@ -1675,7 +1682,11 @@
               param-name size-expr rank))))
 
 (defun %elem-type-bytes (elem-str)
+  "Byte size of one element whose C++ type is ELEM-STR.
+   Endeavour 224: a host struct (a vector / tensor of structs) is sized from its members."
   (cond
+    ((%hoist-struct-def-by-cpp-name elem-str)
+     (or (%hoist-struct-layout (%hoist-struct-def-by-cpp-name elem-str) #'%elem-type-bytes) 4))
     ((or (string-equal elem-str "double")
          (string-equal elem-str "int64_t")
          (string-equal elem-str "uint64_t")) 8)

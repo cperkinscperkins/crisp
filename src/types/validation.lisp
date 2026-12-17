@@ -668,7 +668,8 @@ Extended to also accept raw (function ...) forms from the Crisp reader
    Returns T if template exists/instantiated successfully, NIL otherwise.
    FIX3: Use (and *compiler-session* (compiler-session-module *compiler-session*))
    instead of (boundp '*current-module*) — the latter always returns NIL because
-   *current-module* is a define-symbol-macro, not a defvar special variable."
+   *current-module* is a define-symbol-macro, not a defvar special variable.
+   Endeavour 224: a constructor _WRAPPER with no compile-time fields is compiled like any function."
   (declare (ignore mangled-name))
   (let ((templates (or (gethash base-type *template-registry*)
                           (let ((found nil))
@@ -705,7 +706,9 @@ Extended to also accept raw (function ...) forms from the Crisp reader
                        (string-equal (symbol-name (car form)) "DEF-FUNCTION")
                        (symbolp (second form))
                        (search "_WRAPPER" (symbol-name (second form))
-                               :test #'char-equal))))
+                               :test #'char-equal)
+                       ;; Endeavour 224: only a wrapper WITH compile-time fields is skipped.
+                       (%224-wrapper-has-ct-params-p form))))
              (if (and (not is-wrapper)
                       *compiler-session*
                       (compiler-session-module *compiler-session*))

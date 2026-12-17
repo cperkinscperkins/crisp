@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 4 12 24
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=12.0 expect.zs.imag=2.0
+;;
+;; Endeavour 224, step 3 (D2): + - * on complex operands, and a real times a complex.  Each calls
+;; its prelude function (complex-mul, complex-scalar-mul, complex-add, complex-sub).
+;; z = a + bi;  q = z z + 2 z - z = (a^2 - b^2 + a) + (2ab + b) i;  out = re q + im q.
+;; The host fills z_i = (i, i): out = 2i^2 + 2i = 0 4 12 24.
+;; Gradient: d out/da = 2a + 1 + 2b, d out/db = 2a + 1 - 2b; at (3, 2.5): 12 and 2.
+
+(def-kernel cplx_ops (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (z (~ zs i))
+        (q (- (+ (* z z) (* 2.0 z)) z)))
+    (set! (~ out i) (+ (real~ q) (imag~ q)))))

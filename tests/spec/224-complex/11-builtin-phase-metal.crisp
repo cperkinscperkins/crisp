@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 0.785398 0.785398 0.785398
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=-0.163934 expect.zs.imag=0.196721
+;;
+;; Endeavour 224, step 2: (phase z) = atan2(b, a), built in.  z_i = (i, i): pi/4 for i > 0, and
+;; atan2(0, 0) = 0.  Gradient: d/da = -b / (a^2 + b^2), d/db = a / (a^2 + b^2); at (3, 2.5):
+;; -2.5 / 15.25 = -0.163934 and 3 / 15.25 = 0.196721.
+
+(def-kernel cplx_phase (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (phase (~ zs i)))))

@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-14T07:22:10.824474Z
+Generated on 2026-12-17T06:12:31.054701Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -3763,6 +3763,45 @@ Generated on 2026-12-14T07:22:10.824474Z
 
 
 ---
+### DEFPARAMETER `*224-STRUCT-OPERATOR-WORDS*`
+
+  > Endeavour 224: operator / math function name -> the word in S-<WORD>, the function an operation  >    on a struct S calls.  Unary - is S-NEG.
+
+
+---
+### DEFUN `%224-STRUCT-FAMILY`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224: the family name of a STRUCT value of TYPE -- the template head of an instance  >    ((complex float), COMPLEX_FLOAT -> COMPLEX) or the struct's own name (cpl) -- or NIL when TYPE is  >    not a struct (a scalar, a record, a storage handle).
+
+
+---
+### DEFUN `%224-STRUCT-OPERATOR-FUNCTION`
+- **Args**: `(FAMILY WORD KINDS)`
+
+  > Endeavour 224: the symbol of the function an operation WORD on FAMILY calls, given the operand  >    KINDS (:struct / :scalar per operand): S-WORD, S-WORD-SCALAR (struct, scalar), S-SCALAR-WORD  >    (scalar, struct).  Found in crisp-language, where the prelude and user code are read; NIL if no  >    such symbol has been read.
+
+
+---
+### DEFUN `%224-TRY-STRUCT-OPERATOR`
+- **Args**: `(OP EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 224: when an operand of EXPR = (OP args..) is a struct, the semantic node of the call  >    the operation stands for (see *224-struct-operator-words*); NIL otherwise, so OP's own analyzer  >    runs.  A longer (+ a b c) folds left into (+ (+ a b) c).
+
+
+---
+### DEFVAR `*224-OPERATOR-WRAPPERS*`
+
+  > Endeavour 224: analyzer key -> the struct-dispatching wrapper installed for it, so a repeated  >    initialize-compiler never wraps a wrapper.
+
+
+---
+### DEFUN `%224-INSTALL-STRUCT-OPERATOR-DISPATCH`
+
+  > Endeavour 224: wraps the *expression-analyzers* entry of every operator and math function in  >    *224-struct-operator-words* (each key, any package) so a struct operand dispatches to its  >    S-<word> function (%224-try-struct-operator).  The operator's own analyzer runs FIRST and the  >    dispatch only when it signals -- analyzing the operands up front would double the work at every  >    nesting level of an arithmetic expression.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
 
 ### DEFUN `GET-ARRAY-ELEMENT-TYPE`
@@ -3887,7 +3926,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%ANALYZE-SET!-CALL-ACCESSOR`
 - **Args**: `(TARGET-FORM VALUE-NODE ENV CONTEXT LOCATION)`
 
-  > Helper to analyze set! when target is a function call or struct accessor.
+  > Helper to analyze set! when target is a function call or struct accessor.  >    Endeavour 224 (BUG 193): sub-case 2b' -- a soa-vector member write (m~ sv i) for any member  >    name, not only those that happen to be vector-component accessors (x~ y~ z~ w~ ...).
 
 
 ---
@@ -4152,7 +4191,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%222-SOA-MEMBER-ACCESS`
 - **Args**: `(OP MEMBER-NAME EXPR OBJ-TYPE ENV CONTEXT LOCATION)`
 
-  > Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element  >    struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and  >    (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not  >    a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).  >    The view's tensor type is instantiated through the compiler first, so its accessors are  >    compiled into the module even when the type appears nowhere else.
+  > Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element  >    struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and  >    (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not  >    a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).  >    The view's tensor type is instantiated through the compiler first, so its accessors are  >    compiled into the module even when the type appears nowhere else.  >    Endeavour 224: a rank-1 vector / tensor of structs (AoS) too -- (m~ v) is the member's :strided  >    field view (%224-aos-member-view-form) and (m~ v i) is (~ (m~ v) i).  The view is told V's  >    layout (%224-aos-align), so a :compact V's view has literal offset and stride.
 
 
 ---
@@ -4181,6 +4220,13 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
   > Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N  >    elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.  >    The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd  >    template leaves its accessors uncompiled).
+
+
+---
+### DEFUN `%224-SOA-MEMBER-SET-TARGET`
+- **Args**: `(OP ARG-NODES TARGET-FORM ENV CONTEXT LOCATION)`
+
+  > Endeavour 224 (BUG 193): when TARGET-FORM is (m~ sv i) -- ARG-NODES its two analyzed  >    arguments -- and SV is a soa-vector whose element struct has a member M, analyzes the target in  >    :write mode through %222-soa-member-access and returns that node (an aref of the member's  >    field view).  Returns NIL for anything else, so set! carries on as before.
 
 
 ---
@@ -4755,7 +4801,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN
               &OPTIONAL (SYM-PREFIX BW))`
 
-  > Emits the call to BKWD-FN and routes returned deltas / passed-through  >    &out grad-tensors per the AD convention.  >   >    - Scalar arg: one delta from multi-value return → accumulated into  >      (local-adj arg).  >    - Record/struct arg (looked up via *record-param-field-adjs*): N deltas  >      in declaration order → accumulated into each per-field synth adj.  >    - Tensor arg (identified via fn's :tensor-param-indices registry slot):  >      pairs with an &out arg in the call.  The kernel's corresponding  >      `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside  >      the sub-fn body.  No scalar delta to accumulate.  >   >    BUG 189: the call boundary converts between the caller's adjoint chain and  >    the companion's types, read from BKWD-FN's signatures  >    (%189-companion-boundary-kinds): each seed is passed at its T_GRAD type  >    (%189-seed-at-companion-kind) and a DOUBLE delta is narrowed into a FLOAT  >    caller adjoint (%189-delta-at-caller-type).  A position the companion's  >    overloads disagree on converts nothing, as before.  >   >    The call is emitted whenever there's any accumulation OR any tensor  >    arg (the tensor case writes via &out, not via accumulation, but the  >    call itself still needs to happen).
+  > Emits the call to BKWD-FN and routes returned deltas / passed-through  >    &out grad-tensors per the AD convention.  >   >    - Scalar arg: one delta from multi-value return → accumulated into  >      (local-adj arg).  >    - Record/struct arg (looked up via *record-param-field-adjs*): N deltas  >      in declaration order → accumulated into each per-field synth adj.  >    - Endeavour 224: a struct arg with a shadow (*struct-kernel-param-shadows*): one delta per  >      float leaf, in declaration order → each field's adjoint.  >    - Tensor arg (identified via fn's :tensor-param-indices registry slot):  >      pairs with an &out arg in the call.  The kernel's corresponding  >      `<arg>_GRAD` is passed; the chain rule's atomic-add happens inside  >      the sub-fn body.  No scalar delta to accumulate.  >   >    BUG 189: the call boundary converts between the caller's adjoint chain and  >    the companion's types, read from BKWD-FN's signatures  >    (%189-companion-boundary-kinds): each seed is passed at its T_GRAD type  >    (%189-seed-at-companion-kind) and a DOUBLE delta is narrowed into a FLOAT  >    caller adjoint (%189-delta-at-caller-type).  A position the companion's  >    overloads disagree on converts nothing, as before.  >   >    The call is emitted whenever there's any accumulation OR any tensor  >    arg (the tensor case writes via &out, not via accumulation, but the  >    call itself still needs to happen).
 
 
 ---
@@ -4858,7 +4904,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%HANDLE-MATH-AND-TRIG-BACKWARD`
 - **Args**: `(V EXPR EMIT-FN LOCAL-ADJ-FN ADJOINT-MAP)`
 
-  > Handles mathematical operations (+, -, *, /) and trigonometric functions (sin, cos).
+  > Handles mathematical operations (+, -, *, /) and trigonometric functions (sin, cos).  >    BUG 197 (endeavour 224): unary (- a) has its own rule, d/da = -1.
 
 
 ---
@@ -4913,14 +4959,14 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-CANONICALIZE-SOA-MEMBER-VIEWS`
 - **Args**: `(BODY PARAMS TYPES)`
 
-  > Endeavour 223: the backward pass's BODY with soa member VIEWS turned back into member accesses.  >    222 D3 defines (m~ sv i) as (~ (m~ sv) i); this is the inverse, in the AD path only:  >        (let ((ws (w~ sv))) .. (~ ws i) ..)   ->   .. (w~ sv i) ..  >    so a view read is a member read (gap 2a: atomic-add! into (w~ sv_GRAD i)) and a view write into  >    a soa &out is a member write (gap 2b).  Before this the read reached %handle-tilde-backward as a  >    plain symbol, fell to a SCALAR ws_ADJ, and the gradient was silently ZERO (223/04).  >    PARAMS / TYPES: every kernel parameter (inputs AND outputs) and its type.  >    Conservative: a view symbol is rewritten only if it is the car of exactly ONE cons in BODY (its  >    binding -- so never rebound, never a loop variable), is never set!, and its soa-vector is never  >    rebound.  Anything else is left alone (and logged).  The ws binding itself stays: the stride  >    macros' expansions still use it for the extent.
+  > Endeavour 223: the backward pass's BODY with soa member VIEWS turned back into member accesses  >    (%224-canonicalize-member-views-core, the src function renamed).  >    Endeavour 224: AoS member views too, and then %224-refuse-whole-struct-element-access -- this is  >    the last canonicalization before ANF, so whatever whole struct element access is left is real.
 
 
 ---
 ### DEFUN `%223-GET-STRUCT-CANDIDATES`
 - **Args**: `(BODY SOA-INPUTS)`
 
-  > Endeavour 223: (BINDING S SV IDX LET-FORM) for every 2-element LET binding (S (get-struct SV IDX))  >    in BODY with SV a soa-vector INPUT (SOA-INPUTS: alist SV -> struct name) and IDX a symbol or an  >    integer literal.  BINDING is the binding cons itself and LET-FORM the enclosing LET, both by  >    identity, so the rewrite can drop exactly that binding.
+  > Endeavour 223: (BINDING S SV IDX LET-FORM) for every 2-element LET binding (S (get-struct SV IDX))  >    in BODY with SV a soa-vector INPUT (SOA-INPUTS: alist SV -> struct name) and IDX a symbol or an  >    integer literal.  BINDING is the binding cons itself and LET-FORM the enclosing LET, both by  >    identity, so the rewrite can drop exactly that binding.  >    Endeavour 224: (S (~ AV IDX)), an element copy of a vector of structs (AoS) input, too.
 
 
 ---
@@ -4948,7 +4994,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-CANONICALIZE-SOA-GET-STRUCT`
 - **Args**: `(BODY INPUTS INPUT-TYPES)`
 
-  > Endeavour 223: the backward pass's BODY with get-struct copies of a soa-vector INPUT turned  >    into member reads:  >        (let (.. (s (get-struct sv i)) ..) .. (x~ s) ..)   ->   (let (..) .. (x~ sv i) ..)  >    so gap 2a's member-read rule (atomic-add! into (x~ sv_GRAD i)) applies.  Sound because sv is an  >    INPUT -- read-only under --differentiate -- so the copy can never go stale.  Conservative, and  >    otherwise a no-op that leaves the honest 'GET-STRUCT is not differentiable' refusal in place:  >    s is the car of exactly one cons (its binding), never set!, and used ONLY as (m~ s); sv is never  >    rebound; IDX is an integer or a symbol that is bound at most once and never set!; dropping the  >    binding must not empty its LET.
+  > Endeavour 223: the backward pass's BODY with get-struct copies of a soa-vector INPUT turned  >    into member reads:  >        (let (.. (s (get-struct sv i)) ..) .. (x~ s) ..)   ->   (let (..) .. (x~ sv i) ..)  >    so gap 2a's member-read rule (atomic-add! into (x~ sv_GRAD i)) applies.  Sound because sv is an  >    INPUT -- read-only under --differentiate -- so the copy can never go stale.  Conservative, and  >    otherwise a no-op that leaves the honest 'GET-STRUCT is not differentiable' refusal in place:  >    s is the car of exactly one cons (its binding), never set!, and used ONLY as (m~ s); sv is never  >    rebound; IDX is an integer or a symbol that is bound at most once and never set!; dropping the  >    binding must not empty its LET.  >    Endeavour 224: an element copy (s (~ av i)) of a vector of structs (AoS) input too -> (m~ av i).
 
 
 ---
@@ -5099,7 +5145,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-SOA-MEMBER-READ-PARTS`
 - **Args**: `(EXPR TENSOR-INPUTS-HT)`
 
-  > Endeavour 223: when EXPR is a member read (m~ sv i ...) of a soa-vector INPUT sv (one in  >    TENSOR-INPUTS-HT, see %gbw-float-tensor-inputs) and m is a member of its struct, returns  >    (values sv accessor indices).  Otherwise NIL.  A 1-arg (m~ sv) -- the member VIEW -- and the  >    properties (length~ sv ...) are not member reads and return NIL.
+  > Endeavour 223: when EXPR is a member read (m~ sv i ...) of a soa-vector INPUT sv (one in  >    TENSOR-INPUTS-HT, see %gbw-float-tensor-inputs) and m is a member of its struct, returns  >    (values sv accessor indices).  Otherwise NIL.  A 1-arg (m~ sv) -- the member VIEW -- and the  >    properties (length~ sv ...) are not member reads and return NIL.  >    Endeavour 224: a vector of structs (AoS, %224-aos-parts) input too.
 
 
 ---
@@ -5120,7 +5166,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-SOA-GRAD-MEMBER-TYPE`
 - **Args**: `(SV-TYPE ACC)`
 
-  > Endeavour 223 / BUG 188: the type of member ACC (an accessor m~) in the GRADIENT of a soa-vector  >    of SV-TYPE -- i.e. in S_ADJ, where an int member's adjoint is a float.  NIL when not found.
+  > Endeavour 223 / BUG 188: the type of member ACC (an accessor m~) in the GRADIENT of a soa-vector  >    of SV-TYPE -- i.e. in S_ADJ, where an int member's adjoint is a float.  NIL when not found.  >    Endeavour 224: a vector of structs (AoS) too -- the member's type in S_ADJ.
 
 
 ---
@@ -5265,7 +5311,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-SOA-MEMBER-PLACE-PARTS`
 - **Args**: `(PLACE)`
 
-  > Endeavour 223 gap 2b: when PLACE is a member place (m~ sv i ...) and sv is a kernel parameter  >    whose type (from *195-ad-param-types*, bound by generate-backward-walk) is a soa-vector and m  >    is a member of its struct, returns (values sv accessor indices).  Otherwise NIL.  The 1-arg  >    member VIEW (m~ sv) is not a place and returns NIL.
+  > Endeavour 223 gap 2b: when PLACE is a member place (m~ sv i ...) and sv is a kernel parameter  >    whose type (from *195-ad-param-types*, bound by generate-backward-walk) is a soa-vector and m  >    is a member of its struct, returns (values sv accessor indices).  Otherwise NIL.  The 1-arg  >    member VIEW (m~ sv) is not a place and returns NIL.  >    Endeavour 224: a vector of structs (AoS, %224-aos-parts) parameter too.
 
 
 ---
@@ -5424,7 +5470,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%GBW-FLOAT-TENSOR-INPUTS`
 - **Args**: `(INPUTS INPUT-TYPES)`
 
-  > The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE.  >    Endeavour 223: a soa-vector input too.  Like a tensor input it has a <sv>_GRAD buffer (E1: the  >    same view over S_ADJ), so it must never mint a SCALAR adjoint, and its member reads (m~ sv i)  >    route into (m~ sv_GRAD i) -- see %223-soa-member-read-parts.
+  > The kernel inputs whose type is a float tensor, as an EQ table INPUT -> TYPE.  >    Endeavour 223: a soa-vector input too.  Like a tensor input it has a <sv>_GRAD buffer (E1: the  >    same view over S_ADJ), so it must never mint a SCALAR adjoint, and its member reads (m~ sv i)  >    route into (m~ sv_GRAD i) -- see %223-soa-member-read-parts.  >    Endeavour 224: a vector of structs (AoS) input too: <av>_GRAD is a vector of S_ADJ.
 
 
 ---
@@ -5743,14 +5789,14 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%223-SOA-VECTOR-ADJOINT-TYPE`
 - **Args**: `(TYPE-SPEC)`
 
-  > Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow  >    struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int  >    members to float (as an integer tensor's gradient is a float tensor), and is minted for every  >    def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,  >    length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when  >    TYPE-SPEC is not a soa-vector.
+  > Endeavour 223 (E1): the adjoint type of a soa-vector -- the SAME view over the 101 shadow  >    struct.  (soa-vector S addr align) -> (soa-vector S_ADJ addr align).  S_ADJ promotes int  >    members to float (as an integer tensor's gradient is a float tensor), and is minted for every  >    def-struct under --differentiate (%inject-shadow-struct-forms).  The view geometry (start,  >    length, pitch, stride) is in ELEMENTS, so it carries over unchanged.  Returns NIL when  >    TYPE-SPEC is not a soa-vector.  >    Endeavour 224: S may be a template instance list, (complex float); its shadow is named from  >    the instance symbol, COMPLEX_FLOAT -> COMPLEX_FLOAT_ADJ (%224-struct-instance-symbol).
 
 
 ---
 ### DEFUN `%PROMOTE-TO-FLOAT-ADJOINT`
 - **Args**: `(TYPE-SPEC)`
 
-  > Generalised float-adjoint type promotion for AD output gradient slots.  >    - integer scalar      → float / double scalar  >    - enum scalar         → float (an enum is an i32; ADV-007)  >    - integer tensor      → float / double tensor (element-type promoted)  >    - integer cell        → cell of float / double  >    - soa-vector of S     → soa-vector of S_ADJ, same addr / align (endeavour 223, E1)  >    - everything else     → unchanged (already float, or non-numeric)  >    Used to produce caller-supplied _GRAD seed types and input _GRAD output  >    types that mirror the input shape with float adjoint values.
+  > Generalised float-adjoint type promotion for AD output gradient slots.  >    - integer scalar      → float / double scalar  >    - enum scalar         → float (an enum is an i32; ADV-007)  >    - integer tensor      → float / double tensor (element-type promoted)  >    - integer cell        → cell of float / double  >    - soa-vector of S     → soa-vector of S_ADJ, same addr / align (endeavour 223, E1)  >    - vector of S (AoS)   → vector of S_ADJ, same shape (endeavour 224)  >    - everything else     → unchanged (already float, or non-numeric)  >    Used to produce caller-supplied _GRAD seed types and input _GRAD output  >    types that mirror the input shape with float adjoint values.
 
 
 ---
@@ -5908,7 +5954,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%CRISP-STRUCT-TYPE-P`
 - **Args**: `(TYPE-SPEC)`
 
-  > Returns T if TYPE-SPEC names a registered def-struct (category :struct).  >    Distinct from %crisp-record-type-p (which checks category :record).
+  > Returns T if TYPE-SPEC names a registered def-struct (category :struct).  >    Distinct from %crisp-record-type-p (which checks category :record).  >    Endeavour 224: a template instance list, e.g. (complex float), is checked as its instance  >    (COMPLEX_FLOAT); before, the head COMPLEX -- the template, not a type -- was looked up.
 
 
 ---
@@ -6599,6 +6645,240 @@ Generated on 2026-12-14T07:22:10.824474Z
 
 
 ---
+### DEFUN `%224-STRUCT-TEMPLATE-P`
+- **Args**: `(HEAD)`
+
+  > Endeavour 224: T when HEAD names a with-template-type DEF-STRUCT template (not a record, not a  >    function template).  Looked up by symbol, then by name, as %instantiate-template-if-needed does.
+
+
+---
+### DEFUN `%224-ENSURE-STRUCT-INSTANCE`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224 (O1): when TYPE is an instance (NAME P ...) of a def-struct template, returns its  >    registered instance symbol (e.g. COMPLEX_FLOAT), instantiating the template first when no use  >    or gen- has done so yet.  NIL when TYPE is anything else.
+
+
+---
+### DEFUN `%224-ENSURE-SHADOW-STRUCT`
+- **Args**: `(STRUCT-SYM)`
+
+  > Endeavour 224 (O1): makes sure STRUCT-SYM's shadow struct STRUCT-SYM_ADJ exists.  Top-level  >    def-structs get theirs from %inject-shadow-struct-forms; a template instance never passes  >    through there, so its (def-struct S_ADJ ...) is generated from the registered members and  >    compiled (into the module when there is one, as template instantiation does).  Returns the  >    shadow symbol.
+
+
+---
+### DEFUN `%224-CANONICALIZE-INSTANCE-TYPES`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224 (O1, O2): TYPE with every def-struct template instance replaced by its instance  >    symbol -- (complex float) -> COMPLEX_FLOAT, (soa-vector (complex float) :global :compact) ->  >    (soa-vector COMPLEX_FLOAT :global :compact) -- each instantiated and given its shadow on  >    demand.  Records (tensor, cell, soa-vector, ...) stay lists; only their arguments are walked.  >    The mangled names are the same either way, so the types are the same types.
+
+
+---
+### DEFUN `%224-CELL-OF-STRUCT-P`
+- **Args**: `(TYPE-SPEC)`
+
+  > Endeavour 224: T when TYPE-SPEC is a cell whose element is a struct (a symbol or an instance).
+
+
+---
+### DEFUN `%224-AOS-MEMBER-ACCESSOR-P`
+- **Args**: `(ACC STRUCT)`
+
+  > Endeavour 224: T when ACC is m~ for a member m of STRUCT.
+
+
+---
+### DEFUN `%224-INLINE-AOS-MEMBER-READS`
+- **Args**: `(FORM AOS-PARAMS)`
+
+  > Endeavour 224: FORM with every (m~ (~ AV i)) -- AV a key of AOS-PARAMS (alist AV -> struct), m a  >    member, one index -- rewritten to the member access (m~ AV i).  The same value (222 D3, 224); in  >    the backward pass it is a member read or place, never a whole struct element.
+
+
+---
+### DEFUN `%224-CANONICALIZE-MEMBER-VIEWS-CORE`
+- **Args**: `(BODY PARAMS TYPES)`
+
+  > Endeavour 223: the backward pass's BODY with soa member VIEWS turned back into member accesses.  >    222 D3 defines (m~ sv i) as (~ (m~ sv) i); this is the inverse, in the AD path only:  >        (let ((ws (w~ sv))) .. (~ ws i) ..)   ->   .. (w~ sv i) ..  >    so a view read is a member read (gap 2a: atomic-add! into (w~ sv_GRAD i)) and a view write into  >    a soa &out is a member write (gap 2b).  Before this the read reached %handle-tilde-backward as a  >    plain symbol, fell to a SCALAR ws_ADJ, and the gradient was silently ZERO (223/04).  >    PARAMS / TYPES: every kernel parameter (inputs AND outputs) and its type.  >    Conservative: a view symbol is rewritten only if it is the car of exactly ONE cons in BODY (its  >    binding -- so never rebound, never a loop variable), is never set!, and its soa-vector is never  >    rebound.  Anything else is left alone (and logged).  The ws binding itself stays: the stride  >    macros' expansions still use it for the extent.  >    Endeavour 224: the src %223-canonicalize-soa-member-views, renamed (wrapped below), with the  >    member views of a vector of structs (AoS) parameter rewritten too.
+
+
+---
+### DEFUN `%224-AOS-ADJOINT-TYPE`
+- **Args**: `(TYPE-SPEC)`
+
+  > Endeavour 224: the gradient type of a vector / tensor of structs TYPE-SPEC: the same shape with  >    the element S replaced by its shadow S_ADJ (made on demand for a template instance), instantiated  >    through valid-parameterized-type-p -- into the module -- before any marshall can register it  >    without IR.  A vector of a shadow already is its own adjoint type.
+
+
+---
+### DEFUN `%224-SHADOW-LEAF-ADJS`
+- **Args**: `(ENTRY)`
+
+  > Endeavour 224: the leaf field-adjoint symbols of a *struct-kernel-param-shadows* ENTRY -- (SHADOW  >    . FIELD-ALIST) or a bare FIELD-ALIST, each field (NAME . ADJ-SYM) or (NAME . NESTED-ALIST) --  >    flattened in declaration order, as a companion returns a struct argument's deltas.
+
+
+---
+### DEFUN `%224-REFUSE-WHOLE-STRUCT-ELEMENT-ACCESS`
+- **Args**: `(BODY PARAMS TYPES)`
+
+  > Endeavour 224: refuses BODY (the backward pass's, after the member canonicalizations) when it  >    still accesses a WHOLE struct element of a vector / tensor or a cell of structs, (~ p ...).  A  >    struct element has one adjoint per member, and the walk would give it one scalar -- the members'  >    adjoints summed and stored into the first member, a wrong gradient with no diagnostic (a cell  >    of a struct did exactly that).  Returns BODY.  >    Nothing is refused when the kernel has no inputs (*224-backward-inputs* NIL): then no gradient  >    can come out wrong.  (Supersedes the copies above.)
+
+
+---
+### DEFVAR `*224-SC-AOS*`
+
+  > Endeavour 224 scalarizer: alist AoS parameter -> its struct instance symbol.
+
+
+---
+### DEFVAR `*224-SC-DEFAULT-T*`
+
+  > Endeavour 224 scalarizer: the element type T shared by the kernel's template-instance struct  >    parameters, when there is exactly one -- for inlining a body whose T no argument decides (a  >    make-complex of locals).  NIL otherwise.
+
+
+---
+### DEFVAR `*224-SC-COUNTER*`
+
+  > Endeavour 224 scalarizer: fresh-name counter.
+
+
+---
+### DEFVAR `*224-SC-UNKNOWN-FAMILY*`
+
+  > Endeavour 224 scalarizer: the family of a struct operand whose instance is not known.  The  >    kernel's struct family is used when its parameters have exactly one (see %224-scalarize-struct-values).
+
+
+---
+### DEFUN `%224-SC-NAME=`
+- **Args**: `(SYM NAME)`
+
+  > Endeavour 224 scalarizer: T when SYM is a symbol named NAME (package-blind, as Crisp is).
+
+
+---
+### DEFUN `%224-SC-FRESH`
+- **Args**: `(BASE)`
+
+  > Endeavour 224 scalarizer: a fresh symbol for BASE (a renamed parameter or a member scalar), named  >    BASE%224%N -- a name no source can spell, so it cannot capture or be captured.  Interned in  >    crisp-language, because the walk interns <name>_ADJ in a symbol's own package.
+
+
+---
+### DEFUN `%224-SC-MEMBERS`
+- **Args**: `(INSTANCE-OR-HEAD)`
+
+  > Endeavour 224 scalarizer: the member name symbols of a struct -- an instance symbol  >    (COMPLEX_FLOAT), a plain struct, or a struct TEMPLATE head (COMPLEX: from its def-struct).
+
+
+---
+### DEFUN `%224-SC-FAMILY`
+- **Args**: `(INSTANCE)`
+
+  > Endeavour 224 scalarizer: the family (template head, or the plain struct) of a struct INSTANCE.
+
+
+---
+### DEFUN `%224-SC-ACCESSOR`
+- **Args**: `(MEMBER)`
+
+  > Endeavour 224 scalarizer: the accessor m~ of MEMBER (in MEMBER's package, where it is defined).
+
+
+---
+### DEFUN `%224-SC-TEMPLATE-FN`
+- **Args**: `(F)`
+
+  > Endeavour 224 scalarizer: the template-data of F when F names a def-function TEMPLATE.  The first  >    one: a user's with-template-type is registered again by the second compile pass, and the copies  >    are the same definition.
+
+
+---
+### DEFUN `%224-SC-FN-SIGNATURE`
+- **Args**: `(TD)`
+
+  > Endeavour 224 scalarizer: (values PARAM-TYPES RETURN-TYPE) of a def-function template TD, from  >    its (declare #'(types.. => ret)).
+
+
+---
+### DEFUN `%224-SC-TYPE-STRUCT`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224 scalarizer: when TYPE (a declared param / return type, possibly with template  >    params) is a struct, (values FAMILY-OR-INSTANCE MEMBERS); else NIL.
+
+
+---
+### DEFUN `%224-SC-OPERATOR-FN`
+- **Args**: `(OP NARGS STRUCT-FLAGS)`
+
+  > Endeavour 224 scalarizer: for an operator / math function OP with NARGS operands whose struct-  >    ness is STRUCT-FLAGS (a family or NIL per operand), the S-<word> function symbol, as the forward  >    dispatch (%224-try-struct-operator) picks it; NIL when OP is not one or no operand is a struct.
+
+
+---
+### DEFUN `%224-SC-KIND`
+- **Args**: `(E ENV)`
+
+  > Endeavour 224 scalarizer: when expression E is struct-valued, (values MEMBERS INSTANCE) --  >    INSTANCE the struct instance symbol when known (it decides T when inlining); else NIL.  >    ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE).
+
+
+---
+### DEFUN `%224-SC-OPERATOR-FN-FOR`
+- **Args**: `(E KINDS)`
+
+  > Endeavour 224 scalarizer: the S-<word> function of operator form E whose operand KINDS are  >    (MEMBERS INSTANCE) lists (NIL for a scalar operand).
+
+
+---
+### DEFUN `%224-SC-LET-ENV`
+- **Args**: `(BINDINGS ENV)`
+
+  > Endeavour 224 scalarizer: ENV extended by LET BINDINGS -- each struct-valued 2-element binding  >    as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct).
+
+
+---
+### DEFUN `%224-SC-FOLD`
+- **Args**: `(E)`
+
+  > Endeavour 224 scalarizer: an arithmetic operator form with more than two operands folded left,  >    (+ a b c) -> (+ (+ a b) c), as the forward dispatch folds it; any other form unchanged.
+
+
+---
+### DEFUN `%224-SC-GIVE-UP`
+- **Args**: `(WHY &REST ARGS)`
+
+  > Endeavour 224 scalarizer: abandon scalarization (the body is left unchanged).
+
+
+---
+### DEFUN `%224-SC-INLINE`
+- **Args**: `(F ARGS ENV)`
+
+  > Endeavour 224 scalarizer: (f args..) with F a def-function template, as a LET binding fresh  >    parameters to ARGS around F's body -- template params T bound to the struct arguments' element  >    type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is.
+
+
+---
+### DEFUN `%224-SC-PROJ`
+- **Args**: `(E M ENV)`
+
+  > Endeavour 224 scalarizer: a scalar expression for member M of the struct-valued expression E.
+
+
+---
+### DEFUN `%224-SC-BINDINGS`
+- **Args**: `(BINDINGS ENV ENV2)`
+
+  > Endeavour 224 scalarizer: LET BINDINGS rewritten -- a struct-valued (v e) becomes one binding per  >    member, (v.m (proj e m)), in member order; the rest are scalarized.  ENV is before the LET, ENV2  >    after (%224-sc-let-env, whose fresh member names are used).  Crisp's LET is sequential, so each  >    binding sees the ones before it: the projection of binding k uses the env up to k.
+
+
+---
+### DEFUN `%224-SCALARIZE-STRUCT-VALUES`
+- **Args**: `(BODY PARAMS TYPES)`
+
+  > Endeavour 224 (D5): the backward pass's BODY with every struct value scalarized (see the section  >    comment), or BODY unchanged when nothing in it is a struct value or something cannot be  >    scalarized.  PARAMS / TYPES: the kernel's parameters and their (canonicalized) types; a by-value  >    struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z).
+
+
+---
+### DEFUN `%224-SC-SCAL`
+- **Args**: `(FORM ENV)`
+
+  > Endeavour 224 scalarizer: FORM with its struct values scalarized (see the section comment).  >    (Supersedes the copy above: the member of (m~ x) is named in m~'s own package -- an uninterned  >    one made (m~ z) on a by-value struct parameter intern its accessor in package NIL.)
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
 
 ### DEFUN `%COOP-LENGTH`
@@ -7132,7 +7412,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(NODE-TYPE INTRINSIC-NAME &OPTIONAL NATIVE-NAME LIBDEVICE-BASE
               LIBDEVICE-FAST-BASE)`
 
-  > Endeavor 128: codegen for a binary FP math intrinsic (pow, atan2). Precise  >    `llvm.*` under ieee; SPV fast f32 -> NATIVE-NAME (native_powr, base>=0); PTX ->  >    libdevice LIBDEVICE-BASE; PTX fast f32 -> LIBDEVICE-FAST-BASE. See %math-call-name.
+  > Endeavor 128: codegen for a binary FP math intrinsic (pow, atan2).  >    Endeavour 224: the operand type is looked up by NAME (%224-crisp-type-by-name) -- in a template  >    instance a member's FLOAT can be another package's symbol, and the EQ lookup gave NIL. Precise  >    `llvm.*` under ieee; SPV fast f32 -> NATIVE-NAME (native_powr, base>=0); PTX ->  >    libdevice LIBDEVICE-BASE; PTX fast f32 -> LIBDEVICE-FAST-BASE. See %math-call-name.
 
 
 ---
@@ -8742,6 +9022,13 @@ Generated on 2026-12-14T07:22:10.824474Z
 
 
 ---
+### DEFUN `%224-CRISP-TYPE-BY-NAME`
+- **Args**: `(NAME)`
+
+  > Endeavour 224: the *crisp-types* entry of type NAME -- by symbol, else by name (package-blind),  >    else through its alias.  A one-element list, a call's return-type list such as (FLOAT) from an  >    accessor call, is its element.  NIL when there is none.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
 
 ### DEFPARAMETER `*CACHED-INT32-TYPE*`
@@ -9397,7 +9684,7 @@ Generated on 2026-12-14T07:22:10.824474Z
               (DENORMAL-HANDLING PRESERVE) (HARDWARE-PROFILE NIL)
               (LOGGING-OUTPUT NIL) (LOGGING-SIZE NIL))`
 
-  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).  >    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.
+  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).  >    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.  >    Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex).
 
 
 ---
@@ -9464,6 +9751,25 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%222-REGISTER-SOA-VECTOR-RECORD`
 
   > Endeavour 222 (D1, D5): registers the builtin soa-vector record template and its  >    system-generated bytes~ / footprint~, and footprint~ for tensor.  >    offset is in BYTES (the soa block's start in parent); start, length, pitch and stride are in  >    ELEMENTS.  :compact = offset 0, start 0, pitch = length, stride 1.
+
+
+---
+### DEFUN `%224-READ-PRELUDE`
+- **Args**: `(RELATIVE)`
+
+  > Endeavour 224: the top-level forms of the Crisp source file RELATIVE (to the crisp system), read  >    as a user file is -- standard readtable, *package* crisp-language.
+
+
+---
+### DEFPARAMETER `*224-COMPLEX-PRELUDE-FORMS*`
+
+  > Endeavour 224: the forms of src/prelude/complex.crisp, read at load time.
+
+
+---
+### DEFUN `%224-REGISTER-BUILTIN-COMPLEX`
+
+  > Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its  >    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until  >    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for  >    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the  >    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.
 
 
 ---
@@ -9583,7 +9889,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `REGISTER-FUNCTION-SIGNATURE`
 - **Args**: `(FORM LOCATION)`
 
-  > Registers the signature of a def-function / def-kernel FORM in the environment.  >    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears  >    a stale entry, so in-process runs that redefine a function without it never see an old one.
+  > Registers the signature of a def-function / def-kernel FORM in the environment.  >    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears  >    a stale entry, so in-process runs that redefine a function without it never see an old one.  >    Endeavour 224 (BUG 196): first instantiates the template struct instances FORM's declared types  >    name (%224-instantiate-signature-structs).
 
 
 ---
@@ -9674,6 +9980,20 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(RETURN-TYPES)`
 
   > Validates that a grid function has a void return type.  >    Grid functions are void by definition; declaring a return type is an error.
+
+
+---
+### DEFUN `%224-SIGNATURE-TYPE-FORMS`
+- **Args**: `(FORM)`
+
+  > Endeavour 224: the declared parameter and return types of a def-function / def-kernel FORM, from  >    its (declare #'(types.. => ret)) or (declare (function (..))); NIL when it declares none.
+
+
+---
+### DEFUN `%224-INSTANTIATE-SIGNATURE-STRUCTS`
+- **Args**: `(FORM)`
+
+  > Endeavour 224 (BUG 196): instantiates every def-struct template instance (complex float) that  >    appears anywhere in FORM's declared types -- a parameter itself, or the element of a vector,  >    tensor, cell or soa-vector -- so its accessors exist when the body uses them.  An instance whose  >    parameters are not all known types (a template's own T) is left alone.
 
 
 ---
@@ -10132,7 +10452,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%HOIST-ELEM-TYPE-BYTES`
 - **Args**: `(ELEM-STR)`
 
-  > Bytes occupied by one element of the C++ type named ELEM-STR.  >   >    The canonical width table for the CUDA hoist's sizer AND emitters, which must agree:  >    %cuda-shared-layout computes the launch request and the per-tile offsets from the same  >    numbers, and BUG 046 was exactly the divergence that results when they do not.  >    Unknown types keep the historical 4, so a type this table has not met is sized as before.  >    Endeavour 208: unsigned char -- what crisp-type-to-cpp-type gives for uchar -- was missing, so every  >    uchar scratch tile was sized 4 bytes per element (found when a block-scaled ring asked for 648 KB).
+  > Bytes occupied by one element of the C++ type named ELEM-STR.  >   >    The canonical width table for the CUDA hoist's sizer AND emitters, which must agree:  >    %cuda-shared-layout computes the launch request and the per-tile offsets from the same  >    numbers, and BUG 046 was exactly the divergence that results when they do not.  >    Unknown types keep the historical 4, so a type this table has not met is sized as before.  >    Endeavour 208: unsigned char -- what crisp-type-to-cpp-type gives for uchar -- was missing, so every  >    uchar scratch tile was sized 4 bytes per element (found when a block-scaled ring asked for 648 KB).  >    Endeavour 224: a host struct (a vector / tensor of structs) is sized from its members.
 
 
 ---
@@ -10914,6 +11234,9 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%ELEM-TYPE-BYTES`
 - **Args**: `(ELEM-STR)`
 
+  > Byte size of one element whose C++ type is ELEM-STR.  >    Endeavour 224: a host struct (a vector / tensor of structs) is sized from its members.
+
+
 ---
 ### DEFUN `%L0-EMIT-SYMBOLIC-LOCAL-SCRATCH-ARG`
 - **Args**: `(STREAM PARAM-NAME PARAM-TYPE ARG-INDEX SIZE-EXPR)`
@@ -11169,7 +11492,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%STRUCT-BASE-TYPE`
 - **Args**: `(PARAM-TYPE)`
 
-  > Extract the base struct name from PARAM-TYPE (symbol or list form).
+  > Extract the base struct name from PARAM-TYPE (symbol or list form).  >    Endeavour 224: a template struct instance list names its instance (COMPLEX_FLOAT).
 
 
 ---
@@ -11225,7 +11548,56 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `STRUCT-TYPE-P`
 - **Args**: `(TYPE)`
 
-  > Returns T if TYPE names a def-struct in *hoist-current-structs*.
+  > Returns T if TYPE names a def-struct in *hoist-current-structs*.  >    Endeavour 224: a template struct instance list names its instance (COMPLEX_FLOAT).
+
+
+---
+### DEFUN `%HOIST-INSTANCE-MANGLED-STRING`
+- **Args**: `(HEAD PARAMS)`
+
+  > Endeavour 224: the mangled name of the template instance (HEAD . PARAMS), as the compiler's  >    mangle-template-struct-name spells it: HEAD_P1_P2..., a nested instance spelled the same way.
+
+
+---
+### DEFUN `%HOIST-INSTANCE-STRUCT-NAME`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224: when TYPE is a template struct instance list such as (COMPLEX FLOAT) whose  >    instance (def-struct COMPLEX_FLOAT ...) is in *hoist-current-structs*, returns that struct's  >    NAME symbol; else NIL.  Storage handles (tensor, cell, ...) are never instances.
+
+
+---
+### DEFUN `%HOIST-STRUCT-DEF-BY-CPP-NAME`
+- **Args**: `(CPP-NAME)`
+
+  > Endeavour 224: the (def-struct NAME ...) in *hoist-current-structs* whose host name (NAME  >    downcased, - as _) is CPP-NAME, or NIL.
+
+
+---
+### DEFUN `%HOIST-MEMBER-TYPE-DEF`
+- **Args**: `(MEMBER-TYPE)`
+
+  > Endeavour 224: the struct definition a member type names (a symbol or an instance list), or NIL.
+
+
+---
+### DEFUN `%HOIST-STRUCT-LAYOUT`
+- **Args**: `(STRUCT-DEF SCALAR-BYTES-FN)`
+
+  > Endeavour 224: (values size align) in bytes of STRUCT-DEF's host struct under C layout -- each  >    member at its natural alignment, the size rounded up to the largest.  SCALAR-BYTES-FN maps a  >    C++ scalar type string to its size (the hoister's own).  NIL when a member is not a scalar, an  >    array of scalars, or a nested struct.
+
+
+---
+### DEFUN `%HOIST-STRUCT-FILLABLE-P`
+- **Args**: `(STRUCT-DEF)`
+
+  > Endeavour 224: T when every member of STRUCT-DEF can be set from an index -- a scalar, an array  >    of arithmetic scalars, or a nested fillable struct -- so the host struct can have the T(size_t)  >    constructor.  16-bit floats (uint16_t bit patterns, BUG 192) and vector types are not fillable.
+
+
+---
+### DEFUN `%HOIST-EMIT-STRUCT-FILL-CONSTRUCTORS`
+- **Args**: `(STREAM STRUCT-DEF STRUCT-NAME-STR)`
+
+  > Endeavour 224: emits T() = default and explicit T(size_t v), which sets every member to v (the  >    fill convention for a vector / tensor of structs, as for a soa-vector's member arrays), so a  >    harness fill (T)_i works for a struct element.  Nothing when the struct is not fillable.  >    The parameter is crisp_fill_ -- a Crisp member can never be spelled so (v shadowed a member v).
 
 
 ---
@@ -11792,7 +12164,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%VALIDATE-KERNEL-PARAMETERS`
 - **Args**: `(PARAMS TYPE-MAP NAME)`
 
-  > Helper: Validates that kernel parameters are complete, not voidp,  >    and that records do not appear in &out position.  >    ADV-015: a storage handle's element may not itself be a storage handle.  >    ADV-014: a storage handle's element must be complete (chapter 21, rule 2).
+  > Helper: Validates that kernel parameters are complete, not voidp,  >    and that records do not appear in &out position.  >    ADV-015: a storage handle's element may not itself be a storage handle.  >    ADV-014: a storage handle's element must be complete (chapter 21, rule 2).  >    Endeavour 224 (BUG 196): first instantiates every template struct instance in the declared  >    types (TYPE-MAP) -- a def-kernel reaches register-function-signature already exploded.
 
 
 ---
@@ -11811,7 +12183,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(FLAT-INPUTS FLAT-INPUT-TYPES OUTPUTS OUTPUT-TYPES RECORD-SUBS-HT
               REC-GRAD-OUT-PARAMS REC-GRAD-OUT-TYPES PKG INPUTS)`
 
-  > Computes the parameter lists and type lists for the backward (gradient) kernel.  > 085: integer tensor inputs now also receive _GRAD outputs, typed as float tensors  > (64-bit integers → double, all others → float). The backward walk still only  > processes float inputs — integer tensor inputs contribute zero gradient.
+  > Computes the parameter lists and type lists for the backward (gradient) kernel.  > 085: integer tensor inputs now also receive _GRAD outputs, typed as float tensors  > (64-bit integers → double, all others → float). The backward walk still only  > processes float inputs — integer tensor inputs contribute zero gradient.  > Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a vector of S_ADJ.
 
 
 ---
@@ -12012,10 +12384,23 @@ Generated on 2026-12-14T07:22:10.824474Z
 
 
 ---
+### DEFVAR `*224-BACKWARD-INPUTS*`
+
+  > Endeavour 224: the inputs of the kernel whose backward is being built (bound by the  >    %generate-backward-kernel-ast wrapper), or :UNKNOWN outside one.
+
+
+---
+### DEFUN `%GENERATE-BACKWARD-KERNEL-AST-BASE`
+- **Args**: `(NAME PARAMS SIGNATURE-TYPES RAW-BODY)`
+
+  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".  >    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and  >    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one  >    scratch vector per member.  >   >    Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the  >    signature types, inlines AoS member reads and scalarizes struct values, then calls this.
+
+
+---
 ### DEFUN `%GENERATE-BACKWARD-KERNEL-AST`
 - **Args**: `(NAME PARAMS SIGNATURE-TYPES RAW-BODY)`
 
-  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".  >    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and  >    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one  >    scratch vector per member.
+  > Endeavour 224 wrapper: canonicalizes SIGNATURE-TYPES (%224-canonicalize-instance-types) -- each  >    def-struct template instance instantiated on demand, given its shadow, and named by its  >    instance symbol -- rewrites (m~ (~ av i)) on a vector of structs AV to (m~ av i)  >    (%224-inline-aos-member-reads), scalarizes struct values (%224-scalarize-struct-values), and  >    builds the backward kernel as before, with *224-backward-inputs* bound to its inputs.
 
 
 ---
@@ -13646,6 +14031,13 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(STRUCT-NAME)`
 
   > Endeavour 222: the layout plan of STRUCT-NAME (%soa-layout-plan) for a .metacrisp declared  >    entry: one plist per runtime member, (:name "x" :type float :size 4 :align 4 :pad-p nil),  >    type symbols stripped of their package so the hoisters can read them.
+
+
+---
+### DEFUN `%224-AOS-LAYOUT-METADATA`
+- **Args**: `(STRUCT)`
+
+  > Endeavour 224: the element layout of a vector of STRUCT for a .metacrisp declared entry: one  >    plist per member, (:name "real" :type float :size 4 :align 4 :start 0 :step 8 :pad-p nil) --  >    :start its byte offset in the struct, :step the struct's size -- type symbols stripped of their  >    package so the runners can read them.
 
 
 ---
@@ -16250,7 +16642,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `FIND-STRUCT-DEFINITION-BY-NAME`
 - **Args**: `(NAME-OR-SYMBOL)`
 
-  > Robustly finds a struct definition by symbol or name string, ignoring package.
+  > Robustly finds a struct definition by symbol or name string, ignoring package.  >    Endeavour 224: a template instance list, e.g. (complex float), finds its instance  >    (COMPLEX_FLOAT) through %224-struct-instance-symbol; before, any list returned NIL.
 
 
 ---
@@ -16362,6 +16754,55 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(SV-FORM STRUCT-NAME ADDR ALIGN MEMBER-NAME)`
 
   > Endeavour 222 (D2): a Crisp form building the field array of MEMBER-NAME of the soa-vector  >    SV-FORM (element STRUCT-NAME, address space ADDR, align ALIGN) as a 1-D tensor view over the  >    soa-vector's parent storage.  :strided stays :strided (stride = stride~); :compact and  >    :compact-offset give :compact-offset.  The view's offset, in elements of the member type, is  >    (offset~ + field start at pitch~) / member size + start~; extent and length are length~.  >    SV-FORM is evaluated more than once: it must be free of side effects (a variable, usually).
+
+
+---
+### DEFUN `%224-INSTANCE-MANGLED-STRING`
+- **Args**: `(HEAD PARAMS)`
+
+  > Endeavour 224: the name mangle-template-struct-name gives the instance HEAD PARAMS, as a  >    string -- POINT (FLOAT) -> "POINT_FLOAT", nested instances mangled the same way.  Pure: it  >    records no BUG 186 tokens and interns nothing.
+
+
+---
+### DEFUN `%224-STRUCT-INSTANCE-SYMBOL`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224: the registered struct symbol TYPE denotes.  A symbol is returned unchanged.  A  >    template instance list (NAME P1 ...), e.g. (complex float), returns its mangled instance  >    symbol (COMPLEX_FLOAT) when that instance is registered in *crisp-structs* (by gen- or by  >    use), else NIL.  Anything else is NIL.  Pure: unlike mangle-template-struct-name it records  >    no BUG 186 tokens and interns nothing, so a lookup cannot change state.
+
+
+---
+### DEFUN `%224-AOS-STRUCT-LAYOUT`
+- **Args**: `(STRUCT)`
+
+  > Endeavour 224: (values ROWS SIZE) for STRUCT under natural (C) layout -- ROWS one  >    (member-name type size offset) per member, SIZE the struct's size rounded up to its largest  >    alignment -- when every member is a scalar (float or integer).  NIL otherwise.
+
+
+---
+### DEFUN `%224-AOS-PARTS`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224: when TYPE is a vector / tensor (list form or mangled TENSOR_... name) whose  >    element is a registered struct S (a symbol or a template instance list) with scalar members only,  >    returns (list S ADDR RANK) -- S the struct symbol, ADDR a keyword, RANK an integer.  Else NIL.
+
+
+---
+### DEFUN `%224-AOS-MEMBER-ROW`
+- **Args**: `(STRUCT MEMBER-NAME)`
+
+  > Endeavour 224: the (member-name type size offset) layout row of MEMBER-NAME in STRUCT, by name.
+
+
+---
+### DEFUN `%224-AOS-ALIGN`
+- **Args**: `(TYPE)`
+
+  > Endeavour 224: the :align keyword (:compact, :compact-offset or :strided) of the vector / tensor  >    TYPE (list form or mangled TENSOR_... name), or NIL when it cannot be read.  Parsed as  >    %224-aos-parts parses TYPE.
+
+
+---
+### DEFUN `%224-AOS-MEMBER-VIEW-FORM`
+- **Args**: `(V-FORM STRUCT ADDR MEMBER-NAME &OPTIONAL ALIGN)`
+
+  > Endeavour 224: a Crisp form building member MEMBER-NAME's field view of the rank-1 AoS vector  >    V-FORM (element STRUCT, address space ADDR): a (tensor F 1 ADDR :strided :last) over the same  >    storage, offset (offset*sizeof(S) + off(m)) / size(F) and stride stride*sizeof(S)/size(F), in  >    elements of F; extent and length are V's.  V-FORM is evaluated more than once: it must be free  >    of side effects (a variable, usually).  >    ALIGN is V's :align.  A :compact V's offset and stride are ignored by ~ (0 and 1), so its view's  >    offset and stride are LITERALS -- no index arithmetic survives -O3; :compact-offset reads V's  >    offset with a literal stride; :strided (or NIL) reads both.
 
 
 ---
@@ -16544,6 +16985,13 @@ Generated on 2026-12-14T07:22:10.824474Z
 - **Args**: `(TEMPLATE-NAME CONCRETE-TYPES &REST CTOR-ARGS)`
 
   > Instantiates the struct template ensuring definitions exist, then calls the constructor.
+
+
+---
+### DEFUN `%224-WRAPPER-HAS-CT-PARAMS-P`
+- **Args**: `(FORM)`
+
+  > Endeavour 224: T when the constructor wrapper def-function FORM has a compile-time (:c-t)  >    parameter -- one that cannot be an LLVM parameter, so the wrapper must not be compiled.
 
 
 ---
@@ -17326,7 +17774,7 @@ Generated on 2026-12-14T07:22:10.824474Z
 ### DEFUN `%INSTANTIATE-TEMPLATE-IF-NEEDED`
 - **Args**: `(BASE-TYPE TEMPLATE-ARGS MANGLED-NAME)`
 
-  > Helper: Attempts to instantiate a template if not already instantiated.  >    Returns T if template exists/instantiated successfully, NIL otherwise.  >    FIX3: Use (and *compiler-session* (compiler-session-module *compiler-session*))  >    instead of (boundp '*current-module*) — the latter always returns NIL because  >    *current-module* is a define-symbol-macro, not a defvar special variable.
+  > Helper: Attempts to instantiate a template if not already instantiated.  >    Returns T if template exists/instantiated successfully, NIL otherwise.  >    FIX3: Use (and *compiler-session* (compiler-session-module *compiler-session*))  >    instead of (boundp '*current-module*) — the latter always returns NIL because  >    *current-module* is a define-symbol-macro, not a defvar special variable.  >    Endeavour 224: a constructor _WRAPPER with no compile-time fields is compiled like any function.
 
 
 ---

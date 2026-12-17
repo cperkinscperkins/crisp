@@ -192,6 +192,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp
 - - - - - - - - - - - - - - - - (%CHECK-SOA-VECTOR-MEMBERS STRUCT-NAME SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp
+- - - - - - - - - - - - - - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp
+- - - - - - - - - - - - - - - - - - - (%224-INSTANCE-MANGLED-STRING HEAD PARAMS)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - (%224-INSTANCE-MANGLED-STRING HEAD PARAMS)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp
 - - - - - - - - - - - - - - - - - (%SOA-CLASSIFY-MEMBER TYPE)  types/validation.lisp
 - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp
@@ -242,6 +246,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - (%186-PARAM-TOKENS MANGLED-PARAM)  mangling.lisp
 - - - - - - - - - - - - - - - - - - - (SPLIT-STRING STRING DELIMITER)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - (%INSTANTIATE-TEMPLATE-IF-NEEDED BASE-TYPE TEMPLATE-ARGS MANGLED-NAME)  types/validation.lisp
+- - - - - - - - - - - - - - - - - - (%224-WRAPPER-HAS-CT-PARAMS-P FORM)  templates.lisp
 - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM FORM LOCATION VISITOR-FN)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - (%208-REWRITE-BLOCK-KERNEL FORM)  mma.lisp
@@ -284,6 +289,14 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - (VISIT-TOPLEVEL-FORM FORM LOCATION VISITOR-FN)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - (COMPILE-DEF-FUNCTION FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - (REGISTER-FUNCTION-SIGNATURE FORM LOCATION)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - (%224-INSTANTIATE-SIGNATURE-STRUCTS FORM)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - (VALID-BASIC-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - (%224-ENSURE-STRUCT-INSTANCE TYPE)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - (VALID-PARAMETERIZED-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - (%224-SIGNATURE-TYPE-FORMS FORM)  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - (%REFUSE-OPERATOR-DEFINITION FORM LOCATION)  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - (%DECLARED-REDUCTION-VJP FORM)  analysis/ops.lisp
 - - - - - - - - - - - - - - - - - - - - - (PARSE-FUNCTION-DECLARATIONS PARAMS DECLARATIONS)  environment.lisp
@@ -433,6 +446,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%DISPATCH-INCOMPLETE-TEMPLATE TEMPLATE-NAME ALL-ARGS)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%INSTANTIATE-CALLABLE-TEMPLATE NAME BODY SUBSTITUTIONS OVERRIDE-NAME)  templates.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-WRAPPER-HAS-CT-PARAMS-P FORM)  templates.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - (GET-EXPANDED-TYPES TYPE-SPEC MODULE)  codegen/abi.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%RECORD-BASE-FROM-LIST-FORM TYPE-SPEC)  codegen/abi.lisp
@@ -765,6 +779,37 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-STRUCT-LAYOUT STRUCT)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-SIZE-ALIGN TYPE)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%STRUCT-NATIVE-ALIGNMENT STRUCT-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
@@ -772,26 +817,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-VIEW-FORM SV-FORM STRUCT-NAME ADDR ALIGN MEMBER-NAME)  structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-SIZE-ALIGN TYPE)  structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-TYPE-ENTRY TYPE)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-SIZE TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%STRUCT-NATIVE-ALIGNMENT STRUCT-NAME)  structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-NATIVE-BASE-ALIGNMENT TYPE-SPEC)  structs.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-MEMBER-SIZE-ALIGN TYPE)  structs.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-LAYOUT-FORM STRUCT-NAME PITCH-FORM &OPTIONAL MEMBER)  structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-ULONG-LITERAL N)  structs.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-LAYOUT-PLAN STRUCT-NAME)  structs.lisp
@@ -804,6 +830,16 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (INSTANTIATE-TEMPLATE NAME-OR-TMPL CONCRETE-TYPES &OPTIONAL OVERRIDE-NAME)  templates.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-MEMBER-ROW STRUCT MEMBER-NAME)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-STRUCT-LAYOUT STRUCT)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-MEMBER-VIEW-FORM V-FORM STRUCT ADDR MEMBER-NAME &OPTIONAL ALIGN)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-STRUCT-LAYOUT STRUCT)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-MEMBER-ROW STRUCT MEMBER-NAME)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-ULONG-LITERAL N)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-ALIGN TYPE)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [RECURSION]
@@ -1478,7 +1514,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - (%RESOLVE-TO-BASE-TYPE-FOR-STRUCTS-OR-RECORDS PD-TYPE)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - (COMPUTE-BASE-TYPE ORIGINAL-TYPE-NAME)  types/hierarchy.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp
-- - - - - - - - - - - - - - - - - - - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - (%CRISP-HANDLE-PARAM-TYPE-P PD-TYPE)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-TENSOR-PARAM-TYPE-P PD-TYPE)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
@@ -1488,8 +1524,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-CELL-PARAM-TYPE-P PD-TYPE)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
@@ -1524,6 +1559,40 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%223-SOA-VECTOR-ADJOINT-TYPE TYPE-SPEC)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-ADJOINT-TYPE TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - (%224-ENSURE-SHADOW-STRUCT STRUCT-SYM)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - (%SHADOW-TYPE-NAME-FOR STRUCT-TYPE-NAME)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - (DEF-STRUCT NAME &REST MEMBERS)  macros.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (REGISTER-BRAND-DEFINITION STRUCT-NAME BRAND-FORM)  types/brand.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (PARSE-BRAND-DECLARATION BRAND-FORM)  types/brand.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (BRAND-ACTIVE-P BRAND-DEF)  types/brand.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (REGISTER-DERIVED-TYPE NEW-TYPE-NAME ORIGINAL-TYPE-NAME SUBST-MODE)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (REGISTER-STRUCT-DEFINITION NAME MEMBERS &OPTIONAL (CATEGORY
+                                                                                                        STRUCT))  structs.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (VALIDATE-AND-REORDER-STRUCT-ARGS STRUCT-NAME DEFINED-MEMBERS ARGS)  structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - (%GENERATE-SHADOW-DEF-STRUCT-FORM DEF-STRUCT-FORM &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%ADJ-TYPE-FOR-FIELD FORWARD-TYPE &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (COMPUTE-BASE-TYPE ORIGINAL-TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (DEF-STRUCT NAME &REST MEMBERS)  macros.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - (VALID-PARAMETERIZED-TYPE-P TYPE-SPEC)  types/validation.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-TENSOR-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
@@ -1535,9 +1604,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-CELL-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-CELL-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - (%AD-ENUM-TYPE-P TYPE-SPEC)  autodiff.lisp
@@ -1591,11 +1658,15 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%AD-VIEW-ADJOINT VIEW)  autodiff.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - (%223-SOA-MEMBER-READ-PARTS EXPR TENSOR-INPUTS-HT)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - (%223-HANDLE-SOA-MEMBER-READ-BACKWARD V EXPR EMIT-FN LOCAL-ADJ-FN TENSOR-INPUTS-HT)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%223-SOA-MEMBER-READ-PARTS EXPR TENSOR-INPUTS-HT)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - (%188-NARROW-TO-GRAD-ELEM VALUE ELEM-TYPE)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%223-SOA-GRAD-MEMBER-TYPE SV-TYPE ACC)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%224-AOS-MEMBER-ROW STRUCT MEMBER-NAME)  structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%SHADOW-TYPE-NAME-FOR STRUCT-TYPE-NAME)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%223-SOA-VECTOR-ADJOINT-TYPE TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
@@ -1607,13 +1678,15 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (%189-SCALAR-ADJ-KIND TYPE-SPEC)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (%189-AGREED-KIND KINDS)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%189-SEED-AT-COMPANION-KIND FORM KIND)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%224-SHADOW-LEAF-ADJS ENTRY)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%IS-ACCESSOR-P EXPR)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%BACKWARD-SKIP-FN-P FN-SYM)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%BACKWARD-SKIP-FN-P-145P1 FN-SYM)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%BACKWARD-SKIP-FN-P-145P1-BASE FN-SYM)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%HANDLE-ACCESSOR-BACKWARD V EXPR EMIT-FN LOCAL-ADJ-FN ADJOINT-MAP)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (%STRIP-ACCESSOR-TILDES ACCESSOR)  autodiff.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - (%HANDLE-CONSTRUCTOR-BACKWARD V EXPR EMIT-FN LOCAL-ADJ-FN ADJOINT-MAP)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%VALUE-IF-P EXPR)  autodiff.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - (%HANDLE-VALUE-IF-BACKWARD V EXPR ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN &KEY HOF-HANDLER-FN (ERROR-ON-UNKNOWN
@@ -1672,6 +1745,12 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - (%HP-PARSE-SIZE V)  hardware-profile.lisp
 - - - - - - - - - - - (%HP-3-POS-INTS-P X)  hardware-profile.lisp
 - - - - - - - (%220-REGISTER-BUILTIN-HANDLE-ALIASES)  compiler.lisp
+- - - - - - - (%224-REGISTER-BUILTIN-COMPLEX)  compiler.lisp
+- - - - - - - - (%224-INSTALL-STRUCT-OPERATOR-DISPATCH)  analysis/ops.lisp
+- - - - - - - - - (%224-TRY-STRUCT-OPERATOR OP EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - - - - - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - - - - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - - - - - - - - (%224-STRUCT-OPERATOR-FUNCTION FAMILY WORD KINDS)  analysis/ops.lisp
 - - - - - - (INITIALIZE-DEBUG-CONTEXT MODULE DI-BUILDER FILEPATH) :CRISP.MAIN  main.lisp
 - - - - - - (%COMPILE-FILES-SINGLE-PASS FILES MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT) :CRISP.MAIN  main.lisp
 - - - - - - - (%193-WITH-READ-FILE (PATH) &BODY BODY)  reader.lisp
@@ -1685,27 +1764,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - (COMPILE-MODULE FORMS MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
 - - - - - - - (%INJECT-SHADOW-STRUCT-FORMS FORMS)  autodiff.lisp
 - - - - - - - - (%COLLECT-STRUCT-NAMES-FROM-FORMS FORMS)  autodiff.lisp
-- - - - - - - - (%GENERATE-SHADOW-DEF-STRUCT-FORM DEF-STRUCT-FORM &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp
-- - - - - - - - - (%ADJ-TYPE-FOR-FIELD FORWARD-TYPE &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp
-- - - - - - - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp
-- - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - (COMPUTE-BASE-TYPE ORIGINAL-TYPE-NAME)  types/hierarchy.lisp [See above]
-- - - - - - - - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
-- - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
-- - - - - - - - - (DEF-STRUCT NAME &REST MEMBERS)  macros.lisp
-- - - - - - - - - - (BRAND &REST ARGS)  macros.lisp [See above]
-- - - - - - - - - - (REGISTER-BRAND-DEFINITION STRUCT-NAME BRAND-FORM)  types/brand.lisp
-- - - - - - - - - - - (PARSE-BRAND-DECLARATION BRAND-FORM)  types/brand.lisp
-- - - - - - - - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
-- - - - - - - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
-- - - - - - - - - - - (BRAND-ACTIVE-P BRAND-DEF)  types/brand.lisp [See above]
-- - - - - - - - - - - (REGISTER-DERIVED-TYPE NEW-TYPE-NAME ORIGINAL-TYPE-NAME SUBST-MODE)  types/hierarchy.lisp [See above]
-- - - - - - - - - - (REGISTER-STRUCT-DEFINITION NAME MEMBERS &OPTIONAL (CATEGORY
-                                                                        STRUCT))  structs.lisp [See above]
-- - - - - - - - - - (VALIDATE-AND-REORDER-STRUCT-ARGS STRUCT-NAME DEFINED-MEMBERS ARGS)  structs.lisp
+- - - - - - - - (%GENERATE-SHADOW-DEF-STRUCT-FORM DEF-STRUCT-FORM &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp [See above]
 - - - - - - - (ANALYZE-SIGNATURES-PASS FORMS)  analysis/core.lisp
 - - - - - - - - (%PRE-REGISTER-DIFFERENTIABLE-FNS FORMS &OPTIONAL RECORD-INFO)  analysis/core.lisp
 - - - - - - - - - (%SCAN-FORMS-FOR-RECORD-INFO FORMS)  autodiff.lisp
@@ -1946,6 +2005,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
 - - - - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp [See above]
 - - - - - - - - - - - - (%SOA-LAYOUT-PLAN STRUCT-NAME)  structs.lisp [See above]
+- - - - - - - - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - - - - - - - (%224-AOS-LAYOUT-METADATA STRUCT)  metadata.lisp
+- - - - - - - - - - - - (%224-AOS-STRUCT-LAYOUT STRUCT)  structs.lisp [See above]
+- - - - - - - - - - - - (STRIP-PACKAGE-QUALIFIERS TYPE-SPEC)  metadata.lisp [See above]
 - - - - - - - - - - - (%REDUCTION-LAUNCH-INIT-FOR KERNEL-NAME PARAM-NAME)  metadata.lisp
 - - - - - - - - - - (%208-PARAM-BLOCK-INFO TYPE)  metadata.lisp
 - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
@@ -2042,6 +2105,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%175-VJP-ATOMIC-LINEAR FORM CTX SIGN OP-NAME)  autodiff.lisp
 - - - (%223-SOA-MEMBER-PLACE-PARTS PLACE)  autodiff.lisp
 - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
 - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
 - - - (%175-ATOMIC-PLACE-PARTS PLACE)  autodiff.lisp
 - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
@@ -2374,6 +2438,81 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (%217-SWIZZLE-OFFSET OFF S)  mma.lisp
 
+- (%224-CANONICALIZE-INSTANCE-TYPES TYPE)  autodiff.lisp
+- - (%224-ENSURE-STRUCT-INSTANCE TYPE)  autodiff.lisp [See above]
+- - (%224-ENSURE-SHADOW-STRUCT STRUCT-SYM)  autodiff.lisp [See above]
+
+- (%224-READ-PRELUDE RELATIVE)  compiler.lisp
+
+- (%224-SC-BINDINGS BINDINGS ENV ENV2)  autodiff.lisp
+- - (%224-SC-PROJ E M ENV)  autodiff.lisp
+- - - (%224-SC-GIVE-UP WHY &REST ARGS)  autodiff.lisp
+- - - (%224-SC-ACCESSOR MEMBER)  autodiff.lisp
+- - - - (%SOA-ACCESSOR-SYMBOL MEMBER-NAME)  analysis/structs.lisp
+- - - (%224-SC-NAME= SYM NAME)  autodiff.lisp
+- - - (%224-SC-SCAL FORM ENV)  autodiff.lisp
+- - - - (%224-SC-GIVE-UP WHY &REST ARGS)  autodiff.lisp [See above]
+- - - - (%224-SC-SCAL FORM ENV)  autodiff.lisp [RECURSION]
+- - - - (%224-SC-KIND E ENV)  autodiff.lisp
+- - - - - (%224-SC-MEMBERS INSTANCE-OR-HEAD)  autodiff.lisp
+- - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%224-SC-KIND E ENV)  autodiff.lisp [RECURSION]
+- - - - - (%224-SC-LET-ENV BINDINGS ENV)  autodiff.lisp
+- - - - - - (%224-SC-KIND E ENV)  autodiff.lisp [RECURSION]
+- - - - - - (%224-SC-FRESH BASE)  autodiff.lisp
+- - - - - (%224-SC-FOLD E)  autodiff.lisp
+- - - - - - (%224-SC-FOLD E)  autodiff.lisp [RECURSION]
+- - - - - (%224-SC-FAMILY INSTANCE)  autodiff.lisp
+- - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - - - (%224-SC-OPERATOR-FN-FOR E KINDS)  autodiff.lisp
+- - - - - - (%224-SC-FAMILY INSTANCE)  autodiff.lisp [See above]
+- - - - - - (%224-SC-OPERATOR-FN OP NARGS STRUCT-FLAGS)  autodiff.lisp
+- - - - - - - (%224-STRUCT-OPERATOR-FUNCTION FAMILY WORD KINDS)  analysis/ops.lisp [See above]
+- - - - - (%224-SC-TEMPLATE-FN F)  autodiff.lisp
+- - - - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%224-SC-FN-SIGNATURE TD)  autodiff.lisp
+- - - - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%224-SC-TYPE-STRUCT TYPE)  autodiff.lisp
+- - - - - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - - - - (%224-SC-MEMBERS INSTANCE-OR-HEAD)  autodiff.lisp [See above]
+- - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%224-SC-PROJ E M ENV)  autodiff.lisp [RECURSION]
+- - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - (%224-SC-LET-ENV BINDINGS ENV)  autodiff.lisp [See above]
+- - - - (%224-SC-MEMBERS INSTANCE-OR-HEAD)  autodiff.lisp [See above]
+- - - - (%224-SC-FOLD E)  autodiff.lisp [See above]
+- - - - (%224-SC-OPERATOR-FN-FOR E KINDS)  autodiff.lisp [See above]
+- - - - (%224-SC-TEMPLATE-FN F)  autodiff.lisp [See above]
+- - - - (%224-SC-INLINE F ARGS ENV)  autodiff.lisp
+- - - - - (%224-SC-TEMPLATE-FN F)  autodiff.lisp [See above]
+- - - - - (%224-SC-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%224-SC-GIVE-UP WHY &REST ARGS)  autodiff.lisp [See above]
+- - - - - (%224-SC-FN-SIGNATURE TD)  autodiff.lisp [See above]
+- - - - - (%224-SC-KIND E ENV)  autodiff.lisp [See above]
+- - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - (%223-TREE-MENTIONS-P SYM FORM)  autodiff.lisp
+- - - - - - (%223-TREE-MENTIONS-P SYM FORM)  autodiff.lisp [RECURSION]
+- - - (%224-SC-LET-ENV BINDINGS ENV)  autodiff.lisp [See above]
+- - - (%224-SC-FOLD E)  autodiff.lisp [See above]
+- - - (%224-SC-PROJ E M ENV)  autodiff.lisp [RECURSION]
+- - - (%224-SC-KIND E ENV)  autodiff.lisp [See above]
+- - - (%224-SC-OPERATOR-FN-FOR E KINDS)  autodiff.lisp [See above]
+- - - (%224-SC-TEMPLATE-FN F)  autodiff.lisp [See above]
+- - - (%224-SC-INLINE F ARGS ENV)  autodiff.lisp [See above]
+- - (%224-SC-SCAL FORM ENV)  autodiff.lisp [See above]
+
+- (%224-STRUCT-FAMILY TYPE)  analysis/ops.lisp
+- - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+
 - (%AD-REPLAY-READ-SYMS FORM)  autodiff.lisp
 
 - (%AD-REPLAY-SCALAR-WRITE-TARGETS FORM)  autodiff.lisp
@@ -2564,378 +2703,402 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (%FRAG8-READ SRC ELEM CAST-P RR CC)  mma.lisp
 
 - (%GENERATE-BACKWARD-KERNEL-AST NAME PARAMS SIGNATURE-TYPES RAW-BODY)  macros.lisp
-- - (%SPLIT-KERNEL-INPUTS-OUTPUTS PARAMS SIGNATURE-TYPES)  macros.lisp
-- - (%187-REFUSE-GRAD-NAME-COLLISIONS KERNEL-NAME PARAM-NAMES)  autodiff.lisp
-- - (%EXPAND-RECORD-KERNEL-INPUTS INPUTS INPUT-TYPES PKG)  autodiff.lisp
-- - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%GET-RECORD-RUNTIME-FIELDS REC-TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%RECORD-FIELD-PARAM-SYM PARAM-SYM FIELD-NAME PKG)  autodiff.lisp
-- - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
+- - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - (%224-INLINE-AOS-MEMBER-READS FORM AOS-PARAMS)  autodiff.lisp
+- - - (%224-AOS-MEMBER-ACCESSOR-P ACC STRUCT)  autodiff.lisp
+- - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - (%224-INLINE-AOS-MEMBER-READS FORM AOS-PARAMS)  autodiff.lisp [RECURSION]
+- - (%224-SCALARIZE-STRUCT-VALUES BODY PARAMS TYPES)  autodiff.lisp
+- - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
 - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%SHADOW-TYPE-NAME-FOR STRUCT-TYPE-NAME)  autodiff.lisp
-- - - (%BUILD-STRUCT-FIELD-ADJ-ALIST PARAM-SYM STRUCT-TYPE PKG)  autodiff.lisp
-- - - - (%GET-RECORD-RUNTIME-FIELDS REC-TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%BUILD-STRUCT-FIELD-ADJ-ALIST PARAM-SYM STRUCT-TYPE PKG)  autodiff.lisp [RECURSION]
-- - (%223-CANONICALIZE-SOA-MEMBER-VIEWS BODY PARAMS TYPES)  autodiff.lisp
-- - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - (%223-SOA-VIEW-CANDIDATES BODY SOA-PARAMS)  autodiff.lisp
-- - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
-- - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp
-- - - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [RECURSION]
-- - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp
-- - - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [RECURSION]
-- - - (%223-REWRITE-VIEW-ACCESSES FORM ALIAS-HT)  autodiff.lisp
-- - - - (%223-REWRITE-VIEW-ACCESSES FORM ALIAS-HT)  autodiff.lisp [RECURSION]
-- - (%223-CANONICALIZE-SOA-GET-STRUCT BODY INPUTS INPUT-TYPES)  autodiff.lisp
-- - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - (%223-GET-STRUCT-CANDIDATES BODY SOA-INPUTS)  autodiff.lisp
-- - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [See above]
-- - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [See above]
-- - - (%223-ONLY-MEMBER-READS-P S STRUCT BINDING BODY)  autodiff.lisp
-- - - - (%223-MEMBER-ACCESSOR-OF-P FORM S STRUCT)  autodiff.lisp
-- - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
-- - - (%223-REWRITE-GET-STRUCT FORM ALIAS-HT DROP-BINDINGS)  autodiff.lisp
-- - - - (%223-REWRITE-GET-STRUCT FORM ALIAS-HT DROP-BINDINGS)  autodiff.lisp [RECURSION]
-- - (%223-CANONICALIZE-SCRATCH-SOA-VECTORS BODY)  autodiff.lisp
-- - - (%223-SCRATCH-SOA-CTOR-PARTS FORM)  autodiff.lisp
-- - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
-- - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
-- - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [See above]
-- - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [See above]
-- - - (%223-TREE-MENTIONS-P SYM FORM)  autodiff.lisp
-- - - - (%223-TREE-MENTIONS-P SYM FORM)  autodiff.lisp [RECURSION]
-- - - (%223-SCRATCH-SOA-USES-OK-P TILE STRUCT BINDING BODY)  autodiff.lisp
-- - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
-- - - (%223-REWRITE-SCRATCH-SOA FORM TILES)  autodiff.lisp
-- - - - (%223-REWRITE-SCRATCH-SOA FORM TILES)  autodiff.lisp [RECURSION]
-- - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
-- - (%BKG-PREPARE-BODY RAW-BODY RECORD-SUBS-HT RECORD-TYPE-HT INPUTS INPUT-TYPES)  macros.lisp
-- - - (%SUBSTITUTE-RECORD-ACCESSORS FORM RECORD-SUBS-HT RECORD-TYPE-HT)  autodiff.lisp
-- - - - (%SUBSTITUTE-RECORD-ACCESSORS FORM RECORD-SUBS-HT RECORD-TYPE-HT)  autodiff.lisp [RECURSION]
-- - - - (%RECORD-ACCESSOR-SYSTEM-GENERATED-P ACCESSOR-SYM REC-TYPE)  autodiff.lisp
-- - - (%MAKE-KERNEL-PARAM-TYPE-RESOLVER PARAMS TYPES)  macros.lisp
-- - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - (%EXPAND-STRIDE-MACROS-IN-FORM-BASE FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - (%EXPAND-TENSOR-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - - (%RESOLVE-TENSOR-FORM-CT TENSOR-FORM TYPE-RESOLVER-FN)  macros.lisp
-- - - - - - - - (%TS-CANONICALIZE-TENSOR-TYPE RAW-TYPE)  analysis/control.lisp [See above]
-- - - - - - - - (%GET-TENSOR-CT CANON)  analysis/structs.lisp [See above]
-- - - - - - - (%TS-LAYOUT-TAG-TO-CT TAG N LOCATION)  analysis/control.lisp
-- - - - - - (%EXPAND-TENSOR-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
-- - - - - - - (%TS-BUILD-STRIDE-BINDINGS EXTENTS-SYMS CT)  analysis/control.lisp
-- - - - - - - (%TS-BUILD-DECODE-BINDINGS FLAT-SYM BINDING-SYMS STRIDE-SYMS CT)  analysis/control.lisp
-- - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp
-- - - - - (%EXPAND-GRID-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%EXPAND-GRID-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
-- - - - - - - (%TS-BUILD-STRIDE-BINDINGS EXTENTS-SYMS CT)  analysis/control.lisp [See above]
-- - - - - - - (%TS-BUILD-DECODE-BINDINGS FLAT-SYM BINDING-SYMS STRIDE-SYMS CT)  analysis/control.lisp [See above]
-- - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - (%EXPAND-LOOP-VECTOR-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%EXPAND-LOOP-VECTOR-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
-- - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - (%EXPAND-TILE-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp [See above]
-- - - - - - (%EXPAND-TILE-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
-- - - - - - - (%TILE-STRIDE-PARSE EXPR)  analysis/control.lisp
-- - - - - - - - (%TS-MAYBE-INFER-TILE-SHAPE TENSOR-FORM TILE-SPEC TILE-SPEC-KIND)  analysis/control.lisp
-- - - - - - - - - (%TS-DERIVE-FROM-AGREES-P DERIVE TENSOR-FORM TILE-SPEC)  analysis/control.lisp
-- - - - - - - - - - (%TS-NORMALIZE-DERIVE-FROM DERIVE)  analysis/control.lisp
-- - - - - - - (%TILE-VISIT-LOG-DECISION N TILE-SPEC-KIND TILE-SPEC STRIP-WIDTH)  analysis/control.lisp
-- - - - - - - (%TILE-VISIT-STRIP-WIDTH N TILE-SIZES)  compiler.lisp
-- - - - - - - - (%TILE-VISIT-OVERRIDE)  compiler.lisp
-- - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp [See above]
-- - - - - - - (%TS-PERSISTENT-GRID-P)  analysis/control.lisp
-- - - - - - - (%TILE-VISIT-OVERRIDE)  compiler.lisp [See above]
-- - - - - - - (%EXPAND-TILE-STRIDE-SWIZZLED TENSOR-FORM BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN STRIP-WIDTH LOCATION)  analysis/control.lisp
-- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - - - (%EXPAND-WORKGROUP-STRIDED-OUTER-LOOP-WITH-TS-SYMS TENSOR-FORM N BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN LOCATION)  analysis/control.lisp
-- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - (%EXPAND-HARDWARE-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp [See above]
-- - - - - - (%EXPAND-HARDWARE-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
-- - - - - - - (%HARDWARE-STRIDE-PARSE EXPR)  analysis/control.lisp
-- - - - - - - (%EXPAND-HW-WORKGROUP-IDX-FORM TENSOR-FORM BINDINGS BODY-FORMS LOCATION)  analysis/control.lisp
-- - - - - - - - (%EXPAND-WORKGROUP-STRIDED-OUTER-LOOP-WITH-TS-SYMS TENSOR-FORM N BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN LOCATION)  analysis/control.lisp [See above]
-- - - - - - - (%EXPAND-HW-WARP-IDX-FORM TENSOR-FORM BINDINGS BODY-FORMS LOCATION)  analysis/control.lisp
-- - - - - - - - (%DETECT-BARE-LOAD-STORE-TILE-IN-FORM FORM PATH)  analysis/control.lisp
-- - - - - - - - - (%DETECT-BARE-LOAD-STORE-TILE-IN-FORM FORM PATH)  analysis/control.lisp [RECURSION]
-- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - (%EXPAND-WORKGROUP-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - - - (%EXPAND-WORKGROUP-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
-- - - - - - - (%WORKGROUP-STRIDE-PARSE EXPR)  analysis/control.lisp
-- - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
-- - - - - (%REDUCE-VEC-EXPAND FORM)  analysis/ops.lisp
-- - - - - - (%REDUCTION-CALL-SHAPE FORM)  analysis/ops.lisp [See above]
-- - - - - - (%REDUCE-VEC-PARTIAL-NAME VEC OUT PKG)  analysis/ops.lisp
-- - - - - (%EXPAND-LET-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
-- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
-- - - - (%EXPAND-FAKE-QUANT-FORMS FORM)  macros.lisp
-- - - - - (%EXPAND-FAKE-QUANT-FORMS FORM)  macros.lisp [RECURSION]
-- - (%223-CANONICALIZE-LOOP-SOA-STRIDE BODY PARAMS TYPES)  autodiff.lisp
-- - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
-- - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
-- - - (%SOA-ACCESSOR-SYMBOL MEMBER-NAME)  analysis/structs.lisp
-- - - (%223-LOOP-SOA-STRIDE-FORM-P FORM)  autodiff.lisp
-- - (%COMPUTE-BACKWARD-KERNEL-PARAMS FLAT-INPUTS FLAT-INPUT-TYPES OUTPUTS OUTPUT-TYPES RECORD-SUBS-HT REC-GRAD-OUT-PARAMS REC-GRAD-OUT-TYPES PKG INPUTS)  macros.lisp
-- - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%PROMOTE-TO-FLOAT-ADJOINT TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%INTEGER-TENSOR-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-NARROW-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp
-- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%NARROW-FLOAT-TENSOR-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp
-- - - - (%CRISP-NARROW-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - - (%GET-TENSOR-CT CANON)  analysis/structs.lisp [See above]
-- - - (%ENSURE-TENSOR-READ-WRITE TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-INTEGER-CELL-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%INTEGER-CELL-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
-- - (%BKG-REFUSE-IF-NOTHING-DIFFERENTIABLE NAME FLAT-INPUTS FLAT-INPUT-TYPES DIFF-FLAT-INPUTS STRUCT-SHADOW-INFO)  macros.lisp
-- - - (%HAS-DIFF-CAPABLE-SCALAR-INPUT-P FLAT-INPUT-TYPES)  macros.lisp
-- - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (BRAND &REST ARGS)  macros.lisp [See above]
-- - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
-- - (%EXPLODE-KERNEL-ARGS PARAMS SIGNATURE)  macros.lisp
-- - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
-- - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - (MARSHALL-CELL TYPE-ALIAS BYTE-SIZE PTR OFFSET)  macros.lisp
-- - - - (%REFUSE-INCOMPLETE-MARSHALL-TARGET MACRO-NAME TYPE-ALIAS)  macros.lisp
-- - - - - (%STORAGE-HANDLE-INCOMPLETE-ELEMENT TYPE-SPEC)  macros.lisp
-- - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
-- - - - - - (INCOMPLETE-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
-- - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp [See above]
-- - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp [See above]
-- - (%BKG-KERNEL-FORM BWD-NAME BWD-PARAMS BWD-TYPES EXPLODED-PARAMS EXPLODED-TYPES BODY-FORMS)  macros.lisp
-- - - (DEF-KERNEL-EXACT NAME PARAMS &REST BODY)  macros.lisp
-- - - - (STRICT-VALID-TYPE-P SPEC)  macros.lisp
-- - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
-- - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
-- - - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
-- - (%AD-CANONICALIZE-WARP-SPECIALIZATION FORM)  autodiff.lisp
-- - - (%LOWER-WARP-SPECIALIZATION EXPR LOCATION &KEY (GATED T))  analysis/control.lisp
-- - - - (%PARSE-WARP-SPECIALIZATION EXPR LOCATION)  analysis/control.lisp
-- - (%AD-VERSION-IN-PLACE-WRITES FLAT-ANF)  macros.lisp
-- - - (%AD-FORM-HEAD-NAME FORM)  macros.lisp
-- - - (%AD-VERSIONABLE-P V REST)  macros.lisp
-- - - - (%AD-TREE-HAS-HEAD-P SYM TREE)  macros.lisp
-- - - - - (%AD-TREE-HAS-HEAD-P SYM TREE)  macros.lisp [RECURSION]
-- - - - (%AD-MULTI-VALUE-BINDING-SHAPE-P FORM)  macros.lisp
-- - - - - (%AD-FORM-HEAD-NAME FORM)  macros.lisp [See above]
-- - - - (%AD-TREE-MENTIONS-P SYM TREE)  macros.lisp
-- - - - - (%AD-TREE-MENTIONS-P SYM TREE)  macros.lisp [RECURSION]
-- - - (%AD-VERSION-SYM V N)  macros.lisp
-- - - (%DEPENDENT-REDUCTION-FORM-P FORM)  analysis/ops.lisp [See above]
-- - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
-- - (%MMA-AD-TILE-SOURCE-MAP FLAT-ANF)  autodiff.lisp
-- - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp
-- - (%AD-REWRITE-PRIMAL-BINDINGS BINDINGS)  autodiff.lisp
-- - - (%AD-REWRITE-PRIMAL-TILE-READ EXPR)  autodiff.lisp
-- - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp
-- - (%COLLECT-FORWARD-PRIMAL-BINDINGS FLAT-ANF ANF-BODY)  macros.lisp
-- - - (%COLLECT-MULTI-VALUE-ANF-BINDINGS ANF-BODY)  macros.lisp
-- - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp
-- - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [RECURSION]
-- - (%BKG-STRUCT-SHADOW-TABLE STRUCT-SHADOW-INFO FLAT-ANF)  macros.lisp
-- - - (%REGISTER-SHADOW-ANF-INTERMEDIATES FLAT-ANF SHADOW-HT)  autodiff.lisp
-- - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
-- - (%BKG-RECORD-PARAM-FIELD-ADJS-TABLE RECORD-SUBS-HT PKG)  macros.lisp
-- - (GENERATE-BACKWARD-WALK FLAT-ANF INPUTS OUTPUTS INPUT-TYPES OUTPUT-TYPES &KEY KERNEL-PKG)  autodiff.lisp
-- - - (%210-FIND-STORE-TRANSFORM FORM)  autodiff.lisp
-- - - - (%210-SPLIT-TRANSFORMF KEYS)  mma.lisp [See above]
-- - - - (%210-FLOATING-TRANSFORM-P FN-FORM)  autodiff.lisp
-- - - - - (%MAP-ELEMENTS-FN-NAME FN-FORM)  mma.lisp [See above]
-- - - - (%210-FIND-STORE-TRANSFORM FORM)  autodiff.lisp [RECURSION]
-- - - (%210-SPLIT-TRANSFORMF KEYS)  mma.lisp [See above]
-- - - (%196-PEEL-STORE-CONVERSION SRC)  mma.lisp [See above]
-- - - (%REFUSE-INTEGER-MMA-BACKWARD FORM)  autodiff.lisp
-- - - - (%ELEM-INTEGER-P ELEM)  mma.lisp [See above]
-- - - - (%REFUSE-INTEGER-MMA-BACKWARD FORM)  autodiff.lisp [RECURSION]
-- - - (%AD-NORMALIZE-ANF-FOR-BACKWARD FLAT-ANF)  autodiff.lisp
-- - - - (%AD-INLINE-LITERAL-SHAPE-TEMPS FLAT-ANF)  autodiff.lisp
-- - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - - (%AD-CANONICALIZE-WGMMA FORM)  autodiff.lisp
-- - - - - (%SPV-MMA-SHAPE &OPTIONAL ELEM)  mma.lisp [See above]
-- - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp
-- - - - - - (%HP-REGISTERS-PER-THREAD-DEFAULT &OPTIONAL (PROFILE
-                                                         (ACTIVE-HARDWARE-PROFILE)))  hardware-profile.lisp [See above]
-- - - - (%AD-NORMALIZE-RING-VIEW-EXTENTS FORM RING-DIMS)  autodiff.lisp
-- - - - (%AD-REGISTER-RING-DIMS-MAP FLAT-ANF)  autodiff.lisp
-- - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - - (%AD-CANONICALIZE-REGISTER-RINGS FORM)  autodiff.lisp
-- - - - (%AD-NORMALIZE-REGISTER-EXTENTS FORM REG-DIMS)  autodiff.lisp
-- - - - (%AD-REGISTER-TILE-DIMS-MAP FLAT-ANF)  autodiff.lisp
-- - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - (%HW-SPLIT-SINCOS-BINDINGS FORM)  autodiff.lisp
-- - - - (%HW-OP-FORM-OP EXPR)  autodiff.lisp [See above]
-- - - (%AD-COLLECT-BARRIER-RING-SYMS FLAT-ANF)  autodiff.lisp
-- - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - (%AD-COLLECT-VIEW-ALIASES FLAT-ANF)  autodiff.lisp
-- - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - - (%AD-VIEW-CONSTRUCTOR-P FORM)  autodiff.lisp [See above]
-- - - (%GBW-RECORD-TEMP-ENTRIES FLAT-ANF KERNEL-PKG)  autodiff.lisp
+- - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - (%224-STRUCT-TEMPLATE-P HEAD)  autodiff.lisp [See above]
+- - - (%224-SC-SCAL FORM ENV)  autodiff.lisp [See above]
+- - (%SPLIT-KERNEL-INPUTS-OUTPUTS PARAMS SIGNATURE-TYPES)  macros.lisp
+- - (%GENERATE-BACKWARD-KERNEL-AST-BASE NAME PARAMS SIGNATURE-TYPES RAW-BODY)  macros.lisp
+- - - (%SPLIT-KERNEL-INPUTS-OUTPUTS PARAMS SIGNATURE-TYPES)  macros.lisp [See above]
+- - - (%187-REFUSE-GRAD-NAME-COLLISIONS KERNEL-NAME PARAM-NAMES)  autodiff.lisp
+- - - (%EXPAND-RECORD-KERNEL-INPUTS INPUTS INPUT-TYPES PKG)  autodiff.lisp
 - - - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - (%GET-RECORD-RUNTIME-FIELDS REC-TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%GBW-RECORD-FIELD-ADJS-TABLE RECORD-TEMP-ENTRIES)  autodiff.lisp
-- - - (%GBW-BASEPTR-SOURCES FLAT-ANF)  autodiff.lisp
-- - - (%GBW-FLOAT-TENSOR-INPUTS INPUTS INPUT-TYPES)  autodiff.lisp
-- - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%RECORD-FIELD-PARAM-SYM PARAM-SYM FIELD-NAME PKG)  autodiff.lisp
+- - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%SHADOW-TYPE-NAME-FOR STRUCT-TYPE-NAME)  autodiff.lisp [See above]
+- - - - (%BUILD-STRUCT-FIELD-ADJ-ALIST PARAM-SYM STRUCT-TYPE PKG)  autodiff.lisp
+- - - - - (%GET-RECORD-RUNTIME-FIELDS REC-TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%BUILD-STRUCT-FIELD-ADJ-ALIST PARAM-SYM STRUCT-TYPE PKG)  autodiff.lisp [RECURSION]
+- - - (%223-CANONICALIZE-SOA-MEMBER-VIEWS BODY PARAMS TYPES)  autodiff.lisp
+- - - - (%224-REFUSE-WHOLE-STRUCT-ELEMENT-ACCESS BODY PARAMS TYPES)  autodiff.lisp
+- - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - (%224-CELL-OF-STRUCT-P TYPE-SPEC)  autodiff.lisp
+- - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - (%224-STRUCT-INSTANCE-SYMBOL TYPE)  structs.lisp [See above]
+- - - - (%224-CANONICALIZE-MEMBER-VIEWS-CORE BODY PARAMS TYPES)  autodiff.lisp
+- - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - (%223-SOA-VIEW-CANDIDATES BODY SOA-PARAMS)  autodiff.lisp
+- - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp
+- - - - - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [RECURSION]
+- - - - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp
+- - - - - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [RECURSION]
+- - - - - (%223-REWRITE-VIEW-ACCESSES FORM ALIAS-HT)  autodiff.lisp
+- - - - - - (%223-REWRITE-VIEW-ACCESSES FORM ALIAS-HT)  autodiff.lisp [RECURSION]
+- - - (%223-CANONICALIZE-SOA-GET-STRUCT BODY INPUTS INPUT-TYPES)  autodiff.lisp
 - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - (%GBW-SCRATCH-TILE-SYMS FLAT-ANF)  autodiff.lisp
-- - - (%MMA-AD-TILE-SOURCE-MAP FLAT-ANF)  autodiff.lisp [See above]
-- - - (%AD-ZERO DOUBLE-P)  autodiff.lisp
-- - - (%GFW-HOF-INLINE-BACKWARD FN ARGS V ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN SCRATCH-TILE-SYMS)  autodiff.lisp
-- - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp
-- - - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp [RECURSION]
-- - - - (%REMOVE-FUNCALL FORM FN-PARAM-SYM CONCRETE-FN-SYM)  autodiff.lisp
-- - - - - (%REMOVE-FUNCALL FORM FN-PARAM-SYM CONCRETE-FN-SYM)  autodiff.lisp [RECURSION]
-- - - - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
-- - - - (%EXTRACT-RETURN-VARS FLAT-ANF)  autodiff.lisp [See above]
-- - - - (%HANDLE-SINGLE-VALUE-BACKWARD V EXPR ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN &KEY HOF-HANDLER-FN (ERROR-ON-UNKNOWN
-                                                                                                    T) TENSOR-INPUTS-HT SCRATCH-TILE-SYMS)  autodiff.lisp [See above]
-- - - - (%GFW-HOF-INLINE-BACKWARD FN ARGS V ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN SCRATCH-TILE-SYMS)  autodiff.lisp [RECURSION]
-- - - (%TRY-VJP FORM CTX)  autodiff.lisp
-- - - - (FIND-VJP HEAD)  autodiff.lisp
-- - - (%MMA-VIA-TILE-BACKWARD-LOGGED FORM DIMS-MAP SRC-MAP INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
-- - - - (%MMA-VIA-TILE-BACKWARD FORM DIMS-MAP SRC-MAP INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG &OPTIONAL A-SRC-IN AOY-IN AOX-IN B-SRC-IN BOY-IN BOX-IN)  autodiff.lisp
-- - - - - (%AD-TILE-BASE OP)  autodiff.lisp
-- - - - - - (%AD-RESOLVE-VIEW-ALIAS SYM)  autodiff.lisp [See above]
-- - - - - - (%AD-TILE-BASE OP)  autodiff.lisp [RECURSION]
-- - - - - (%SPV-MMA-SHAPE &OPTIONAL ELEM)  mma.lisp [See above]
-- - - - - (%MMA-VJP-MMA-ADMISSIBLE-P MT NT KT)  autodiff.lisp
+- - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - (%223-GET-STRUCT-CANDIDATES BODY SOA-INPUTS)  autodiff.lisp
+- - - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [See above]
+- - - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [See above]
+- - - - (%223-ONLY-MEMBER-READS-P S STRUCT BINDING BODY)  autodiff.lisp
+- - - - - (%223-MEMBER-ACCESSOR-OF-P FORM S STRUCT)  autodiff.lisp
+- - - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - - (%223-REWRITE-GET-STRUCT FORM ALIAS-HT DROP-BINDINGS)  autodiff.lisp
+- - - - - (%223-REWRITE-GET-STRUCT FORM ALIAS-HT DROP-BINDINGS)  autodiff.lisp [RECURSION]
+- - - (%223-CANONICALIZE-SCRATCH-SOA-VECTORS BODY)  autodiff.lisp
+- - - - (%223-SCRATCH-SOA-CTOR-PARTS FORM)  autodiff.lisp
+- - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - - - (%223-COUNT-CAR SYM FORM)  autodiff.lisp [See above]
+- - - - (%223-SET!-TARGET-P SYM FORM)  autodiff.lisp [See above]
+- - - - (%223-TREE-MENTIONS-P SYM FORM)  autodiff.lisp [See above]
+- - - - (%223-SCRATCH-SOA-USES-OK-P TILE STRUCT BINDING BODY)  autodiff.lisp
+- - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - - (%223-REWRITE-SCRATCH-SOA FORM TILES)  autodiff.lisp
+- - - - - (%223-REWRITE-SCRATCH-SOA FORM TILES)  autodiff.lisp [RECURSION]
+- - - - - (%SOA-FIND-MEMBER STRUCT-NAME MEMBER-NAME)  structs.lisp [See above]
+- - - (%BKG-PREPARE-BODY RAW-BODY RECORD-SUBS-HT RECORD-TYPE-HT INPUTS INPUT-TYPES)  macros.lisp
+- - - - (%SUBSTITUTE-RECORD-ACCESSORS FORM RECORD-SUBS-HT RECORD-TYPE-HT)  autodiff.lisp
+- - - - - (%SUBSTITUTE-RECORD-ACCESSORS FORM RECORD-SUBS-HT RECORD-TYPE-HT)  autodiff.lisp [RECURSION]
+- - - - - (%RECORD-ACCESSOR-SYSTEM-GENERATED-P ACCESSOR-SYM REC-TYPE)  autodiff.lisp
+- - - - (%MAKE-KERNEL-PARAM-TYPE-RESOLVER PARAMS TYPES)  macros.lisp
+- - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - (%EXPAND-STRIDE-MACROS-IN-FORM-BASE FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - (%EXPAND-TENSOR-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - - (%RESOLVE-TENSOR-FORM-CT TENSOR-FORM TYPE-RESOLVER-FN)  macros.lisp
+- - - - - - - - - (%TS-CANONICALIZE-TENSOR-TYPE RAW-TYPE)  analysis/control.lisp [See above]
+- - - - - - - - - (%GET-TENSOR-CT CANON)  analysis/structs.lisp [See above]
+- - - - - - - - (%TS-LAYOUT-TAG-TO-CT TAG N LOCATION)  analysis/control.lisp
+- - - - - - - (%EXPAND-TENSOR-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
+- - - - - - - - (%TS-BUILD-STRIDE-BINDINGS EXTENTS-SYMS CT)  analysis/control.lisp
+- - - - - - - - (%TS-BUILD-DECODE-BINDINGS FLAT-SYM BINDING-SYMS STRIDE-SYMS CT)  analysis/control.lisp
+- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp
+- - - - - - (%EXPAND-GRID-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%EXPAND-GRID-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
+- - - - - - - - (%TS-BUILD-STRIDE-BINDINGS EXTENTS-SYMS CT)  analysis/control.lisp [See above]
+- - - - - - - - (%TS-BUILD-DECODE-BINDINGS FLAT-SYM BINDING-SYMS STRIDE-SYMS CT)  analysis/control.lisp [See above]
+- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - (%EXPAND-LOOP-VECTOR-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%EXPAND-LOOP-VECTOR-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
+- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - (%EXPAND-TILE-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp [See above]
+- - - - - - - (%EXPAND-TILE-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
+- - - - - - - - (%TILE-STRIDE-PARSE EXPR)  analysis/control.lisp
+- - - - - - - - - (%TS-MAYBE-INFER-TILE-SHAPE TENSOR-FORM TILE-SPEC TILE-SPEC-KIND)  analysis/control.lisp
+- - - - - - - - - - (%TS-DERIVE-FROM-AGREES-P DERIVE TENSOR-FORM TILE-SPEC)  analysis/control.lisp
+- - - - - - - - - - - (%TS-NORMALIZE-DERIVE-FROM DERIVE)  analysis/control.lisp
+- - - - - - - - (%TILE-VISIT-LOG-DECISION N TILE-SPEC-KIND TILE-SPEC STRIP-WIDTH)  analysis/control.lisp
+- - - - - - - - (%TILE-VISIT-STRIP-WIDTH N TILE-SIZES)  compiler.lisp
+- - - - - - - - - (%TILE-VISIT-OVERRIDE)  compiler.lisp
+- - - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp [See above]
+- - - - - - - - (%TS-PERSISTENT-GRID-P)  analysis/control.lisp
+- - - - - - - - (%TILE-VISIT-OVERRIDE)  compiler.lisp [See above]
+- - - - - - - - (%EXPAND-TILE-STRIDE-SWIZZLED TENSOR-FORM BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN STRIP-WIDTH LOCATION)  analysis/control.lisp
+- - - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - - - (%EXPAND-WORKGROUP-STRIDED-OUTER-LOOP-WITH-TS-SYMS TENSOR-FORM N BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN LOCATION)  analysis/control.lisp
+- - - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - (%EXPAND-HARDWARE-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%TENSOR-STRIDE-RESOLVE-CT EXPR TYPE-RESOLVER-FN LOCATION)  macros.lisp [See above]
+- - - - - - - (%EXPAND-HARDWARE-STRIDE-FORM EXPR CT LOCATION)  analysis/control.lisp
+- - - - - - - - (%HARDWARE-STRIDE-PARSE EXPR)  analysis/control.lisp
+- - - - - - - - (%EXPAND-HW-WORKGROUP-IDX-FORM TENSOR-FORM BINDINGS BODY-FORMS LOCATION)  analysis/control.lisp
+- - - - - - - - - (%EXPAND-WORKGROUP-STRIDED-OUTER-LOOP-WITH-TS-SYMS TENSOR-FORM N BINDINGS BODY-FORMS TS-SYMS TILE-SIZE-EXPR-FN LOCATION)  analysis/control.lisp [See above]
+- - - - - - - - (%EXPAND-HW-WARP-IDX-FORM TENSOR-FORM BINDINGS BODY-FORMS LOCATION)  analysis/control.lisp
+- - - - - - - - - (%DETECT-BARE-LOAD-STORE-TILE-IN-FORM FORM PATH)  analysis/control.lisp
+- - - - - - - - - - (%DETECT-BARE-LOAD-STORE-TILE-IN-FORM FORM PATH)  analysis/control.lisp [RECURSION]
+- - - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - (%EXPAND-WORKGROUP-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - - - (%EXPAND-WORKGROUP-STRIDE-FORM EXPR LOCATION)  analysis/control.lisp
+- - - - - - - - (%WORKGROUP-STRIDE-PARSE EXPR)  analysis/control.lisp
+- - - - - - - - (%BUILD-EXACT-ITER-COUNT-FORM START-SYM STRIDE-SYM LEN-SYM CL-PKG)  analysis/control.lisp [See above]
+- - - - - - (%REDUCE-VEC-EXPAND FORM)  analysis/ops.lisp
+- - - - - - - (%REDUCTION-CALL-SHAPE FORM)  analysis/ops.lisp [See above]
+- - - - - - - (%REDUCE-VEC-PARTIAL-NAME VEC OUT PKG)  analysis/ops.lisp
+- - - - - - (%EXPAND-LET-STRIDE-OP FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp
+- - - - - - - (%EXPAND-STRIDE-MACROS-IN-FORM FORM TYPE-RESOLVER-FN LOCATION)  macros.lisp [RECURSION]
+- - - - - (%EXPAND-FAKE-QUANT-FORMS FORM)  macros.lisp
+- - - - - - (%EXPAND-FAKE-QUANT-FORMS FORM)  macros.lisp [RECURSION]
+- - - (%223-CANONICALIZE-LOOP-SOA-STRIDE BODY PARAMS TYPES)  autodiff.lisp
+- - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - - (%SOA-RUNTIME-MEMBERS STRUCT-DEF)  types/validation.lisp [See above]
+- - - - (%SOA-ACCESSOR-SYMBOL MEMBER-NAME)  analysis/structs.lisp [See above]
+- - - - (%223-LOOP-SOA-STRIDE-FORM-P FORM)  autodiff.lisp
+- - - (%COMPUTE-BACKWARD-KERNEL-PARAMS FLAT-INPUTS FLAT-INPUT-TYPES OUTPUTS OUTPUT-TYPES RECORD-SUBS-HT REC-GRAD-OUT-PARAMS REC-GRAD-OUT-TYPES PKG INPUTS)  macros.lisp
+- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%PROMOTE-TO-FLOAT-ADJOINT TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%INTEGER-TENSOR-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-NARROW-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp
+- - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%NARROW-FLOAT-TENSOR-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp
+- - - - - (%CRISP-NARROW-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - (%GET-TENSOR-CT CANON)  analysis/structs.lisp [See above]
+- - - - (%ENSURE-TENSOR-READ-WRITE TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-INTEGER-CELL-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%INTEGER-CELL-ELEM-TO-FLOAT TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - (%BKG-REFUSE-IF-NOTHING-DIFFERENTIABLE NAME FLAT-INPUTS FLAT-INPUT-TYPES DIFF-FLAT-INPUTS STRUCT-SHADOW-INFO)  macros.lisp
+- - - - (%HAS-DIFF-CAPABLE-SCALAR-INPUT-P FLAT-INPUT-TYPES)  macros.lisp
+- - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (BRAND &REST ARGS)  macros.lisp [See above]
+- - - - - (IS-BRAND-TYPE-P TYPE-NAME)  types/brand.lisp [See above]
+- - - (%EXPLODE-KERNEL-ARGS PARAMS SIGNATURE)  macros.lisp
+- - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
+- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - (MARSHALL-CELL TYPE-ALIAS BYTE-SIZE PTR OFFSET)  macros.lisp
+- - - - - (%REFUSE-INCOMPLETE-MARSHALL-TARGET MACRO-NAME TYPE-ALIAS)  macros.lisp
+- - - - - - (%STORAGE-HANDLE-INCOMPLETE-ELEMENT TYPE-SPEC)  macros.lisp
+- - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
+- - - - - - - (INCOMPLETE-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - (%ENSURE-STORAGE-STRUCT-INSTANTIATED BASE PARAMS)  macros.lisp [See above]
+- - - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp [See above]
+- - - (%BKG-KERNEL-FORM BWD-NAME BWD-PARAMS BWD-TYPES EXPLODED-PARAMS EXPLODED-TYPES BODY-FORMS)  macros.lisp
+- - - - (DEF-KERNEL-EXACT NAME PARAMS &REST BODY)  macros.lisp
+- - - - - (STRICT-VALID-TYPE-P SPEC)  macros.lisp
+- - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
+- - - - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
+- - - (%AD-CANONICALIZE-WARP-SPECIALIZATION FORM)  autodiff.lisp
+- - - - (%LOWER-WARP-SPECIALIZATION EXPR LOCATION &KEY (GATED T))  analysis/control.lisp
+- - - - - (%PARSE-WARP-SPECIALIZATION EXPR LOCATION)  analysis/control.lisp
+- - - (%AD-VERSION-IN-PLACE-WRITES FLAT-ANF)  macros.lisp
+- - - - (%AD-FORM-HEAD-NAME FORM)  macros.lisp
+- - - - (%AD-VERSIONABLE-P V REST)  macros.lisp
+- - - - - (%AD-TREE-HAS-HEAD-P SYM TREE)  macros.lisp
+- - - - - - (%AD-TREE-HAS-HEAD-P SYM TREE)  macros.lisp [RECURSION]
+- - - - - (%AD-MULTI-VALUE-BINDING-SHAPE-P FORM)  macros.lisp
+- - - - - - (%AD-FORM-HEAD-NAME FORM)  macros.lisp [See above]
+- - - - - (%AD-TREE-MENTIONS-P SYM TREE)  macros.lisp
+- - - - - - (%AD-TREE-MENTIONS-P SYM TREE)  macros.lisp [RECURSION]
+- - - - (%AD-VERSION-SYM V N)  macros.lisp
+- - - - (%DEPENDENT-REDUCTION-FORM-P FORM)  analysis/ops.lisp [See above]
+- - - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
+- - - (%MMA-AD-TILE-SOURCE-MAP FLAT-ANF)  autodiff.lisp
+- - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp
+- - - (%AD-REWRITE-PRIMAL-BINDINGS BINDINGS)  autodiff.lisp
+- - - - (%AD-REWRITE-PRIMAL-TILE-READ EXPR)  autodiff.lisp
+- - - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp
+- - - (%COLLECT-FORWARD-PRIMAL-BINDINGS FLAT-ANF ANF-BODY)  macros.lisp
+- - - - (%COLLECT-MULTI-VALUE-ANF-BINDINGS ANF-BODY)  macros.lisp
+- - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp
+- - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [RECURSION]
+- - - (%BKG-STRUCT-SHADOW-TABLE STRUCT-SHADOW-INFO FLAT-ANF)  macros.lisp
+- - - - (%REGISTER-SHADOW-ANF-INTERMEDIATES FLAT-ANF SHADOW-HT)  autodiff.lisp
+- - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
+- - - (%BKG-RECORD-PARAM-FIELD-ADJS-TABLE RECORD-SUBS-HT PKG)  macros.lisp
+- - - (GENERATE-BACKWARD-WALK FLAT-ANF INPUTS OUTPUTS INPUT-TYPES OUTPUT-TYPES &KEY KERNEL-PKG)  autodiff.lisp
+- - - - (%210-FIND-STORE-TRANSFORM FORM)  autodiff.lisp
+- - - - - (%210-SPLIT-TRANSFORMF KEYS)  mma.lisp [See above]
+- - - - - (%210-FLOATING-TRANSFORM-P FN-FORM)  autodiff.lisp
+- - - - - - (%MAP-ELEMENTS-FN-NAME FN-FORM)  mma.lisp [See above]
+- - - - - (%210-FIND-STORE-TRANSFORM FORM)  autodiff.lisp [RECURSION]
+- - - - (%210-SPLIT-TRANSFORMF KEYS)  mma.lisp [See above]
+- - - - (%196-PEEL-STORE-CONVERSION SRC)  mma.lisp [See above]
+- - - - (%REFUSE-INTEGER-MMA-BACKWARD FORM)  autodiff.lisp
+- - - - - (%ELEM-INTEGER-P ELEM)  mma.lisp [See above]
+- - - - - (%REFUSE-INTEGER-MMA-BACKWARD FORM)  autodiff.lisp [RECURSION]
+- - - - (%AD-NORMALIZE-ANF-FOR-BACKWARD FLAT-ANF)  autodiff.lisp
+- - - - - (%AD-INLINE-LITERAL-SHAPE-TEMPS FLAT-ANF)  autodiff.lisp
+- - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - - (%AD-CANONICALIZE-WGMMA FORM)  autodiff.lisp
 - - - - - - (%SPV-MMA-SHAPE &OPTIONAL ELEM)  mma.lisp [See above]
-- - - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp [See above]
-- - - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
-- - - - - (%AD-ADJ-ELEM FORWARD-ELEM CL-PKG)  autodiff.lisp
-- - - - - (%AD-ADJ-ZERO FORWARD-ELEM CL-PKG)  autodiff.lisp
-- - - (%MMA-AD-TILE-DIMS-MAP FLAT-ANF)  autodiff.lisp
-- - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - (%GFW-TILE-AT-BACKWARD-FORM BWD-NAME FORM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
-- - - - (%TLC-EXTRACT-TRANSPOSE-KEY KEY-ARGS)  autodiff.lisp
-- - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
-- - - (%MMA-AD-REGISTER-ACCUMULATOR-TILE-P SYM FLAT-ANF)  autodiff.lisp
-- - - - (%MMA-AD-REGISTER-TILE-BINDING-EXISTS-P SYM FLAT-ANF EXTRA-TEST)  autodiff.lisp
+- - - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp
+- - - - - - - (%HP-REGISTERS-PER-THREAD-DEFAULT &OPTIONAL (PROFILE
+                                                           (ACTIVE-HARDWARE-PROFILE)))  hardware-profile.lisp [See above]
+- - - - - (%AD-NORMALIZE-RING-VIEW-EXTENTS FORM RING-DIMS)  autodiff.lisp
+- - - - - (%AD-REGISTER-RING-DIMS-MAP FLAT-ANF)  autodiff.lisp
+- - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - - (%AD-CANONICALIZE-REGISTER-RINGS FORM)  autodiff.lisp
+- - - - - (%AD-NORMALIZE-REGISTER-EXTENTS FORM REG-DIMS)  autodiff.lisp
+- - - - - (%AD-REGISTER-TILE-DIMS-MAP FLAT-ANF)  autodiff.lisp
+- - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - (%HW-SPLIT-SINCOS-BINDINGS FORM)  autodiff.lisp
+- - - - - (%HW-OP-FORM-OP EXPR)  autodiff.lisp [See above]
+- - - - (%AD-COLLECT-BARRIER-RING-SYMS FLAT-ANF)  autodiff.lisp
 - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - - (%MMA-AD-REGISTER-OPERAND-TILE-P INIT-FORM)  autodiff.lisp
-- - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp [See above]
-- - - (%GFW-REGISTER-TILE-STORE-BACKWARD-FORM FORM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
-- - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
-- - - (%GFW-PROCESS-SET! FORM EMIT-FN LOCAL-ADJ-FN INPUTS OUTPUTS SCRATCH-TILE-SYMS INTERMEDIATE-ZERO KERNEL-PKG)  autodiff.lisp
-- - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
-- - - - (%223-SOA-MEMBER-PLACE-PARTS PLACE)  autodiff.lisp [See above]
-- - - - (%AD-LITERAL-SYMBOL-P SYM)  autodiff.lisp
-- - - (%AUGMENT-SCRATCH-ADJ-BINDINGS BINDINGS KERNEL-PKG)  autodiff.lisp
-- - - - (%MMA-AD-ADJ-INIT INIT-FORM)  autodiff.lisp
-- - - - - (%MMA-AD-REGISTER-OPERAND-TILE-P INIT-FORM)  autodiff.lisp [See above]
+- - - - (%AD-COLLECT-VIEW-ALIASES FLAT-ANF)  autodiff.lisp
+- - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - - (%AD-VIEW-CONSTRUCTOR-P FORM)  autodiff.lisp [See above]
+- - - - (%GBW-RECORD-TEMP-ENTRIES FLAT-ANF KERNEL-PKG)  autodiff.lisp
+- - - - - (%CRISP-RECORD-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%CRISP-STRUCT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%GET-RECORD-RUNTIME-FIELDS REC-TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%GBW-RECORD-FIELD-ADJS-TABLE RECORD-TEMP-ENTRIES)  autodiff.lisp
+- - - - (%GBW-BASEPTR-SOURCES FLAT-ANF)  autodiff.lisp
+- - - - (%GBW-FLOAT-TENSOR-INPUTS INPUTS INPUT-TYPES)  autodiff.lisp
+- - - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - (%GBW-SCRATCH-TILE-SYMS FLAT-ANF)  autodiff.lisp
+- - - - (%MMA-AD-TILE-SOURCE-MAP FLAT-ANF)  autodiff.lisp [See above]
+- - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp
+- - - - (%GFW-HOF-INLINE-BACKWARD FN ARGS V ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN SCRATCH-TILE-SYMS)  autodiff.lisp
+- - - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp
+- - - - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp [RECURSION]
+- - - - - (%REMOVE-FUNCALL FORM FN-PARAM-SYM CONCRETE-FN-SYM)  autodiff.lisp
+- - - - - - (%REMOVE-FUNCALL FORM FN-PARAM-SYM CONCRETE-FN-SYM)  autodiff.lisp [RECURSION]
+- - - - - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
+- - - - - (%EXTRACT-RETURN-VARS FLAT-ANF)  autodiff.lisp [See above]
+- - - - - (%HANDLE-SINGLE-VALUE-BACKWARD V EXPR ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN &KEY HOF-HANDLER-FN (ERROR-ON-UNKNOWN
+                                                                                                      T) TENSOR-INPUTS-HT SCRATCH-TILE-SYMS)  autodiff.lisp [See above]
+- - - - - (%GFW-HOF-INLINE-BACKWARD FN ARGS V ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN SCRATCH-TILE-SYMS)  autodiff.lisp [RECURSION]
+- - - - (%TRY-VJP FORM CTX)  autodiff.lisp
+- - - - - (FIND-VJP HEAD)  autodiff.lisp
+- - - - (%MMA-VIA-TILE-BACKWARD-LOGGED FORM DIMS-MAP SRC-MAP INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
+- - - - - (%MMA-VIA-TILE-BACKWARD FORM DIMS-MAP SRC-MAP INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG &OPTIONAL A-SRC-IN AOY-IN AOX-IN B-SRC-IN BOY-IN BOX-IN)  autodiff.lisp
+- - - - - - (%AD-TILE-BASE OP)  autodiff.lisp
+- - - - - - - (%AD-RESOLVE-VIEW-ALIAS SYM)  autodiff.lisp [See above]
+- - - - - - - (%AD-TILE-BASE OP)  autodiff.lisp [RECURSION]
+- - - - - - (%SPV-MMA-SHAPE &OPTIONAL ELEM)  mma.lisp [See above]
+- - - - - - (%MMA-VJP-MMA-ADMISSIBLE-P MT NT KT)  autodiff.lisp
+- - - - - - - (%SPV-MMA-SHAPE &OPTIONAL ELEM)  mma.lisp [See above]
+- - - - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp [See above]
+- - - - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
+- - - - - - (%AD-ADJ-ELEM FORWARD-ELEM CL-PKG)  autodiff.lisp
+- - - - - - (%AD-ADJ-ZERO FORWARD-ELEM CL-PKG)  autodiff.lisp
+- - - - (%MMA-AD-TILE-DIMS-MAP FLAT-ANF)  autodiff.lisp
+- - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - (%GFW-TILE-AT-BACKWARD-FORM BWD-NAME FORM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
+- - - - - (%TLC-EXTRACT-TRANSPOSE-KEY KEY-ARGS)  autodiff.lisp
+- - - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
+- - - - (%MMA-AD-REGISTER-ACCUMULATOR-TILE-P SYM FLAT-ANF)  autodiff.lisp
+- - - - - (%MMA-AD-REGISTER-TILE-BINDING-EXISTS-P SYM FLAT-ANF EXTRA-TEST)  autodiff.lisp
+- - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - - (%MMA-AD-REGISTER-OPERAND-TILE-P INIT-FORM)  autodiff.lisp
 - - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp [See above]
-- - - - - (%AD-ADJ-ELEM FORWARD-ELEM CL-PKG)  autodiff.lisp [See above]
-- - - - - (%AD-ADJ-ZERO FORWARD-ELEM CL-PKG)  autodiff.lisp [See above]
-- - - - - (%PROMOTE-SCRATCH-INIT-FOR-AD INIT)  autodiff.lisp
-- - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - (%PROMOTE-SCRATCH-INIT-FOR-AD-BASE INIT)  autodiff.lisp
-- - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp [See above]
+- - - - (%GFW-REGISTER-TILE-STORE-BACKWARD-FORM FORM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp
+- - - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
+- - - - (%GFW-PROCESS-SET! FORM EMIT-FN LOCAL-ADJ-FN INPUTS OUTPUTS SCRATCH-TILE-SYMS INTERMEDIATE-ZERO KERNEL-PKG)  autodiff.lisp
+- - - - - (%TLC-BWD-ADJ-NAME SYM INPUTS OUTPUTS LOCAL-ADJ-FN KERNEL-PKG)  autodiff.lisp [See above]
+- - - - - (%223-SOA-MEMBER-PLACE-PARTS PLACE)  autodiff.lisp [See above]
+- - - - - (%AD-LITERAL-SYMBOL-P SYM)  autodiff.lisp
+- - - - (%AUGMENT-SCRATCH-ADJ-BINDINGS BINDINGS KERNEL-PKG)  autodiff.lisp
+- - - - - (%MMA-AD-ADJ-INIT INIT-FORM)  autodiff.lisp
+- - - - - - (%MMA-AD-REGISTER-OPERAND-TILE-P INIT-FORM)  autodiff.lisp [See above]
+- - - - - - (%MMA-AD-ACCUMULATOR-FITS-REGISTERS-P DIMS)  autodiff.lisp [See above]
+- - - - - - (%AD-ADJ-ELEM FORWARD-ELEM CL-PKG)  autodiff.lisp [See above]
+- - - - - - (%AD-ADJ-ZERO FORWARD-ELEM CL-PKG)  autodiff.lisp [See above]
+- - - - - - (%PROMOTE-SCRATCH-INIT-FOR-AD INIT)  autodiff.lisp
 - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
 - - - - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - - - - (%EXTRACT-SCRATCH-SIZE-EXPR OP ARGS)  analysis/structs.lisp [See above]
-- - - (%GFW-PROCESS-LET FORM EMIT-FN PROCESS-FORM-FN BINDINGS AUGMENTED-BINDINGS BODY)  autodiff.lisp
-- - - - (%AD-REWRITE-PRIMAL-BINDINGS BINDINGS)  autodiff.lisp [See above]
-- - - - (%AD-BACKWARD-SLM-ZERO-FORMS BINDINGS)  autodiff.lisp
-- - - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp [See above]
-- - - - (%AD-CHECK-UNRESOLVED-PRIMALS BINDINGS BODY)  autodiff.lisp
-- - - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp [See above]
-- - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [See above]
-- - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp
-- - - - - (%AD-REPLAY-SLICE FORMS TILES)  autodiff.lisp
-- - - - - - (%AD-REPLAY-FILL-TARGETS FORM)  autodiff.lisp
-- - - - - - - (%AD-REPLAY-PLACE-SYM PLACE)  autodiff.lisp [See above]
-- - - - - - (%AD-REPLAY-BARRIER-P FORM)  autodiff.lisp
-- - - - - - - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp [See above]
-- - - - - (%AD-REPLAY-CHECK-SAFE SLICE TILES)  autodiff.lisp
-- - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp
-- - - (%COLLECT-LOCALLY-BOUND-VARS BODY-FORMS)  autodiff.lisp
-- - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
-- - - (%GFW-PROCESS-DOTIMES FORM EMIT-FN PROCESS-FORM-FN BINDING BODY LOCAL-VARS ADJOINT-MAP INTERMEDIATE-ZERO)  autodiff.lisp
-- - - - (%RFL-FREE-IN-FORMS-P FORMS)  analysis/control.lisp [See above]
-- - - - (%RFL-HEAD-NAME FORM)  analysis/control.lisp [See above]
-- - - - (%AD-CHECK-LOOP-CARRIED-PRIMALS BINDING BODY LOCAL-VARS BACKWARD-FORMS)  autodiff.lisp
-- - - - - (%AD-LOOP-CARRIED-TAINTED BODY LOCAL-VARS)  autodiff.lisp
-- - - - - (%AD-STALE-PRIMAL-READS FORMS TAINTED)  autodiff.lisp
-- - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp [See above]
-- - - (%GFW-PROCESS-IF FORM EMIT-FN PROCESS-FORM-FN COND-FORM THEN-FORM ELSE-FORM)  autodiff.lisp
-- - - (%GFW-WHEN-UNLESS-AS-IF FORM)  autodiff.lisp
-- - - (%EMIT-FOREIGN-BACKWARD FN ARGS T-ADJ-FORMS PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp [See above]
-- - - (%AD-SUB-FN-INLINABLE-P FN)  autodiff.lisp
-- - - (%GFW-PROCESS-VOID-SUB-FN-CALL FORM EMIT-FN PROCESS-FORM-FN LOCAL-ADJ-FN)  autodiff.lisp
-- - - - (%AD-INLINE-SUB-FN-BACKWARD FN ARGS EMIT-FN PROCESS-FORM-FN)  autodiff.lisp
-- - - - - (%AD-SUB-FN-INLINABLE-P FN)  autodiff.lisp [See above]
-- - - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp [See above]
-- - - - - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
-- - - - (%EMIT-SUB-FN-BACKWARD FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN &OPTIONAL (SYM-PREFIX
-                                                                                                    BW))  autodiff.lisp [See above]
-- - - (%HANDLE-SINGLE-VALUE-BACKWARD V EXPR ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN &KEY HOF-HANDLER-FN (ERROR-ON-UNKNOWN
-                                                                                                  T) TENSOR-INPUTS-HT SCRATCH-TILE-SYMS)  autodiff.lisp [See above]
-- - - (%GFW-PROCESS-MULTI-VALUE-BINDING FORM EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp
-- - - - (%EMIT-FOREIGN-BACKWARD FN ARGS T-ADJ-FORMS PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp [See above]
-- - - - (%EMIT-SUB-FN-BACKWARD FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN &OPTIONAL (SYM-PREFIX
-                                                                                                    BW))  autodiff.lisp [See above]
-- - - (%GBW-EMIT-INPUT-GRAD-WRITES INPUTS INPUT-TYPES ANY-OUTPUT-DOUBLE KERNEL-PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp
-- - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
-- - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%AD-PROMOTES-TO-DOUBLE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - (%GBW-ASSEMBLE-BACKWARD ADJOINT-MAP BACKWARD-FORMS FLAT-ANF INPUTS INPUT-TYPES ANY-OUTPUT-DOUBLE KERNEL-PKG)  autodiff.lisp
-- - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp [See above]
-- - - - (%AD-PROMOTES-TO-DOUBLE-P TYPE-SPEC)  autodiff.lisp [See above]
-- - - - (%MMA-AD-ADJ-INIT INIT-FORM)  autodiff.lisp [See above]
-- - - - (%AD-ENSURE-RING-ADJ-BINDINGS BACKWARD FLAT-ANF KERNEL-PKG)  autodiff.lisp
-- - - - - (%AD-ZERO-BACKWARD-SLM BACKWARD)  autodiff.lisp
-- - - - - - (%AD-BACKWARD-SLM-ZERO-FORMS BINDINGS)  autodiff.lisp [See above]
-- - - - - (%AD-RING-CTOR-BINDINGS FLAT-ANF)  autodiff.lisp
-- - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
-- - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp
-- - - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp [RECURSION]
-- - - - (%AD-PRUNE-DEAD-SCRATCH FORM)  autodiff.lisp
-- - - - - (%AD-DEAD-SCRATCH-SYMS FORM)  autodiff.lisp
-- - - - (%AD-REPLAY-FINISH RESULT FLAT-ANF)  autodiff.lisp
+- - - - - - - (%PROMOTE-SCRATCH-INIT-FOR-AD-BASE INIT)  autodiff.lisp
+- - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp [See above]
+- - - - - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - (%INTEGER-SCALAR-TO-FLOAT-SCALAR TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - (%CRISP-NARROW-FLOAT-SCALAR-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - - - - (%EXTRACT-SCRATCH-SIZE-EXPR OP ARGS)  analysis/structs.lisp [See above]
+- - - - (%GFW-PROCESS-LET FORM EMIT-FN PROCESS-FORM-FN BINDINGS AUGMENTED-BINDINGS BODY)  autodiff.lisp
+- - - - - (%AD-REWRITE-PRIMAL-BINDINGS BINDINGS)  autodiff.lisp [See above]
+- - - - - (%AD-BACKWARD-SLM-ZERO-FORMS BINDINGS)  autodiff.lisp
+- - - - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp [See above]
+- - - - - (%AD-CHECK-UNRESOLVED-PRIMALS BINDINGS BODY)  autodiff.lisp
+- - - - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp [See above]
+- - - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [See above]
+- - - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp
+- - - - - - (%AD-REPLAY-SLICE FORMS TILES)  autodiff.lisp
+- - - - - - - (%AD-REPLAY-FILL-TARGETS FORM)  autodiff.lisp
+- - - - - - - - (%AD-REPLAY-PLACE-SYM PLACE)  autodiff.lisp [See above]
+- - - - - - - (%AD-REPLAY-BARRIER-P FORM)  autodiff.lisp
+- - - - - - - - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp [See above]
+- - - - - - (%AD-REPLAY-CHECK-SAFE SLICE TILES)  autodiff.lisp
+- - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp
+- - - - (%COLLECT-LOCALLY-BOUND-VARS BODY-FORMS)  autodiff.lisp
+- - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
+- - - - (%GFW-PROCESS-DOTIMES FORM EMIT-FN PROCESS-FORM-FN BINDING BODY LOCAL-VARS ADJOINT-MAP INTERMEDIATE-ZERO)  autodiff.lisp
+- - - - - (%RFL-FREE-IN-FORMS-P FORMS)  analysis/control.lisp [See above]
+- - - - - (%RFL-HEAD-NAME FORM)  analysis/control.lisp [See above]
+- - - - - (%AD-CHECK-LOOP-CARRIED-PRIMALS BINDING BODY LOCAL-VARS BACKWARD-FORMS)  autodiff.lisp
+- - - - - - (%AD-LOOP-CARRIED-TAINTED BODY LOCAL-VARS)  autodiff.lisp
+- - - - - - (%AD-STALE-PRIMAL-READS FORMS TAINTED)  autodiff.lisp
 - - - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp [See above]
-- - (%BKG-FIX-UP-WALK RAW-BACKWARD-WALK GRAD-CELL-SYMS STRUCT-SHADOW-INFO)  macros.lisp
-- - - (%FIX-RECORD-GRAD-CELL-EMISSIONS FORM GRAD-CELL-SYMS)  autodiff.lisp
-- - - - (%FIX-RECORD-GRAD-CELL-EMISSIONS FORM GRAD-CELL-SYMS)  autodiff.lisp [RECURSION]
-- - - (%COLLECT-ALL-LEAF-ADJ-SYMS FIELD-ADJ-ALIST)  autodiff.lisp
-- - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
-- - - - (%COLLECT-ALL-LEAF-ADJ-SYMS FIELD-ADJ-ALIST)  autodiff.lisp [RECURSION]
-- - - (%ENSURE-LEAF-ADJ-BINDINGS FORM LEAF-ADJ-SYMS)  autodiff.lisp
-- - - (%FIX-STRUCT-SHADOW-WRITES FORM STRUCT-SHADOW-INFO)  autodiff.lisp
+- - - - (%GFW-PROCESS-IF FORM EMIT-FN PROCESS-FORM-FN COND-FORM THEN-FORM ELSE-FORM)  autodiff.lisp
+- - - - (%GFW-WHEN-UNLESS-AS-IF FORM)  autodiff.lisp
+- - - - (%EMIT-FOREIGN-BACKWARD FN ARGS T-ADJ-FORMS PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp [See above]
+- - - - (%AD-SUB-FN-INLINABLE-P FN)  autodiff.lisp
+- - - - (%GFW-PROCESS-VOID-SUB-FN-CALL FORM EMIT-FN PROCESS-FORM-FN LOCAL-ADJ-FN)  autodiff.lisp
+- - - - - (%AD-INLINE-SUB-FN-BACKWARD FN ARGS EMIT-FN PROCESS-FORM-FN)  autodiff.lisp
+- - - - - - (%AD-SUB-FN-INLINABLE-P FN)  autodiff.lisp [See above]
+- - - - - - (%SUBST-FORM FORM SUBST-ALIST)  autodiff.lisp [See above]
+- - - - - - (FLATTEN-ANF-BODY ANF-BODY)  anf-transform.lisp [See above]
+- - - - - (%EMIT-SUB-FN-BACKWARD FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN &OPTIONAL (SYM-PREFIX
+                                                                                                      BW))  autodiff.lisp [See above]
+- - - - (%HANDLE-SINGLE-VALUE-BACKWARD V EXPR ADJOINT-MAP EMIT-FN LOCAL-ADJ-FN &KEY HOF-HANDLER-FN (ERROR-ON-UNKNOWN
+                                                                                                    T) TENSOR-INPUTS-HT SCRATCH-TILE-SYMS)  autodiff.lisp [See above]
+- - - - (%GFW-PROCESS-MULTI-VALUE-BINDING FORM EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp
+- - - - - (%EMIT-FOREIGN-BACKWARD FN ARGS T-ADJ-FORMS PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp [See above]
+- - - - - (%EMIT-SUB-FN-BACKWARD FN ARGS BKWD-FN T-ADJ-FORMS N-FP PKG EMIT-FN LOCAL-ADJ-FN &OPTIONAL (SYM-PREFIX
+                                                                                                      BW))  autodiff.lisp [See above]
+- - - - (%GBW-EMIT-INPUT-GRAD-WRITES INPUTS INPUT-TYPES ANY-OUTPUT-DOUBLE KERNEL-PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp
+- - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - (%CRISP-FLOAT-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%CRISP-INTEGER-TENSOR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
+- - - - - (%224-AOS-PARTS TYPE)  structs.lisp [See above]
+- - - - - (%CRISP-INTEGER-SCALAR-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%CRISP-FLOAT-TYPE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%AD-PROMOTES-TO-DOUBLE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - (%GBW-ASSEMBLE-BACKWARD ADJOINT-MAP BACKWARD-FORMS FLAT-ANF INPUTS INPUT-TYPES ANY-OUTPUT-DOUBLE KERNEL-PKG)  autodiff.lisp
+- - - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp [See above]
+- - - - - (%AD-PROMOTES-TO-DOUBLE-P TYPE-SPEC)  autodiff.lisp [See above]
+- - - - - (%MMA-AD-ADJ-INIT INIT-FORM)  autodiff.lisp [See above]
+- - - - - (%AD-ENSURE-RING-ADJ-BINDINGS BACKWARD FLAT-ANF KERNEL-PKG)  autodiff.lisp
+- - - - - - (%AD-ZERO-BACKWARD-SLM BACKWARD)  autodiff.lisp
+- - - - - - - (%AD-BACKWARD-SLM-ZERO-FORMS BINDINGS)  autodiff.lisp [See above]
+- - - - - - (%AD-RING-CTOR-BINDINGS FLAT-ANF)  autodiff.lisp
+- - - - - - - (%MMA-AD-WALK-FORMS TREE FN)  autodiff.lisp [See above]
+- - - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp
+- - - - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp [RECURSION]
+- - - - - (%AD-PRUNE-DEAD-SCRATCH FORM)  autodiff.lisp
+- - - - - - (%AD-DEAD-SCRATCH-SYMS FORM)  autodiff.lisp
+- - - - - (%AD-REPLAY-FINISH RESULT FLAT-ANF)  autodiff.lisp
+- - - - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp [See above]
+- - - (%BKG-FIX-UP-WALK RAW-BACKWARD-WALK GRAD-CELL-SYMS STRUCT-SHADOW-INFO)  macros.lisp
+- - - - (%FIX-RECORD-GRAD-CELL-EMISSIONS FORM GRAD-CELL-SYMS)  autodiff.lisp
+- - - - - (%FIX-RECORD-GRAD-CELL-EMISSIONS FORM GRAD-CELL-SYMS)  autodiff.lisp [RECURSION]
+- - - - (%COLLECT-ALL-LEAF-ADJ-SYMS FIELD-ADJ-ALIST)  autodiff.lisp
+- - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
+- - - - - (%COLLECT-ALL-LEAF-ADJ-SYMS FIELD-ADJ-ALIST)  autodiff.lisp [RECURSION]
+- - - - (%ENSURE-LEAF-ADJ-BINDINGS FORM LEAF-ADJ-SYMS)  autodiff.lisp
+- - - - (%FIX-STRUCT-SHADOW-WRITES FORM STRUCT-SHADOW-INFO)  autodiff.lisp
 
 - (%GENERATE-RAW-ACCESSOR MEMBER-SPEC NAME PKG RUNTIME-INDEX)  macros.lisp
 - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
@@ -4021,6 +4184,9 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
 - - - - - (FIND-STRUCT-DEFINITION-BY-NAME NAME-OR-SYMBOL)  structs.lisp [See above]
+- - - (%224-SOA-MEMBER-SET-TARGET OP ARG-NODES TARGET-FORM ENV CONTEXT LOCATION)  analysis/structs.lisp
+- - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - (%222-SOA-MEMBER-ACCESS OP MEMBER-NAME EXPR OBJ-TYPE ENV CONTEXT LOCATION)  analysis/structs.lisp [See above]
 
 - (ANALYZE-SIGNAL-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
 - - (%CLUSTER-BARRIER-P BARRIER-FORM)  analysis/control.lisp
@@ -4351,6 +4517,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (DEF-BINARY-MATH-CODEGEN NODE-TYPE INTRINSIC-NAME &OPTIONAL NATIVE-NAME LIBDEVICE-BASE LIBDEVICE-FAST-BASE)  codegen.lisp
 - - (GENERATE-NODE-IR (NODE SEMANTIC-HW-OP) BUILDER MODULE VAR-ENV DI-BUILDER DI-SCOPE LOCATION-MAP)  mma.lisp [See above]
 - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - (%224-CRISP-TYPE-BY-NAME NAME)  codegen.lisp
+- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
 - - (%MATH-CALL-NAME INTRINSIC-NAME NATIVE-NAME LIBDEVICE-BASE LIBDEVICE-FAST-BASE ARITY SIZE)  codegen.lisp [See above]
 - - (%APPLY-PRECISION-FMF INST)  codegen.lisp [See above]
@@ -4422,6 +4590,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (STRICT-VALID-TYPE-P SPEC)  macros.lisp [See above]
 - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - (%VALIDATE-KERNEL-PARAMETERS PARAMS TYPE-MAP NAME)  macros.lisp
+- - - - (%224-INSTANTIATE-SIGNATURE-STRUCTS FORM)  environment.lisp [See above]
+- - - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
 - - - - (%STORAGE-HANDLE-NESTED-ELEMENT TYPE-SPEC)  macros.lisp
 - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - (%ALIAS-RESOLVED-STORAGE-HANDLE-P TYPE-SPEC)  macros.lisp
@@ -4496,6 +4666,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (DEF-UNARY-MATH-CODEGEN NODE-TYPE INTRINSIC-NAME &OPTIONAL NATIVE-NAME LIBDEVICE-BASE LIBDEVICE-FAST-BASE)  codegen.lisp
 - - (GENERATE-NODE-IR (NODE SEMANTIC-HW-OP) BUILDER MODULE VAR-ENV DI-BUILDER DI-SCOPE LOCATION-MAP)  mma.lisp [See above]
 - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - (%224-CRISP-TYPE-BY-NAME NAME)  codegen.lisp [See above]
 - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
 - - (%MATH-CALL-NAME INTRINSIC-NAME NATIVE-NAME LIBDEVICE-BASE LIBDEVICE-FAST-BASE ARITY SIZE)  codegen.lisp [See above]
 - - (%APPLY-PRECISION-FMF INST)  codegen.lisp [See above]

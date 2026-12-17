@@ -5300,3 +5300,115 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         16-bit float member would hold the bit patterns 0..3 (subnormals) and HOIST-EXPECT would read
         nonsense; it needs the binary16 / bf16 encoding on fill and decoding on print.  Blocks the L0
         host run of 223/14 and 223/15 (their gradient checks run on metal regardless).
+
+[x] 193 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A SOA-VECTOR MEMBER WRITE COMPILES ONLY WHEN THE MEMBER IS NAMED LIKE A VECTOR COMPONENT (x y z w ...).
+        Found in 224 (2026-12-15), forward, not A|D, not template-specific.  (def-struct cpl (real float)
+        (imag float)) and `(set! (real~ zs i) v)` into a soa-vector &out: "Struct accessor REAL~ expects
+        exactly 1 argument (the struct), got 2" (put_temp_files_here/224/probe/p10.crisp).  Reads work.
+        Traced: set!'s dispatch (src/analysis/structs.lisp ~740) takes the assignable-lvalue route only
+        when the accessor is in *expression-analyzers*.  X~ and W~ are there -- as the small-vector
+        component accessors (analyze-dvec-component-ref), nothing to do with structs -- so every 222 /
+        223 write spec, all using members x and w, worked by coincidence.  REAL~ is not, so it falls to
+        %analyze-set!-struct-accessor, the plain-struct setter, which wants one argument.
+        Blocks 224/02.
+        FIX (agreed, overlay, 224 build r3): set!'s %analyze-set!-call-accessor sub-case 2b' --
+        (m~ sv i) on a soa-vector goes through %222-soa-member-access in :write mode
+        (%224-soa-member-set-target).  224/02 passes on L0 metal; p10 compiles.  Folded into src/ 2026-12-16.
+
+[ ] 194 A|D OF A CELL OF A STRUCT GAVE A WRONG GRADIENT, SILENTLY.  NOW REFUSED.
+        Found in 224 (probe p8; 052/19 and 052/21 read in their backward IR).  A read of a whole
+        cell-of-struct element, (~ c) -- including (x~ (~ c)) -- gave the struct ONE scalar adjoint:
+        the members' adjoints were summed and stored, as one float, into the FIRST member of c_GRAD;
+        the other members' gradients were never written.  It compiled, and 052/19 and /21 were
+        compile-only checks, so nothing noticed.
+        224 refuses it (%224-refuse-whole-struct-element-access, "is a cell of a struct, and A|D does
+        not differentiate a cell of a struct yet"); 052/19, 052/21 and 224/errors/02 expect that.
+        FIX (not done): give a cell of a struct the member treatment a vector of structs has (224):
+        (m~ (~ c)) as a member read with a per-member atomic into c_GRAD -- a cell member view, as
+        (m~ v) is a strided vector view.
+
+[ ] 195 A HANDLE TYPE FIRST MET IN A BACKWARD KERNEL'S MARSHALL IS REGISTERED WITHOUT ITS IR.
+        Found in 224 (a vector of COMPLEX_FLOAT_ADJ, the gradient of a vector of complex).
+        %ensure-storage-struct-instantiated (called by %marshall-tensor during the backward's pass-1
+        scan) EVALs the tensor instance: it is registered in *crisp-structs* but its accessor
+        functions are never compiled into the module, and every later request finds it "already
+        instantiated".  The module then DECLARES parent__tensor_..._adj / length__... without defining
+        them: L0 zeKernelCreate fails with 0x78000018 (ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).
+        Any other handle type seen first in a backward kernel would do the same; float tensors escape
+        because the forward kernel instantiated them first.
+        Worked around for the AoS gradient type (224: %224-aos-adjoint-type instantiates it through
+        valid-parameterized-type-p, into the module, where it is made).  General fix (not done): make
+        %ensure-storage-struct-instantiated compile into the module when there is one, as
+        %instantiate-template-if-needed does.
+
+[x] 196 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A TEMPLATE STRUCT INSTANCE USED ONLY AS A VECTOR'S ELEMENT TYPE IS NEVER INSTANTIATED.
+        Found in 224 (probe p11).  (vector (complex float) ..) as a parameter, with no gen-complex and
+        no read of an element, then (set! (real~ (~ zs i)) x): "Unknown struct type '(COMPLEX FLOAT)'
+        during member lookup".  The TENSOR template auto-specializes for ((COMPLEX FLOAT) 1 ..) and
+        mangling records the token, but COMPLEX itself is not instantiated, so valid-type-p says T and
+        nothing is registered.  A soa-vector parameter of the same instance does instantiate it.
+        With a (gen-complex float) it works.
+        FIX (224, overlay): a def-kernel's declared types (%validate-kernel-parameters -- the kernel is
+        exploded before register-function-signature sees it) and a def-function's
+        (register-function-signature) instantiate every template struct instance they name
+        (%224-instantiate-signature-structs).  Folded into src/ 2026-12-16.
+
+[x] 197 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A UNARY MINUS, (- a), DIFFERENTIATED WITH THE WRONG SIGN.
+        Found in 224 (a complex-neg inlined by the scalarizer); general.  %handle-math-and-trig-backward's
+        rule for - read (- a) as the binary (- a b) with b = NIL -- and NIL is a SYMBOL -- so a got +adj
+        and a phantom nil_adj (declared, never read) got -adj.  (* 3.0 (- x)) differentiated to +3.
+        No spec differentiated a unary minus on metal.  FIX (224, overlay): its own rule, d/da = -1;
+        (+ a) and (- a b) no longer mint nil_adj.  224/12 passes VERIFY-AUTODIFF (-3).  Folded into src/ 2026-12-16.
+
+[x] 198 FIXED (endeavour 224, folded into src/ 2026-12-16) -- MATH CODEGEN (sin cos exp log log2 tan asin acos atan pow atan2) DIES WHEN ITS OPERAND IS A CALL.
+        Found in 224 ((exp (real~ z)), (atan2 (imag~ z) (real~ z))).  def-unary-math-codegen and
+        def-binary-math-codegen look the operand type up with (gethash type *crisp-types*); a CALL's
+        type is its return-type LIST, (FLOAT), so the lookup was NIL: "NIL is not of type CRISP-TYPE".
+        sqrt and abs (another path) were fine; so was (exp x) of a variable.  FIX (224, overlay): the
+        methods redefined through %224-def-unary-math-codegen / %224-def-binary-math-codegen with a
+        by-name lookup that unwraps a one-element list (%224-crisp-type-by-name).  To fold: change the
+        two src macros.
+
+[x] 199 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A TEMPLATE STRUCT CONSTRUCTED INSIDE A FUNCTION CALLS A CONSTRUCTOR WRAPPER THAT IS NEVER COMPILED.
+        Found in 224 (make-complex in the prelude's conjugate, complex-mul, ...).  (make-S :a .. :b ..)
+        for a template instance resolves to MAKE-S_T_WRAPPER, and both template instantiation paths
+        (%instantiate-template-if-needed, ensure-template-instantiation) EVAL every _WRAPPER and never
+        compile it -- right when it has compile-time fields (a type-spec maps to void), wrong when it
+        has none: the module declared make_complex_float_wrapper_float_float and never defined it, and
+        L0 refused the module (ZE_RESULT_ERROR_INVALID_MODULE_UNLINKED).  Compile-only specs never
+        noticed (a declaration still "compiles").  FIX (224, overlay): skip only a wrapper with a :c-t
+        parameter (%224-wrapper-has-ct-params-p).  Folded into src/ 2026-12-16.
+
+[x] 200 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A STRUCT PASSED BY VALUE TO A SUB-FUNCTION GOT A ZERO GRADIENT.
+        Found in 224 (probe p15; endeavour 101's path).  The companion returns one delta per float leaf
+        of a struct argument ({float, float} for a complex), but %emit-sub-fn-backward knew only RECORD
+        arguments' per-field adjoints: it bound the deltas, added ONE to a scalar <arg>_adj that nothing
+        read, and z_GRAD was assembled from z_real_adj / z_imag_adj, still 0.  No spec checked a struct
+        argument's gradient on metal.  FIX (224, overlay): an argument with a struct shadow
+        (*struct-kernel-param-shadows*) gets its deltas in declaration order (%224-shadow-leaf-adjs).
+        224/20 passes VERIFY-AUTODIFF (6, 3).  Folded into src/ 2026-12-16.
+        Still open: a TEMPLATE function with a struct parameter is pre-registered with one delta per
+        parameter (BUG 190's mechanism), so the count is short; 224 inlines templates under
+        --differentiate (the scalarizer), which sidesteps it for complex.
+
+[x] 201 FIXED (endeavour 224, folded into src/ 2026-12-16) -- ON PTX A FUNCTION RETURNING A STRUCT IS NEVER DEFINED -- THE PTX CANNOT LINK.
+        Found 2026-12-16 (224, checking that complex costs nothing).  generate-function-prototype
+        (src/codegen.lisp, since 12516c86, 2026-01-17) returns early on PTX when the return type is a
+        :struct or :record: "Skipping generation of function ~a on PTX due to struct return value
+        (unsupported)", a log:warn.  The CALL is still emitted, so the module declares the function and
+        never defines it; the compile exits 0.  ptxas: "fatal: Unresolved extern function
+        'complex_mul_complex_float_complex_float'".  So on NVIDIA every kernel calling one is unloadable:
+        pt-swap (#'(pt => pt)), make-S wrappers, and in 224 conjugate, complex-add/-sub/-mul/-div/-neg,
+        the -scalar operators, complex-exp/-log/-sqrt/-sin/-cos -- every 224 operator spec (09, 13-19,
+        21).  Unnoticed: no PTX spec ran such a kernel on a driver, and 224's CUDA check compiled only
+        the host C++.  PROBE (put_temp_files_here/224/free/noskip.lisp, the skip removed): p_plain,
+        a_op, 224/14, 224/21 all define their functions and pass ptxas -arch=sm_90a (CUDA 12.8); the
+        a_op entry inlines complex-mul to 29 instructions, the hand-written interleaved-float kernel's
+        count.
+        FIX (224, overlay, 2026-12-16): generate-function-prototype no longer returns early; the PTX
+        check stays as a log:debug.  Records too (010/05's simple-sky, record-returning, was dropped
+        before; now defined, ptxas OK).  All 24 224 PTX modules pass ptxas sm_90a (the transcendental
+        ones need libdevice now that their bodies are generated).  IR corpus r12 -> r14: no output
+        changed (no corpus PTX job calls a struct-returning function -- why this lived 11 months).
+        ON METAL: NVIDIA RTX A4000 (sm_86, PTX JIT), the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT
+        (put_temp_files_here/224/metal/).  Folded into src/ 2026-12-16.

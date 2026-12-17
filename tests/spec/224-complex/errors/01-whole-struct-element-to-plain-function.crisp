@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "reads or writes a whole struct element of"
+;; CHECK-FAIL: "reads or writes a whole struct element of"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 224 (G3, D5).  Under --differentiate a complex VALUE is scalarized -- one scalar per
+;; member -- and every TEMPLATE function or operator that takes or returns one is inlined.  A plain
+;; def-function cannot be inlined (the compiler does not keep its body), so a whole element passed
+;; to one stays a whole struct element -- which would carry ONE scalar adjoint for two members (before
+;; 224: summed and stored into the first member, a wrong gradient with no diagnostic).  Refused,
+;; naming the access.  The forward kernel is fine (TEST-EXPECT: PASS).  Positive control:
+;; 10-builtin-magnitude-metal passes an element to (magnitude z), a template, and passes
+;; VERIFY-AUTODIFF; writing re-plus-im inside (with-template-type (T) ..) over (complex T) does too.
+
+(def-function re-plus-im (z)
+  (declare #'((complex float) => float))
+  (+ (real~ z) (imag~ z)))
+
+(def-kernel whole_element_to_plain_fn (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (re-plus-im (~ zs i)))))

@@ -563,7 +563,14 @@
   "Helper: Validates that kernel parameters are complete, not voidp,
    and that records do not appear in &out position.
    ADV-015: a storage handle's element may not itself be a storage handle.
-   ADV-014: a storage handle's element must be complete (chapter 21, rule 2)."
+   ADV-014: a storage handle's element must be complete (chapter 21, rule 2).
+   Endeavour 224 (BUG 196): first instantiates every template struct instance in the declared
+   types (TYPE-MAP) -- a def-kernel reaches register-function-signature already exploded."
+  (%224-instantiate-signature-structs
+   `(def-function ,name () (declare #'(,@(loop for p in params
+                                               for ty = (and (symbolp p) (gethash p type-map))
+                                               when ty collect ty)
+                                        => nil))))
   ;; ADV-015 / ADV-014: checks on the ELEMENT of a storage-handle parameter.
   (dolist (p params)
     (let ((t-spec (and (symbolp p) (gethash p type-map))))
@@ -658,7 +665,8 @@
   "Computes the parameter lists and type lists for the backward (gradient) kernel.
 085: integer tensor inputs now also receive _GRAD outputs, typed as float tensors
 (64-bit integers → double, all others → float). The backward walk still only
-processes float inputs — integer tensor inputs contribute zero gradient."
+processes float inputs — integer tensor inputs contribute zero gradient.
+Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a vector of S_ADJ."
   (let* ((record-exploded-syms
           (loop for orig in inputs
                   append (cl:let ((flds (gethash orig record-subs-ht)))
@@ -677,6 +685,8 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                   ;; Endeavour 223: a soa-vector is differentiable (E1: its gradient is the
                   ;; same view over S_ADJ; int members get float adjoints, never refused).
                   (%soa-vector-parts t-spec)
+                  ;; Endeavour 224: a vector of structs (AoS): its gradient is a vector of S_ADJ.
+                  (%224-aos-parts t-spec)
                   (%crisp-integer-scalar-type-p t-spec)
                   (%crisp-float-tensor-type-p t-spec)
                   (%crisp-integer-tensor-type-p t-spec)
@@ -711,7 +721,7 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                              (not (funcall has-grad-output-p t-spec)))
                 collect (cond
                          ;; Endeavour 223 (E1): soa-vector of S -> soa-vector of S_ADJ.
-                         ((%soa-vector-parts t-spec)
+                         ((or (%soa-vector-parts t-spec) (%224-aos-parts t-spec))
                            (%promote-to-float-adjoint t-spec))
                          ((%crisp-integer-tensor-type-p t-spec)
                            (%integer-tensor-elem-to-float t-spec))
@@ -1247,7 +1257,15 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                       ,@body-forms
                       (return))))
 
-(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+;; Endeavour 224: bound by %generate-backward-kernel-ast below (the inputs of the kernel whose
+;; backward is being built), read by %224-refuse-whole-struct-element-access (autodiff.lisp).
+;; Defined HERE because macros.lisp loads before autodiff.lisp: a let of an undeclared
+;; variable would compile as a lexical binding.
+(defvar *224-backward-inputs* :unknown
+  "Endeavour 224: the inputs of the kernel whose backward is being built (bound by the
+   %generate-backward-kernel-ast wrapper), or :UNKNOWN outside one.")
+
+(defun %generate-backward-kernel-ast-base (name params signature-types raw-body)
   "Generates the def-kernel-exact AST for the backward (gradient) pass.
    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-
    boundary accessor calls route adj into the SROA'd field's adj sym.
@@ -1258,7 +1276,10 @@ processes float inputs — integer tensor inputs contribute zero gradient."
    is bound in the backward body instead of dangling as \"Unknown variable M\".
    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
-   scratch vector per member."
+   scratch vector per member.
+
+   Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the
+   signature types, inlines AoS member reads and scalarizes struct values, then calls this."
   (multiple-value-bind (inputs input-types outputs output-types)
       (%split-kernel-inputs-outputs params signature-types)
     ;; BUG 187: a <P>_GRAD parameter would BE the generated gradient name of P.
@@ -1349,6 +1370,28 @@ processes float inputs — integer tensor inputs contribute zero gradient."
                                         `((let (,@all-reassembly)
                                             ,(%ad-assemble-primal-replay forward-bindings replay-statements
                                                                          backward-walk))))))))))))))
+
+(defun %generate-backward-kernel-ast (name params signature-types raw-body)
+  "Endeavour 224 wrapper: canonicalizes SIGNATURE-TYPES (%224-canonicalize-instance-types) -- each
+   def-struct template instance instantiated on demand, given its shadow, and named by its
+   instance symbol -- rewrites (m~ (~ av i)) on a vector of structs AV to (m~ av i)
+   (%224-inline-aos-member-reads), scalarizes struct values (%224-scalarize-struct-values), and
+   builds the backward kernel as before, with *224-backward-inputs* bound to its inputs."
+  (let* ((canon (mapcar #'%224-canonicalize-instance-types signature-types))
+         (aos (loop for p in params
+                    for ty in canon
+                    for parts = (and p (symbolp p) (%224-aos-parts ty))
+                    when parts collect (cons p (first parts))))
+         (body (if aos
+                   (mapcar (lambda (f) (%224-inline-aos-member-reads f aos)) raw-body)
+                   raw-body))
+         (body (%224-scalarize-struct-values body params canon)))
+    (unless (equal canon signature-types)
+      (log:info "224: backward kernel ~a: signature types ~s -> ~s" name signature-types canon))
+    (when aos
+      (log:info "224: backward kernel ~a: vector-of-struct parameters ~s" name aos))
+    (let ((*224-backward-inputs* (nth-value 0 (%split-kernel-inputs-outputs params canon))))
+      (%generate-backward-kernel-ast-base name params canon body))))
 
 
 

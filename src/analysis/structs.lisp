@@ -687,7 +687,9 @@
                :source-location location)))))
 
 (defun %analyze-set!-call-accessor (target-form value-node env context location)
-  "Helper to analyze set! when target is a function call or struct accessor."
+  "Helper to analyze set! when target is a function call or struct accessor.
+   Endeavour 224 (BUG 193): sub-case 2b' -- a soa-vector member write (m~ sv i) for any member
+   name, not only those that happen to be vector-component accessors (x~ y~ z~ w~ ...)."
   (let* ((op           (first target-form))
          (op-args      (rest target-form))
          (arg-nodes    (loop for arg in op-args
@@ -726,6 +728,7 @@
                                   (function-signature-parameters sig))))
                        signatures)))))
 
+    (let ((soa-target-node nil))
     (cond
       ;; Sub-case 2a: Found an overloaded setter function -> call it.
       (match
@@ -755,9 +758,28 @@
              ;; Not an assignable lvalue — fall through to Sub-case 2c (struct accessor).
              (%analyze-set!-struct-accessor op arg-nodes value-node env context location target-form))))
 
+      ;; Sub-case 2b': Endeavour 224 (BUG 193): (set! (m~ sv i) v) where SV is a soa-vector and
+      ;; M a member of its element struct -- the target goes through the soa member path in
+      ;; :write mode (the path reads take), giving an assignable aref of the member's field view.
+      ((setf soa-target-node
+             (%224-soa-member-set-target op arg-nodes target-form env context location))
+       (log:debug "224: set! of soa-vector member ~a -> ~a" op (type-of soa-target-node))
+       (unless (or (semantic-extract-value-p soa-target-node)
+                   (semantic-aref-p soa-target-node))
+         (error 'crisp-compiler-error
+                :message (format nil "set!: (~(~a~) sv i) on a soa-vector is not assignable here" op)
+                :source-location location))
+       (when (semantic-aref-p soa-target-node)
+         (%check-aref-boundary-mutation soa-target-node location)
+         (%check-element-store-type soa-target-node value-node location))
+       (make-semantic-set!
+        :target-node soa-target-node
+        :value-node value-node
+        :source-location location))
+
       ;; Sub-case 2c: Struct member update (legacy accessor logic).
       (t
-       (%analyze-set!-struct-accessor op arg-nodes value-node env context location target-form)))))
+       (%analyze-set!-struct-accessor op arg-nodes value-node env context location target-form))))))
 
 (defun analyze-set!-expression (expr env context location)
   "Analyzes a (set! target value) expression.
@@ -1677,32 +1699,63 @@
    (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not
    a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).
    The view's tensor type is instantiated through the compiler first, so its accessors are
-   compiled into the module even when the type appears nowhere else."
+   compiled into the module even when the type appears nowhere else.
+   Endeavour 224: a rank-1 vector / tensor of structs (AoS) too -- (m~ v) is the member's :strided
+   field view (%224-aos-member-view-form) and (m~ v i) is (~ (m~ v) i).  The view is told V's
+   layout (%224-aos-align), so a :compact V's view has literal offset and stride."
   (let* ((ty    (if (and (consp obj-type) (= (length obj-type) 1) (consp (first obj-type)))
                     (first obj-type) obj-type))
-         (parts (ignore-errors (%soa-vector-parts ty))))
-    (when (and parts
-               (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
-               (%soa-find-member (first parts) member-name))
-      (destructuring-bind (struct addr align) parts
-        (let ((nargs (length (rest expr))))
-          (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
-          (case nargs
-            (1 (let* ((mtype (second (%soa-find-member struct member-name)))
-                      (vtype `(tensor ,mtype 1 ,addr ,(if (eq align :strided) :strided :compact-offset) :last)))
-                 (unless (valid-parameterized-type-p vtype)
-                   (error 'crisp-compiler-error
-                          :message (format nil "soa-vector: cannot instantiate the field view type ~(~s~) of member ~(~a~)"
-                                           vtype member-name)
-                          :source-location location))
-                 (log:debug "222: view type ~s instantiated" vtype)
-                 (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
-                                     env context location)))
-            (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
-            (t (error 'crisp-compiler-error
-                      :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
-                                       op nargs)
-                      :source-location location))))))))
+         (parts (ignore-errors (%soa-vector-parts ty)))
+         (aos   (and (not parts) (ignore-errors (%224-aos-parts ty)))))
+    (cond
+      ((and parts
+            (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
+            (%soa-find-member (first parts) member-name))
+       (destructuring-bind (struct addr align) parts
+         (let ((nargs (length (rest expr))))
+           (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
+           (case nargs
+             (1 (let* ((mtype (second (%soa-find-member struct member-name)))
+                       (vtype `(tensor ,mtype 1 ,addr ,(if (eq align :strided) :strided :compact-offset) :last)))
+                  (unless (valid-parameterized-type-p vtype)
+                    (error 'crisp-compiler-error
+                           :message (format nil "soa-vector: cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                            vtype member-name)
+                           :source-location location))
+                  (log:debug "222: view type ~s instantiated" vtype)
+                  (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
+                                      env context location)))
+             (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+             (t (error 'crisp-compiler-error
+                       :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
+                                        op nargs)
+                       :source-location location))))))
+      ((and aos (%224-aos-member-row (first aos) member-name))
+       (destructuring-bind (struct addr rank) aos
+         (let ((nargs (length (rest expr))))
+           (log:info "224: (~a ...) on a vector of ~s (rank ~d), ~d arg(s)" op struct rank nargs)
+           (unless (= rank 1)
+             (error 'crisp-compiler-error
+                    :message (format nil "(~(~a~) v ...) on a rank-~d tensor of ~(~a~): member access by index is for vectors (rank 1) -- read the element, (~(~a~) (~~ v i j ...)), instead"
+                                     op rank struct op)
+                    :source-location location))
+           (case nargs
+             (1 (let* ((mtype (second (%224-aos-member-row struct member-name)))
+                       (vtype `(tensor ,mtype 1 ,addr :strided :last)))
+                  (unless (valid-parameterized-type-p vtype)
+                    (error 'crisp-compiler-error
+                           :message (format nil "cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                            vtype member-name)
+                           :source-location location))
+                  (analyze-expression (%224-aos-member-view-form (second expr) struct addr member-name
+                                                                 (%224-aos-align ty))
+                                      env context location)))
+             (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+             (t (error 'crisp-compiler-error
+                       :message (format nil "(~(~a~) v [index]) on a vector of structs takes 1 or 2 arguments, got ~d"
+                                        op nargs)
+                       :source-location location))))))
+      (t nil))))
 
 (defun %soa-operand-parts (form env context location who)
   "Endeavour 222: analyzes FORM and returns its soa-vector parts (S addr align), or signals a
@@ -1763,3 +1816,24 @@
                                         ,(%soa-ulong-literal 1))))
       (log:debug "222: %soa-over-scratch ~s => ~s" spec form)
       (analyze-expression form env context location))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-soa-member-set-target (op arg-nodes target-form env context location)
+  "Endeavour 224 (BUG 193): when TARGET-FORM is (m~ sv i) -- ARG-NODES its two analyzed
+   arguments -- and SV is a soa-vector whose element struct has a member M, analyzes the target in
+   :write mode through %222-soa-member-access and returns that node (an aref of the member's
+   field view).  Returns NIL for anything else, so set! carries on as before."
+  (when (and (symbolp op)
+             (= (length arg-nodes) 2)
+             (let ((n (symbol-name op)))
+               (and (> (length n) 1) (alexandria:ends-with #\~ n))))
+    (let ((member-name (intern (string-right-trim "~" (symbol-name op)) (symbol-package op)))
+          (obj-type    (semantic-node-type (first arg-nodes))))
+      (log:debug "224: set! target ~s, object type ~s" target-form obj-type)
+      (let ((*analysis-access-mode* :write))
+        (%222-soa-member-access op member-name target-form obj-type
+                                env context (append location '(1)))))))

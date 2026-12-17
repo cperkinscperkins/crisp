@@ -389,10 +389,17 @@
                          (elem-str  (crisp-type-to-cpp-type elem-type)))
                     (format stream "    ~a ~a[~a];~%" elem-str member-name-str arr-size))
                   (let ((member-type-str
-                          (if (symbolp member-type)
-                              (substitute #\_ #\- (string-downcase (symbol-name member-type)))
-                              (substitute #\_ #\- (string-downcase (symbol-name (first member-type)))))))
+                          (cond
+                            ((symbolp member-type)
+                             (substitute #\_ #\- (string-downcase (symbol-name member-type))))
+                            ;; Endeavour 224: a template struct instance member, e.g. (COMPLEX FLOAT)
+                            ((%hoist-instance-struct-name member-type)
+                             (crisp-type-to-cpp-type member-type))
+                            (t (substitute #\_ #\- (string-downcase (symbol-name (first member-type))))))))
                     (format stream "    ~a ~a;~%" member-type-str member-name-str)))))
+
+          ;; Endeavour 224: T() = default and explicit T(size_t), so (T)_i fills a struct element.
+          (%hoist-emit-struct-fill-constructors stream struct-def struct-name-str)
 
           (format stream "    friend std::ostream& operator<<(std::ostream& os, const ~a& obj) {~%" struct-name-str)
           (let ((first-member t))
@@ -819,8 +826,11 @@ overrides the runtime SM-count query in the grid-size heuristic."
    numbers, and BUG 046 was exactly the divergence that results when they do not.
    Unknown types keep the historical 4, so a type this table has not met is sized as before.
    Endeavour 208: unsigned char -- what crisp-type-to-cpp-type gives for uchar -- was missing, so every
-   uchar scratch tile was sized 4 bytes per element (found when a block-scaled ring asked for 648 KB)."
+   uchar scratch tile was sized 4 bytes per element (found when a block-scaled ring asked for 648 KB).
+   Endeavour 224: a host struct (a vector / tensor of structs) is sized from its members."
   (cond
+    ((%hoist-struct-def-by-cpp-name elem-str)
+     (or (%hoist-struct-layout (%hoist-struct-def-by-cpp-name elem-str) #'%hoist-elem-type-bytes) 4))
     ((or (string-equal elem-str "double")
          (string-equal elem-str "int64_t")
          (string-equal elem-str "uint64_t")) 8)

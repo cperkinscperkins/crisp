@@ -1,4 +1,12 @@
-;; TEST-WITH[--differentiate]
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "is a cell of a struct, and A|D does not differentiate a cell of a struct yet"
+;;
+;; Endeavour 224 (BUG 194): this kernel used to compile under --differentiate (it was
+;; a compile-only check under the differentiate flag) -- to a WRONG gradient.  A reads its members
+;; through (~ A), a whole cell-of-struct element, and the walk gave that element ONE scalar
+;; adjoint: the x and y adjoints were summed and stored into A_GRAD.x; A_GRAD.y was never written
+;; (read in the backward IR, put_temp_files_here/224/norefuse.ll).  It is refused now, until a cell
+;; of a struct gets the member treatment a vector of structs has (224).  The forward still passes.
 
 (def-struct point (x float) (y float))
 

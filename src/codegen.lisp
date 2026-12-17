@@ -830,11 +830,14 @@
     (setf *cached-int64-type* (llvm-int64-type))
     (log:debug "Cached INT32 (Global): ~a" *cached-int32-type*)
 
+    ;; BUG 201 (endeavour 224): a struct / record return on PTX is GENERATED.  It used to return early
+    ;; here ("unsupported", 2026-01-17) while the call was still emitted -- the module declared the
+    ;; function and never defined it, and ptxas refused it (unresolved extern).  LLVM 21 NVPTX
+    ;; returns an aggregate through .param retval (checked with ptxas, sm_90a).
     (when (eq *target-backend* :ptx)
           (let ((type-obj (gethash crisp-return-type *crisp-types*)))
             (when (and type-obj (member (crisp-type-category type-obj) '(:struct :record)))
-                  (log:warn "Skipping generation of function ~a on PTX due to struct return value (unsupported)." fn-name)
-                  (return-from generate-function-prototype (values nil nil)))))
+                  (log:debug "201: ~a returns a ~(~a~) on PTX -- generated" fn-name (crisp-type-category type-obj)))))
 
     (let ((existing (llvm-get-named-function module fn-name)))
       (if (and existing (not (cffi:null-pointer-p existing)))
@@ -1927,7 +1930,7 @@
      (multiple-value-bind (arg-val arg-loc) (generate-node-ir (slot-value node 'arg) builder module var-env di-builder di-scope location-map)
        (declare (ignore arg-loc))
        (let* ((arg-type-name (semantic-node-type (slot-value node 'arg)))
-              (arg-crisp-type (gethash arg-type-name *crisp-types*))
+              (arg-crisp-type (%224-crisp-type-by-name arg-type-name))
               (arg-llvm-type (crisp-type-to-llvm-type arg-type-name module))
               (call-name (%math-call-name ,intrinsic-name ,native-name ,libdevice-base ,libdevice-fast-base
                                           1 (crisp-type-size arg-crisp-type))))
@@ -1964,7 +1967,9 @@
 (def-unary-math-codegen semantic-atan "llvm.atan" nil "__nv_atan")
 
 (defmacro def-binary-math-codegen (node-type intrinsic-name &optional native-name libdevice-base libdevice-fast-base)
-  "Endeavor 128: codegen for a binary FP math intrinsic (pow, atan2). Precise
+  "Endeavor 128: codegen for a binary FP math intrinsic (pow, atan2).
+   Endeavour 224: the operand type is looked up by NAME (%224-crisp-type-by-name) -- in a template
+   instance a member's FLOAT can be another package's symbol, and the EQ lookup gave NIL. Precise
    `llvm.*` under ieee; SPV fast f32 -> NATIVE-NAME (native_powr, base>=0); PTX ->
    libdevice LIBDEVICE-BASE; PTX fast f32 -> LIBDEVICE-FAST-BASE. See %math-call-name."
   `(defmethod generate-node-ir ((node ,node-type) builder module var-env di-builder di-scope location-map)
@@ -1974,7 +1979,7 @@
        (multiple-value-bind (rhs-val rhs-loc) (generate-node-ir (slot-value node 'right-arg) builder module var-env di-builder di-scope location-map)
          (declare (ignore rhs-loc))
          (let* ((arg-type-name (semantic-node-type (slot-value node 'left-arg)))
-                (arg-crisp-type (gethash arg-type-name *crisp-types*))
+                (arg-crisp-type (%224-crisp-type-by-name arg-type-name))
                 (arg-llvm-type (crisp-type-to-llvm-type arg-type-name module))
                 (call-name (%math-call-name ,intrinsic-name ,native-name ,libdevice-base ,libdevice-fast-base
                                             2 (crisp-type-size arg-crisp-type))))
@@ -9381,3 +9386,24 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
   (if (getf (semantic-tcgen05-op-plist node) :block)
       (%208-gen-mma-bs node builder module var-env di-builder di-scope location-map)
       (%208-gen-mma-plain node builder module var-env di-builder di-scope location-map)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-crisp-type-by-name (name)
+  "Endeavour 224: the *crisp-types* entry of type NAME -- by symbol, else by name (package-blind),
+   else through its alias.  A one-element list, a call's return-type list such as (FLOAT) from an
+   accessor call, is its element.  NIL when there is none."
+  (when (and (consp name) (null (rest name))) (setf name (first name)))
+  (or (gethash name *crisp-types*)
+      (and (symbolp name)
+           (block scan
+             (maphash (lambda (k v)
+                        (when (and (symbolp k) (string= (symbol-name k) (symbol-name name)))
+                          (return-from scan v)))
+                      *crisp-types*)
+             nil))
+      (let ((r (ignore-errors (resolve-type-alias name))))
+        (and r (not (eq r name)) (symbolp r) (gethash r *crisp-types*)))))

@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER acc: 6 0 1 1 2 2 3 3
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-aos=acc:4 group=4 atol=1e-2 expect.zs.real=1.0 expect.zs.imag=0.0
+;;
+;; Endeavour 224, step 1 (G3): (m~ v i) on a vector of structs is an ATOMIC place -- a complex
+;; scatter-add is two float atomics, one per member.  Four threads add re = i (0+1+2+3 = 6) into
+;; acc[0].real; acc starts as the host fill (element i = (i, i)), so acc[0] = (6, 0) and the other
+;; elements are untouched.
+;;
+;; Gradient: atomic-add! is linear, so f = sum of acc's members gets each re_i once: d f / d re_i = 1,
+;; d f / d im_i = 0.
+;;
+(def-kernel cplx_aos_atomic (zs &out acc)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (atomic-add! (real~ acc 0) (real~ zs i))))

@@ -257,8 +257,14 @@
         struct-type))))
 
 (defun find-struct-definition-by-name (name-or-symbol)
-  "Robustly finds a struct definition by symbol or name string, ignoring package."
-  (when (consp name-or-symbol) (return-from find-struct-definition-by-name nil))
+  "Robustly finds a struct definition by symbol or name string, ignoring package.
+   Endeavour 224: a template instance list, e.g. (complex float), finds its instance
+   (COMPLEX_FLOAT) through %224-struct-instance-symbol; before, any list returned NIL."
+  (when (consp name-or-symbol)
+    (let ((inst (%224-struct-instance-symbol name-or-symbol)))
+      (log:debug "224: find-struct-definition-by-name ~s -> instance ~s" name-or-symbol inst)
+      (return-from find-struct-definition-by-name
+        (and inst (find-struct-definition-by-name inst)))))
   (let ((def (gethash name-or-symbol *crisp-structs*)))
     (if def
         def
@@ -645,3 +651,152 @@
                                   (length~ ,sv-form))))
     (log:debug "222: view of ~s member ~s (~s, ~s) => ~s" struct-name member-name addr align form)
     form))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-instance-mangled-string (head params)
+  "Endeavour 224: the name mangle-template-struct-name gives the instance HEAD PARAMS, as a
+   string -- POINT (FLOAT) -> \"POINT_FLOAT\", nested instances mangled the same way.  Pure: it
+   records no BUG 186 tokens and interns nothing."
+  (if params
+      (format nil "~a_~{~a~^_~}" head
+              (mapcar (lambda (p)
+                        (if (consp p) (%224-instance-mangled-string (first p) (rest p)) p))
+                      params))
+      (format nil "~a" head)))
+
+(defun %224-struct-instance-symbol (type)
+  "Endeavour 224: the registered struct symbol TYPE denotes.  A symbol is returned unchanged.  A
+   template instance list (NAME P1 ...), e.g. (complex float), returns its mangled instance
+   symbol (COMPLEX_FLOAT) when that instance is registered in *crisp-structs* (by gen- or by
+   use), else NIL.  Anything else is NIL.  Pure: unlike mangle-template-struct-name it records
+   no BUG 186 tokens and interns nothing, so a lookup cannot change state."
+  (cond
+    ((and type (symbolp type)) type)
+    ((and (consp type) (first type) (symbolp (first type)) (rest type)
+          (every (lambda (p) (or (symbolp p) (consp p) (integerp p))) (rest type)))
+     (let* ((head (first type))
+            (home (symbol-package head))
+            (pkg (if (or (null home)
+                         (member (package-name home) '("COMMON-LISP" "KEYWORD") :test #'string=))
+                     *package*
+                     home))
+            (str (%224-instance-mangled-string head (rest type)))
+            (sym (find-symbol str pkg))
+            (hit (cond
+                   ((and sym (gethash sym *crisp-structs*)) sym)
+                   ;; mangle-template-struct-name interns a CL / KEYWORD head's name in the
+                   ;; *package* of THAT moment, so fall back to a by-name scan of the registry.
+                   (t (block scan
+                        (maphash (lambda (k v)
+                                   (declare (ignore v))
+                                   (when (and (symbolp k) (string-equal (symbol-name k) str))
+                                     (return-from scan k)))
+                                 *crisp-structs*)
+                        nil)))))
+       (log:debug "224: struct instance ~s -> ~a -> ~s" type str hit)
+       hit))
+    (t nil)))
+
+(defun %224-aos-struct-layout (struct)
+  "Endeavour 224: (values ROWS SIZE) for STRUCT under natural (C) layout -- ROWS one
+   (member-name type size offset) per member, SIZE the struct's size rounded up to its largest
+   alignment -- when every member is a scalar (float or integer).  NIL otherwise."
+  (let ((def (find-struct-definition-by-name struct))
+        (off 0) (max-align 1) (rows nil))
+    (when def
+      (dolist (m (crisp-struct-definition-members def))
+        (let ((ty (second m)))
+          (unless (and (consp m) (symbolp ty) ty
+                       (or (%crisp-float-type-p ty) (%crisp-integer-scalar-type-p ty)))
+            (log:debug "224: AoS layout of ~s: member ~s is not a scalar" struct m)
+            (return-from %224-aos-struct-layout nil))
+          (multiple-value-bind (size align) (%soa-member-size-align ty)
+            (setf off (* align (ceiling off align))
+                  max-align (max max-align align))
+            (push (list (first m) ty size off) rows)
+            (incf off size))))
+      (values (nreverse rows) (* max-align (ceiling off max-align))))))
+
+(defun %224-aos-parts (type)
+  "Endeavour 224: when TYPE is a vector / tensor (list form or mangled TENSOR_... name) whose
+   element is a registered struct S (a symbol or a template instance list) with scalar members only,
+   returns (list S ADDR RANK) -- S the struct symbol, ADDR a keyword, RANK an integer.  Else NIL."
+  (let* ((form (cond
+                 ((consp type) type)
+                 ((and type (symbolp type) (not (keywordp type))
+                       (let ((n (symbol-name type)))
+                         (and (> (length n) 7) (string-equal (subseq n 0 7) "TENSOR_"))))
+                  (ignore-errors (unmangle-template-struct-name type)))
+                 (t nil)))
+         (canon (and (consp form) (ignore-errors (canonicalize-type-specifier form)))))
+    (when (and (consp canon) (symbolp (first canon)) (first canon)
+               (string-equal (symbol-name (first canon)) "TENSOR"))
+      (let* ((elem (second canon))
+             (s (cond ((consp elem) (%224-struct-instance-symbol elem))
+                      ((and elem (symbolp elem) (not (keywordp elem))) elem)
+                      (t nil)))
+             (rank-raw (third canon))
+             (rank (cond ((integerp rank-raw) rank-raw)
+                         ((symbolp rank-raw) (ignore-errors (parse-integer (symbol-name rank-raw))))
+                         (t nil)))
+             (addr (fourth canon)))
+        (when (and s rank (%crisp-struct-type-p s) (%224-aos-struct-layout s))
+          (list s (and addr (symbolp addr) (intern (string-upcase (symbol-name addr)) :keyword))
+                rank))))))
+
+(defun %224-aos-member-row (struct member-name)
+  "Endeavour 224: the (member-name type size offset) layout row of MEMBER-NAME in STRUCT, by name."
+  (find (symbol-name member-name) (%224-aos-struct-layout struct)
+        :key (lambda (r) (symbol-name (first r))) :test #'string-equal))
+
+(defun %224-aos-align (type)
+  "Endeavour 224: the :align keyword (:compact, :compact-offset or :strided) of the vector / tensor
+   TYPE (list form or mangled TENSOR_... name), or NIL when it cannot be read.  Parsed as
+   %224-aos-parts parses TYPE."
+  (let* ((form (cond
+                 ((consp type) type)
+                 ((and type (symbolp type) (not (keywordp type))
+                       (let ((n (symbol-name type)))
+                         (and (> (length n) 7) (string-equal (subseq n 0 7) "TENSOR_"))))
+                  (ignore-errors (unmangle-template-struct-name type)))
+                 (t nil)))
+         (canon (and (consp form) (ignore-errors (canonicalize-type-specifier form))))
+         (a (and (consp canon) (fifth canon))))
+    (log:debug "224: AoS align of ~s => ~s" type a)
+    (and a (symbolp a) (intern (string-upcase (symbol-name a)) :keyword))))
+
+(defun %224-aos-member-view-form (v-form struct addr member-name &optional align)
+  "Endeavour 224: a Crisp form building member MEMBER-NAME's field view of the rank-1 AoS vector
+   V-FORM (element STRUCT, address space ADDR): a (tensor F 1 ADDR :strided :last) over the same
+   storage, offset (offset*sizeof(S) + off(m)) / size(F) and stride stride*sizeof(S)/size(F), in
+   elements of F; extent and length are V's.  V-FORM is evaluated more than once: it must be free
+   of side effects (a variable, usually).
+   ALIGN is V's :align.  A :compact V's offset and stride are ignored by ~ (0 and 1), so its view's
+   offset and stride are LITERALS -- no index arithmetic survives -O3; :compact-offset reads V's
+   offset with a literal stride; :strided (or NIL) reads both."
+  (multiple-value-bind (rows ssize) (%224-aos-struct-layout struct)
+    (declare (ignore rows))
+    (destructuring-bind (name mtype msize moff) (%224-aos-member-row struct member-name)
+      (declare (ignore name))
+      (let* ((offset-form (if (eq align :compact)
+                              (%soa-ulong-literal (/ moff msize))
+                              `(/ (+ (* (~ (offset~ ,v-form) 0) ,(%soa-ulong-literal ssize))
+                                     ,(%soa-ulong-literal moff))
+                                  ,(%soa-ulong-literal msize))))
+             (stride-form (if (member align '(:compact :compact-offset))
+                              (%soa-ulong-literal (/ ssize msize))
+                              `(* (~ (strides~ ,v-form) 0) ,(%soa-ulong-literal (/ ssize msize)))))
+             (form `(%marshall-tensor (tensor ,mtype 1 ,addr :strided :last)
+                                      (byte-size~ (parent~ ,v-form))
+                                      (address~ (parent~ ,v-form))
+                                      ,offset-form
+                                      ,stride-form
+                                      (~ (extents~ ,v-form) 0)
+                                      (length~ ,v-form))))
+        (log:debug "224: AoS view of ~s member ~s (size ~d, offset ~d, struct ~d, align ~s) => ~s"
+                   struct member-name msize moff ssize align form)
+        form))))

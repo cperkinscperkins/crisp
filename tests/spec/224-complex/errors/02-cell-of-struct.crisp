@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "is a cell of a struct, and A|D does not differentiate a cell of a struct yet"
+;; CHECK-FAIL: "is a cell of a struct, and A|D does not differentiate a cell of a struct yet"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 224.  A cell of a struct "differentiated" before 224 (probe p8) -- to a WRONG gradient:
+;; the element read gave the struct one scalar adjoint, the members' adjoints were summed into it
+;; and stored into the first member of z_GRAD.  Refused now, until a cell of a struct gets the
+;; member treatment a vector of structs has.  The forward kernel is fine.  Positive control:
+;; 03-by-value-metal, the struct passed by value as the message suggests, passes VERIFY-AUTODIFF.
+
+(def-kernel cell_of_complex (z &out c)
+  (declare #'((cell (complex float) :address-space :global) &out (cell float :address-space :global)))
+  (let ((v (~ z)))
+    (set! (~ c) (* (real~ v) (imag~ v)))))

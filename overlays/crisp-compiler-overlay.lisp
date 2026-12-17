@@ -5,6 +5,22 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-16 -- endeavour 224 (built-in complex: prelude src/prelude/complex.crisp, struct operators
+;;;; by name, vectors of structs (AoS) member access + A|D, the A|D struct-value scalarizer; BUGs 193-201) folded
+;;;; into src/ by script (put_temp_files_here/224-fold/fold.py: LIVE copies by offset; 108 forms, 99 live):
+;;;;   * new      -> 56 forms appended per file (structs, analysis/structs, autodiff, metadata, compiler,
+;;;;                 analysis/ops, environment, codegen, templates); *224-backward-inputs* in macros.lisp
+;;;;                 (bound there; macros.lisp loads before autodiff.lisp)
+;;;;   * replaced -> 22 defuns in place (see fold-log.txt), incl. initialize-compiler, generate-function-prototype
+;;;;                 (BUG 201), %emit-sub-fn-backward, %handle-math-and-trig-backward, %222-soa-member-access
+;;;;   * merged   -> %generate-backward-kernel-ast = 224 wrapper over %generate-backward-kernel-ast-base (macros);
+;;;;                 register-function-signature (environment) and %validate-kernel-parameters (macros) begin
+;;;;                 with %224-instantiate-signature-structs; def-unary-/def-binary-math-codegen look the operand
+;;;;                 type up by name (%224-crisp-type-by-name) (codegen)
+;;;;   * dropped  -> the three *224-orig-* capture defvars; the %224-def-*-math-codegen copies + 11 invocations
+;;;;                 (identical to src's); 9 dead copies
+;;;;   Patched directly during the endeavour: src/hoist/*, src/hoist-l0/main.lisp, src/hoist-cuda/main.lisp.
+;;;;
 ;;;; EMPTY as of 2026-12-09 (2) -- endeavour 220 (built-in in-/out- aliases, named specializations in the
 ;;;; .metacrisp, BUGs 181 / 182) folded into src/ by script (put_temp_files_here/220-fold/fold.py):
 ;;;;   * new      -> %220-expand-template-alias-application, %220-template-alias-application-p (environment);

@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=2.5 expect.zs.imag=3.0
+;;
+;; Endeavour 224, step 1 (gap G3, general): a TENSOR of complex.  out = re * im.
+;;
+;; A rank-1 tensor of structs differentiates as a vector of them does (04): the element copy becomes
+;; member reads, scattered member by member into a tensor of COMPLEX_FLOAT_ADJ.
+;; d out_i / d re_i = im_i, d out_i / d im_i = re_i: at element 2 (re 3, im 2.5), 2.5 and 3.
+;;
+;; The host fills element i with every member = i (the hoisted struct's T(size_t) constructor), as
+;; it fills each member array of a soa-vector with 0 1 2 3.
+;;
+(def-kernel cplx_tensor_prod (zs &out out)
+  (declare #'((tensor (complex float) 1 :address-space :global :align :compact :contiguous-term :last)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (z (~ zs i)))
+    (set! (~ out i) (* (real~ z) (imag~ z)))))

@@ -53,6 +53,11 @@
    #:%find-struct-def
    #:struct-type-p
    #:%struct-emit-fields
+   ;; Endeavour 224: template struct instances and struct elements on the host
+   #:%hoist-instance-struct-name
+   #:%hoist-struct-def-by-cpp-name
+   #:%hoist-struct-layout
+   #:%hoist-emit-struct-fill-constructors
 
    ;; Endeavour 190: --hoist-kernel=source, shared by both hoisters (source-mode.lisp)
    #:*hoist-kernel-source-mode*

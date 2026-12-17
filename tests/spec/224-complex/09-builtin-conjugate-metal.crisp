@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 11 26 45
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=16.0 expect.zs.imag=4.0
+;;
+;; Endeavour 224, step 2: complex is BUILT IN -- no definition in this file.  (complex float),
+;; make-complex, real~ / imag~, conjugate and magnitude-squared come from the compiler's prelude
+;; (src/prelude/complex.crisp), as templates instantiated by use.
+;;
+;; out = 10 re(conj z) + im(conj z) + |z|^2 = 10 a - b + a^2 + b^2.  The host fills z_i = (i, i):
+;; 9i + 2i^2 = 0 11 26 45.  Gradient: d/da = 10 + 2a, d/db = -1 + 2b; at element 2 (a 3, b 2.5),
+;; 16 and 4.  conjugate RETURNS a complex, so A|D goes through a struct-returning template function.
+
+(def-kernel cplx_conj (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+         (z (~ zs i))
+         (c (conjugate z)))
+    (set! (~ out i) (+ (* 10.0 (real~ c)) (imag~ c) (magnitude-squared z)))))

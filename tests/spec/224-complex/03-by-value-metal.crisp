@@ -1,0 +1,13 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: z.real=3.0 z.imag=4.0 struct=z atol=1e-3 expect.z.real=4.0 expect.z.imag=3.0
+;;
+;; Endeavour 224, step 1 (gap G2): a TEMPLATED struct passed by value.  c = re * im, so
+;; d c / d re = im = 4 and d c / d im = re = 3.
+;;
+;; Before 224 (probe p4): "Cannot differentiate kernel CPLX_BY_VALUE: no differentiable
+;; parameters".  The same kernel over a plain struct differentiates (103/02), so the template
+;; instance is what A|D does not recognise as float-bearing.
+;;
+(def-kernel cplx_by_value (z &out c)
+  (declare #'((complex float) &out (cell float :address-space :global)))
+  (set! (~ c) (* (real~ z) (imag~ z))))

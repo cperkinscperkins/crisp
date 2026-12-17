@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 8 18
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=6.0 expect.zs.imag=5.0
+;;
+;; Endeavour 224, step 1 (gap G3, general): a VECTOR of complex -- the interleaved layout that
+;; cuFFT, cuBLAS and numpy use.  out = |z|^2 = re^2 + im^2.
+;;
+;; Under --differentiate the element copy z = (~ zs i), used only as (real~ z) / (imag~ z), becomes
+;; the member reads (real~ zs i) / (imag~ zs i), whose adjoints are atomic-added into
+;; (real~ zs_GRAD i) / (imag~ zs_GRAD i); zs_GRAD is a vector of COMPLEX_FLOAT_ADJ.
+;; d out_i / d re_i = 2 re_i, d out_i / d im_i = 2 im_i: at element 2 (re 3, im 2.5), 6 and 5.
+;;
+;; The host fills element i with every member = i (the hoisted struct's T(size_t) constructor,
+;; gaps G4 / G5), as it fills each member array of a soa-vector with 0 1 2 3.
+;;
+(def-kernel cplx_vec_mag2 (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (z (~ zs i)))
+    (set! (~ out i) (+ (* (real~ z) (real~ z))
+                       (* (imag~ z) (imag~ z))))))

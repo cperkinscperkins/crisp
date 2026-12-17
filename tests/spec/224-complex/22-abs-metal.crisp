@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1.41421 2.82843 4.24264
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-vec=4 group=4 atol=1e-2 expect.zs.real=0.768221 expect.zs.imag=0.640184
+;;
+;; Endeavour 224 (decision): (abs z) on a complex is |z|, as numpy's abs and C++'s std::abs --
+;; complex-abs.  Same values and gradient as 10-builtin-magnitude-metal: z_i = (i, i) gives i sqrt 2;
+;; at (3, 2.5), a/|z| = 0.768221 and b/|z| = 0.640184.
+
+(def-kernel cplx_abs (zs &out out)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (abs (~ zs i)))))

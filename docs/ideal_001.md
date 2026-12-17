@@ -556,12 +556,12 @@ Example: `(as uint someInt)`
 Note there is no equivalent shorthand for _conversion_ (ie no `to`). Use  `to-XXXX` .
 
 
-### Quantized Integers, Microfloats and Complex Numbers ⚠️
+### Quantized Integers, Microfloats and Complex Numbers ✅
 
 Crisp has in-language support for quantized integers ✅ and block-scaled microfloats ✅, popular
-optimizations among the GPU-dev-literati, as well as complex numbers 📝. See
+optimizations among the GPU-dev-literati, as well as complex numbers ✅. See
 [Quantized Integers](#quantized-integers-), [Low Precision Floats](#low-precision-floats-microfloats-)
-and [Complex Numbers](#complex-numbers) below.
+and [Complex Numbers](#complex-numbers-) below.
 
 
 
@@ -2388,6 +2388,10 @@ Possible Implementation
 
 The hoisting code that the compiler generates includes helper functions that give the same property-to-vector and property-index-to-element 
 access that Crisp enjoys, making it easy to initialize or inspect data and interoperate with Crisp kernels.
+
+#### Automatic differentiation ✅
+
+A soa-vector is differentiable. Its gradient is a soa-vector over the struct's shadow struct `S_ADJ`, with the same address space and alignment; member reads, member writes into a soa-vector `&out`, member views, `get-struct`, `loop-soa-stride` and scratch soa-vectors all differentiate. See "soa-vectors at the kernel boundary" in the Auto Differentiation chapter.
 
 
 
@@ -9043,100 +9047,124 @@ A kernel whose float input reaches one fails loudly, naming the function. Traini
 | `(scale q-a)` on a qint | only a microfloat block has a scale |
 
 
-## Complex Numbers 📝
+## Complex Numbers ✅
 
-Complex numbers are fairly straightforward in Crisp.
+Crisp has complex numbers built in.  They are written in Crisp itself: a template struct and a set
+of template functions in the compiler's prelude (`src/prelude/complex.crisp`), registered before any
+user source.  Nothing in it is compiled until a kernel uses it.
 
-The implementation Crisp provides uses a template and `def-struct` like so:
-
-```
+```lisp
 (with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-  ;; -- complex --
   (def-struct complex (real T) (imag T)))
-
-```
-Thus to make them: `(make-complex :real someFloat :imag otherFloat)`
-Or declare their type: `(complex-type double)`
-
-The arithmetic functions fall out easily:
-
-> Design conflict: since endeavour 202, a `def-function` of `+ - * /` is refused, because the compiler
-> lowers those operators directly and would never call the overload (see
-> [Function Overloading](#function-overloading-)). The definitions below need either named functions
-> (`complex+`, ...) or operators that consult user overloads. Undecided.
-
 ```
 
-;; this macro lets us use "a b c d" notation in the body of our
-;; binary arithmetic functions. Much easier to read. 
-;; Just remmber to wrap in parantheses: (a)
+The type is `(complex float)` (complex64) or `(complex double)` (complex128).  A complex is two `T`
+side by side, real first -- the layout of C's `float complex`, C++'s `std::complex<float>`, CUDA's
+`cuFloatComplex` and numpy's `complex64`, so a buffer of them is interchangeable with those.  16-bit
+members are not supported yet (the host struct, BUG 192).
 
-;; -- with-complex-components --
-(defmacro with-complex-components ((z1 z2) &body body)
-  "Establishes local macros a, b, c, d for the components of z1 and z2."
-  `(macrolet ((a () '(real~ ,z1))
-               (b () '(imag~ ,z1))
-               (c () '(real~ ,z2))
-               (d () '(imag~ ,z2)))
-     ;; Execute the body within the scope of the local macros
-     ,@body))
+### Making and reading a complex ✅
 
-(with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-
-  ;; ( + ) Addition
-  (def-function + (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(a+c) + (b+d)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (+ (a) (c))
-                    :imag (+ (b) (d)))))
-
-  ;; ( - ) Subtraction
-  (def-function - (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(a-c) + (b-d)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (- (a) (c))
-                    :imag (- (b) (d)))))
-
-  ;; ( * ) Multiplication
-  (def-function * (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; $(ac-bd) + (ad+bc)i$
-    (with-complex-components (Z1 Z2)
-      (make-complex :real (- (* (a) (c)) (* (b) (d)))
-                    :imag (+ (* (a) (d)) (* (b) (c))))))
-
-  ;; ( / ) Division
-  (def-function / (Z1 Z2)
-    (declare #((complex-type T) (complex-type T) => (complex-type T)))
-    ;; Formula: (ac+bd)/(c²+d²) + (bc-ad)/(c²+d²) i
-    (with-complex-components (Z1 Z2)
-      (let ((denom (+ (* (c) (c)) (* (d) (d)))))
-        (make-complex
-          :real (/ (+ (* (a) (c)) (* (b) (d))) denom)
-          :imag (/ (- (* (b) (c)) (* (a) (d))) denom))))))
+```lisp
+(let ((z (make-complex :real 3.0 :imag 4.0)))
+  (real~ z)          ; 3.0
+  (imag~ z))         ; 4.0
 ```
 
-Additionally, Crisp provides the following operations for complex numbers:
+### Functions ✅
 
-| Operation       | Descrption                                              |
-|-----------------|---------------------------------------------------------|
-| `(conjugate z)` |  If $z = a + bi$, returns $a - bi$.                     |
-| `(magnitude z)` | Returns $\sqrt{a^2 + b^2}$ (a real number).             |
-| `(phase z)`     | Returns the angle $\text{atan2}(b, a)$ (a real number). |
-| `(real~ Z)`     | Retrieve the `:real` part of the complex                |
-| `(imag~ Z)`     | Retrive the `:imag` part of the complex                 |
+| Operation                 | Result                                                          |
+|---------------------------|-----------------------------------------------------------------|
+| `(conjugate z)`           | $a - bi$ for $z = a + bi$                                       |
+| `(magnitude z)`, `(abs z)`| $\sqrt{a^2 + b^2}$, a real                                      |
+| `(magnitude-squared z)`   | $a^2 + b^2$, a real -- no square root, and smooth at 0          |
+| `(phase z)`               | $\operatorname{atan2}(b, a)$, a real in $(-\pi, \pi]$           |
+| `(exp z)`                 | $e^a(\cos b + i \sin b)$                                        |
+| `(log z)`                 | $\log\lvert z\rvert + i\,\operatorname{phase}(z)$ -- principal branch |
+| `(sqrt z)`                | the principal square root (real part $\ge 0$)                   |
+| `(sin z)`, `(cos z)`      | $\sin a\cosh b + i\cos a\sinh b$, $\cos a\cosh b - i\sin a\sinh b$ |
 
+`log` and `sqrt` cut along the negative real axis, as C99 and numpy do.
 
-And the transcendantals ( `exp`, `log`, `sqrt`, `sin`, `cos`, etc )
+### Arithmetic ✅
 
-### soa-vector and complex 📝
+`+ - * /` work on complex operands, and on a complex and a real (of the same `T`) in either order;
+`(- z)` negates.
 
-Because complex numbers are defined as Crisp structs, they can take advantage
-of `soa-vector`  support. 
+```lisp
+(let ((q (/ (+ (* z z) (* 2.0 z)) w)))      ; (z^2 + 2z) / w
+  (magnitude q))
+```
+
+This is a general rule, not a special case for complex: **an arithmetic operator or math function
+with a struct operand of type `S` calls the function named after `S` and the operation** --
+`S-add`, `S-sub`, `S-mul`, `S-div`, `S-neg` (unary `-`), `S-exp`, `S-log`, `S-sqrt`, `S-sin`,
+`S-cos`, `S-abs` -- with `S-<op>-scalar` / `S-scalar-<op>` when a real is on the right / left.
+The prelude defines `complex-add`, `complex-mul`, `complex-scalar-mul`, ...; a struct of your own
+(dual numbers, quaternions) gets operators the same way:
+
+```lisp
+(def-struct dual (v float) (d float))
+(def-function dual-mul (x y)
+  (declare #'(dual dual => dual))
+  (make-dual :v (* (v~ x) (v~ y)) :d (+ (* (v~ x) (d~ y)) (* (d~ x) (v~ y)))))
+;; now (* x y) on two duals calls dual-mul
+```
+
+On primitive operands the operators lower directly, as always -- `(def-function + ..)` is still
+refused (see [Function Overloading](#function-overloading-)).  A missing function is an error that
+names the function the operation wanted.
+
+`complex-div` is the textbook formula; it overflows for $\lvert w\rvert$ beyond the square root of
+the largest float, where Smith's algorithm would not.
+
+A complex costs nothing at run time: the prelude functions inline, so an elementwise `(* z w)` on a
+`:compact` vector of `(complex float)` compiles to the same instructions as the four multiplies
+written out over an interleaved float array (4 loads, 4 multiplies, a subtract, an add, 2 stores),
+and so does member access, `(real~ zs i)` (one difference: on PTX the float array's loads take the
+read-only cache path, `ld.global.nc`, and a vector of structs' do not yet).  The hyphen in a struct's name is no problem
+(`isoceles-triangle-add`); a struct whose name ends in `-scalar` is -- `S-scalar` + `S-scalar` and
+real + `S` would both call `S-scalar-add`.
+
+### Containers ✅
+
+A complex goes anywhere a struct does: by value, in a `cell`, in a `vector` / `tensor` (the
+interleaved layout above), or in a `soa-vector` (the planar layout: all real parts, then all
+imaginary parts -- see below).
+
+On a vector of complex, `(real~ zs i)` is the real part of element `i`, spelled as on a
+`soa-vector`.  It is readable, a `set!` place, and an atomic place:
+
+```lisp
+(set! (imag~ out i) (real~ zs i))           ; write one member
+(atomic-add! (real~ acc 0) (real~ zs i))    ; a complex scatter-add is two float atomics
+```
+
+`(real~ zs)` alone is the member's view: a strided `(vector float ..)` over the same storage.
+Member access by index is for vectors (rank 1); on a rank-N tensor, read the element:
+`(real~ (~ t i j))`.
+
+### Automatic differentiation ✅
+
+A complex differentiates as a struct of two reals: the gradient of a complex is
+$(\partial L/\partial a, \partial L/\partial b)$, held in the shadow struct `complex_ADJ`.  For a
+real-valued loss this is PyTorch's convention ($\lvert z\rvert^2$ has gradient $2z$); JAX's differs
+by a conjugate.  The gradient of a vector of complex is a vector of `complex_ADJ`, of a `soa-vector`
+a `soa-vector` of it.
+
+Under `--differentiate`, complex values are scalarized before the backward walk: each complex local
+becomes two reals, and every template function or operator that takes or returns a complex (all of
+the prelude, and your own templates) is inlined.  So `(magnitude (* z w))` differentiates like the
+real arithmetic it stands for.  Not differentiated, with a message: a complex element passed whole to
+a plain (non-template) `def-function` -- write it as a template, or pass members; a `cell` of a
+complex; `(m~ t i j)` on a rank-N tensor.
+
+### soa-vector and complex ✅
+
+Because complex numbers are Crisp structs, they can take advantage of `soa-vector` support: a
+`(soa-vector (complex float) ..)` holds all the real parts in one array and all the imaginary parts
+in another, which is what split-complex FFT kernels want.  `(real~ zs i)` reads it exactly as it
+reads a vector of complex.
 
 
 ## Fast Fourier Transform (FFT) 📝
@@ -9167,9 +9195,9 @@ accumulator hardware types like quantized integers and microfloat blocks.
   ;; -- calculate-twiddle-factor --
   (def-function calculate-twiddle-factor (k N)
     ;; $W_N^k = \cos(2\pi k/N) - i\sin(2\pi k/N)$
-    (declare #(ulong ulong => (complex-type T)))
+    (declare #(ulong ulong => (complex T)))
     (let ((angle:T (/ (* -2.0 PI (as T k)) (as T N))))
-      (make-complex (cos angle) (sin angle))))
+      (make-complex :real (cos angle) :imag (sin angle))))
 
 
 ;;
@@ -9177,7 +9205,7 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
   ;; -- precompute-twiddles --
   (def-grid-function precompute-twiddles (N &out twiddle-vec)
-    (declare #(ulong &out (vector (complex-type T) :address-space :global :align A) => nil))
+    (declare #(ulong &out (vector (complex T) :address-space :global :align A) => nil))
 
     ;; Each thread calculates twiddle factors using grid stride
     (loop-vector-stride twiddle-vec (k) ; Loop from k = 0 to N-1 (or length of twiddle-vec)
@@ -9190,14 +9218,14 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
 ;; fft-butterfly
 ;;
-;; Templated on complex type CT (which implies float type T)
-(with-template-type (CT)
-  (declare (type-is CT #'is-complex?))
+;; Templated on the float type T; its complex is (complex T) -- complex is built in (Chapter "Complex Numbers")
+(with-template-type (T)
+  (declare (type-is T #'is-floating-point?))
 
   ;; -- fft-butterfly --
   (def-function fft-butterfly (a b w)
     ;; $A' = A + BW, B' = A - BW$ 
-    (declare #(CT CT CT => CT CT)) ; Returns two complex values
+    (declare #((complex T) (complex T) (complex T) => (complex T) (complex T))) ; Returns two complex values
     (let ((bw (* b w)))
       (return (+ a bw) (- a bw)))))
 
@@ -9246,21 +9274,20 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
 ;; fft-pass
 ;;
-(with-template-type (T A CT) ; T=float type, A=alignment, CT=complex type
+(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
   (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?)
-           (type-is CT #'is-complex?)) ; Assuming is-complex? exists
+           (value-is A #'is-alignment?))
 
   ;; The main grid function for one FFT pass
 
   ;; -- fft-pass --
   (def-grid-function fft-pass (input-vec twiddle-vec stage pass-stride N &out output-vec)
-    (declare #((vector CT :address-space :global :align A) ; Input data
-               (vector CT :address-space :global  :align A) ; Twiddle factors (size N/2)
+    (declare #((vector (complex T) :address-space :global :align A) ; Input data
+               (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
                ulong ; Current stage (0 to log2N-1)
                ulong ; Stride for this pass (2^stage)
                ulong ; Total FFT size (power of 2)
-               &out (vector CT :address-space :global  :align A) => nil)) ; Output data
+               &out (vector (complex T) :address-space :global  :align A) => nil)) ; Output data
 
     ;; Use grid stride - each thread calculates one butterfly output pair
     (loop-vector-stride output-vec (i)
@@ -9329,20 +9356,19 @@ Now using soa-vector for better performance
 ;;
 (def-const TILE_DIM 32) ; 32 is warp size on most hardware
 
-(with-template-type (T A CT) ; T=float type, A=alignment, CT=complex type
+(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
   (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?)
-           (type-is CT #'is-complex?))
+           (value-is A #'is-alignment?))
 
   ;; -- fft-pass-soa-tiled --
   (def-grid-function fft-pass-soa-tiled (input-soa-vec twiddle-vec stage pass-stride N &out output-vec)
       ;; same signature as fft-pass ?
-      (declare #((soa-vector CT :global :readable A) ; Input data
-                (vector CT :address-space :global  :align A) ; Twiddle factors (size N/2)
+      (declare #((soa-vector (complex T) :global :readable A) ; Input data
+                (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
                 ulong ; Current stage (0 to log2N-1)
                 ulong ; Stride for this pass (2^stage)
                 ulong ; Total FFT size (power of 2)
-                &out (soa-vector CT :address-space :global  :align A) => nil) ; Output data
+                &out (soa-vector (complex T) :address-space :global  :align A) => nil) ; Output data
                 (local-size :dims 2 :msg "fft-pass-soa-tiled requires a 2D enqueue"))
       
       ;; Define TWO local memory tiles
@@ -10008,9 +10034,25 @@ To be compatible with `--differentiate`, a kernel must meet the following criter
   *exclusively* non-differentiable (e.g. all `ulong` indices with no float math)
   receives a trivial backward — the gradient kernel is still emitted but contains
   no chain-rule computation.
-- Composite Inputs: Records, structs (including nested), tensors, and cells are
-  all supported at the kernel boundary. See "Generated Gradient Signature" below
-  for how each is paired with its adjoint.
+- Composite Inputs: Records, structs (including nested), tensors, cells, and
+  soa-vectors are all supported at the kernel boundary. See "Generated Gradient
+  Signature" below for how each is paired with its adjoint.
+- Vectors of structs ✅ (endeavour 224): a vector or rank-1 tensor of a struct
+  differentiates like a soa-vector -- its gradient is a vector of `S_ADJ`, and a
+  member read `(m~ v i)` scatters its adjoint with
+  `(atomic-add! (m~ v_GRAD i) adj)`.  An element copy `(let ((z (~ v i))) ..)` is
+  fine.  A struct VALUE (a call's result, an operator on structs, an element handed
+  to a function) is scalarized before the walk: one real per member, and every
+  template function or struct operator that takes or returns a struct is inlined.
+  A struct element passed whole to a plain (non-template) `def-function`, and a
+  cell of a struct, are refused rather than differentiated -- a struct element has
+  one adjoint per member, and before 224 they silently got one.  Complex numbers
+  ([Complex Numbers](#complex-numbers-)) are the main user.
+- Parameter names: no parameter may be spelled `<P>_grad` for another parameter
+  `P`. Crisp symbols are case-insensitive, so in the backward kernel that name *is*
+  the generated gradient of `P`, and one would silently shadow the other. The
+  compiler refuses it: "… has the name the backward kernel gives the gradient of
+  parameter P". Rename it (`dout`, not `out_grad`).
 - Control flow: `if` / `when` / `unless` / `cond`, `let`, and `dotimes` all
   differentiate, as do their uniform `+` variants — `if+`, `when+`, `unless+`, and
   `dotimes+`. The backward pass mirrors the forward control flow; a uniform `+`
@@ -10134,6 +10176,87 @@ Tensor and cell primals are paired by a same-shape grad-handle whose element
 type is the promoted adjoint type. Accumulation into indexed slots uses
 atomic-add by default (or `set!` under `one-thread-per-element`).
 
+##### soa-vectors at the kernel boundary ✅
+
+A soa-vector of `S` is, mathematically, one vector per member of `S`, sharing one
+buffer. Its gradient follows from two existing rules: `(x~ sv i)` is a read through
+the member view `(x~ sv)`, and the adjoint of a view is the same view of the adjoint.
+So a soa-vector primal is paired with a soa-vector gradient **over the shadow struct**
+(see Shadow Structs above), with the same address space and alignment:
+
+```
+(soa-vector S :address-space :global :align :compact)       ;; primal
+(soa-vector S_ADJ :address-space :global :align :compact)   ;; its gradient
+```
+
+The signature follows the vector convention, with a soa-vector in a vector's place:
+
+```
+(def-struct sample (x float) (w float))
+
+(def-kernel soa_sq (sv &out out)
+  (declare #'((soa-vector sample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (+ (* (x~ sv i) (x~ sv i)) (* 3.0 (w~ sv i))))))
+
+;; Generated Backward (sv_GRAD is a (soa-vector sample_ADJ ...)):
+(def-kernel soa_sq_grad (sv out out_GRAD &out sv_GRAD) ...)
+;;   x~ of sv_GRAD at i  +=  2 x[i] out_GRAD[i]
+;;   w~ of sv_GRAD at i  +=  3 out_GRAD[i]
+```
+
+A soa-vector `&out` works the same way in the other direction: its seed
+`out_GRAD` is a `(soa-vector S_ADJ ...)` and a member write `(set! (x~ out i) v)`
+sends `(x~ out_GRAD i)` back into `v`.
+
+**Member types.** Each member of `S_ADJ` has the promoted adjoint type of its
+member in `S` (the table above): `float` and `double` are unchanged, integers
+become `float` (`long` / `ulong` become `double`), and `half` / `bfloat16` become
+`float`. So the gradient's layout can differ from the primal's:
+
+```
+(def-struct mix (x float) (n int) (h half))   ;; mix_ADJ is (x float) (n float) (h float)
+```
+
+> **ABI consequence.** A host allocates a soa-vector gradient by the layout of
+> `S_ADJ`, not `S`: the `h` array above is 4 bytes per element in the gradient and
+> 2 in the primal. When every member is 32 or 64 bits wide, the two layouts are
+> identical.
+
+**What differentiates.** Every soa-vector operation that reads or writes members:
+
+- reading a member, `(x~ sv i)`, from a soa-vector input;
+- writing a member of a soa-vector `&out`, by `set!` or by a linear atomic
+  (`atomic-add!`, `atomic-sub!`);
+- a member view bound in a `let`, `(let ((xs (x~ sv))) ... (~ xs i) ...)`, read or
+  written;
+- `get-struct` of an input element, read through its members,
+  `(let ((s (get-struct sv i))) ... (x~ s) ...)`;
+- `loop-soa-stride`;
+- a scratch soa-vector (`make-scratch-soa-vector`) used through
+  `(m~ tile i)`;
+- a soa-vector parameter of a `def-function`, which becomes a gradient handle
+  (see Sub-Function Differentiation).
+
+The member-view, `get-struct` and scratch forms are rewritten to plain member
+accesses before the backward pass. That rewrite is sound only for the simple
+form: the view, copy or scratch is bound once and never `set!`, and the
+soa-vector is never rebound.
+
+**What does not.**
+
+- Writing a member of a soa-vector *input* is refused, as a `(set! (~ A i) ...)`
+  into a vector input is: the kernel would change the very value it is being
+  differentiated against.
+- A kernel that changes a soa-vector in place has no `&out`, so it has no backward.
+  Give it an `&out` soa-vector instead.
+- A `get-struct` copy that is written is not differentiable.
+- A templated `def-function` with a soa-vector parameter must be instantiated
+  explicitly, `(gen-NAME S)`, when the kernel is differentiated: the backward is built
+  before the forward deduces `S` from the call (BUG 190).
+
 
 #### Memory Safety and Accumulation
 
@@ -10150,12 +10273,21 @@ differentiated. Each receives a `_GRAD` companion whose signature uses a
 - Scalar contributions return through Crisp's multi-value return — the
   `_GRAD` function's primary return is the original return value, with
   per-scalar-input gradients trailing.
-- Handle contributions (tensors, cells) are passed as additional `&out`
-  grad-handles, since their gradient lands by atomic accumulation at indexed
-  slots rather than by value.
+- Handle contributions (tensors, cells, soa-vectors) are passed as additional
+  `&out` grad-handles, since their gradient lands by atomic accumulation at
+  indexed slots rather than by value. A soa-vector's grad-handle is a
+  `(soa-vector S_ADJ ...)`, as at the kernel boundary.
 - Record and struct sub-function arguments use the same conventions as at
   the kernel boundary (per-field grad cells for records, shadow-struct
   cells for structs).
+- At the call, each gradient is converted to the type the other side declares.
+  A `_GRAD` companion's seeds and gradients have their *promoted* types: an
+  integer return or an active integer parameter has a `double` gradient (`long`,
+  `ulong`) or a `float` one, and a `float` function's gradients are `float`. When
+  the caller's chain has a different type, a `float` chain calling a function that
+  returns `ulong` for example, the seed is widened on the way in and the gradient
+  narrowed on the way out. Where overloads of the function disagree, nothing is
+  converted.
 
 This mixed convention lets the backward pass thread gradients through
 helper functions without forcing tensor-shaped gradients onto the
