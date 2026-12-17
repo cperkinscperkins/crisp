@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER ws: 0 0 2 0.5 4 1 6 1.5
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-aos=ws:4 group=4 atol=1e-2 expect.a=2.5
+;;
+;; Endeavour 225, step 0 (BUG 192).  A VECTOR (AoS) of a struct with a HALF member, as OUTPUT.
+;; The host's operator<< must DECODE the uint16_t member, or the buffer prints bit patterns.
+;; a = 0 1 2 3 (host fill), so element i is {x = 2a, h = a/2}: 0 0  2 0.5  4 1  6 1.5.
+;;
+;; Gradient: the output sums every member of every element, so d/da_i = 2 + 0.5 = 2.5.
+
+(def-struct hsample (x float) (h half))
+
+(def-kernel half_aos_out (a &out ws)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector hsample :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (x~ ws i) (* 2.0 (~ a i)))
+    (set! (h~ ws i) (to-half (* 0.5 (~ a i))))))

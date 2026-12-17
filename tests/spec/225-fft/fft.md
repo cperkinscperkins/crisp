@@ -170,6 +170,6 @@ Gemini's 2x-shared-memory concern about Stockham was right as written.  D6 now a
 - Constant data -> answered in D5: not built yet; an internal emitter is a sub-step of step 3,
   probed in step 2.
 - Maximum N -> answered in D6: the existing profile check covers it, and no profile is required.
-- Step 0's branch -> Chris cut branch `fft`; step 0 is done there.
+- Step 0's branch -> one branch per endeavour: step 0 (BUG 192) is done on `fft`.
 
 Nothing open right now; the remaining design calls happen in step 1.
