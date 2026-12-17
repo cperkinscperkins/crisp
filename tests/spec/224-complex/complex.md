@@ -340,6 +340,32 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
   complex has run on NVIDIA.  Batch: put_temp_files_here/224/metal/ (build.sh, run-batch.sh,
   on-pod.sh).  The 224 transcendental specs now need libdevice on PTX (as any exp/sin kernel does).
 
+- **#3 docs (2026-12-16):** ideal_001 FFT chapter (still 📝): `(complex-type T)` -> `(complex T)`,
+  keyword `make-complex`, the CT template parameter with the non-existent `is-complex?` -> `(complex T)`
+  (the rest of that chapter -- def-grid-function, loop-vector-stride -- predates the language and is
+  left for its own endeavour).  Complex Numbers / Arithmetic: the cost (none, measured) and the naming
+  rule (hyphens fine, `-scalar` clash).  writing-crisp.md section 17: same, plus libdevice for
+  `exp log sin cos phase` on PTX.  **DECISION: 222/06, 08, 12 skip reasons unchanged** -- tried under
+  --differentiate, each is refused with exactly "has no '&out' parameter and is not differentiable":
+  the structural form, accurate.
+
+- **#2 definition of done (2026-12-16):**
+  - Unit test: tests/spec/224-complex/complex-pieces.unit.lisp (32 checks, 6 tests: prelude
+    registered, operator names incl. hyphens, AoS layout float/double, :compact member view literal,
+    BUG 201 PTX defines struct-returning functions, same on SPIR-V).  Picked up by run-specs
+    --only-unit-tests (CI's unit step), like 222's.  NEGATIVE CONTROL: with src's
+    generate-function-prototype (the skip) restored, exactly the two PTX checks fail.
+  - E2E specs 01-22 + errors/01-02; ci-stop.txt already 224-complex, and ci.yml /
+    run-all-tests.bat run every dir up to it in all phases -- nothing to add.
+  - Local runs (Chris 2026-12-16: no full E2E locally; filter to 222-224; CI runs the rest):
+    r15 had unit 392/392, negative 528/528, E2E 1951/1951, 224 --differentiate 24/24, and no
+    compiler change since.  --debug / --single-pass: left to CI.
+  - Docs: ideal_001 ✅ emojis (Complex Numbers), chapters regenerated, status CSV regenerated
+    (80.9% implemented); defmacro-utils.md: no new crisp-language exports, nothing to add.
+  - reference.md / call graph / globals / specials: regenerate AFTER the fold (they read src).
+  - On metal: L0 (BMG) every spec + VERIFY-AUTODIFF; CUDA via one pod (RTX A4000) 22/22.
+  - Benchmarks: none -- the cost check (#4) is the measurement: (* z w) = hand-written floats.
+
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
    Forward and `--differentiate`, vector / soa-vector / tensor / cell, on metal.

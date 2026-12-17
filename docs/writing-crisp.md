@@ -755,7 +755,11 @@ a kernel uses it, and it goes wherever a struct goes: by value, in a vector or t
 - Operators on any struct follow one rule: an operator or math function with a struct operand of type `S`
   calls `S-add`, `S-sub`, `S-mul`, `S-div`, `S-neg`, `S-exp`, ... (`S-mul-scalar` / `S-scalar-mul` with a
   real on the right / left).  Define `dual-mul` and `(* x y)` on duals works.  `(def-function * ..)` is
-  still refused.
+  still refused.  The name is the struct's name plus the word, so a hyphenated struct is fine
+  (`isoceles-triangle-add`).  One clash: a struct named `S-scalar` and the struct `S` both want
+  `S-scalar-add` (`S-scalar` + `S-scalar`, and real + `S`), so avoid a struct name ending in `-scalar`.
+- On PTX, `exp log sin cos phase` (complex or not) need libdevice: pass `libdevice.10.bc` to the
+  compiler (`$CUDA_HOME/nvvm/libdevice/`).
 - `--differentiate` works through all of it; the gradient of a complex is `(dL/dreal, dL/dimag)` (PyTorch's
   convention for a real loss).  `tests/spec/224-complex/` has a `VERIFY-AUTODIFF` check for each function.
 - Not yet: 16-bit complex (BUG 192); a type constraint on `T` (`(complex int)` instantiates, uselessly).

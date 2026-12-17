@@ -31,3 +31,11 @@ names the function the operation wanted.
 `complex-div` is the textbook formula; it overflows for $\lvert w\rvert$ beyond the square root of
 the largest float, where Smith's algorithm would not.
 
+A complex costs nothing at run time: the prelude functions inline, so an elementwise `(* z w)` on a
+`:compact` vector of `(complex float)` compiles to the same instructions as the four multiplies
+written out over an interleaved float array (4 loads, 4 multiplies, a subtract, an add, 2 stores),
+and so does member access, `(real~ zs i)` (one difference: on PTX the float array's loads take the
+read-only cache path, `ld.global.nc`, and a vector of structs' do not yet).  The hyphen in a struct's name is no problem
+(`isoceles-triangle-add`); a struct whose name ends in `-scalar` is -- `S-scalar` + `S-scalar` and
+real + `S` would both call `S-scalar-add`.
+

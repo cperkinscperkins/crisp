@@ -27,9 +27,9 @@ accumulator hardware types like quantized integers and microfloat blocks.
   ;; -- calculate-twiddle-factor --
   (def-function calculate-twiddle-factor (k N)
     ;; $W_N^k = \cos(2\pi k/N) - i\sin(2\pi k/N)$
-    (declare #(ulong ulong => (complex-type T)))
+    (declare #(ulong ulong => (complex T)))
     (let ((angle:T (/ (* -2.0 PI (as T k)) (as T N))))
-      (make-complex (cos angle) (sin angle))))
+      (make-complex :real (cos angle) :imag (sin angle))))
 
 
 ;;
@@ -37,7 +37,7 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
   ;; -- precompute-twiddles --
   (def-grid-function precompute-twiddles (N &out twiddle-vec)
-    (declare #(ulong &out (vector (complex-type T) :address-space :global :align A) => nil))
+    (declare #(ulong &out (vector (complex T) :address-space :global :align A) => nil))
 
     ;; Each thread calculates twiddle factors using grid stride
     (loop-vector-stride twiddle-vec (k) ; Loop from k = 0 to N-1 (or length of twiddle-vec)
@@ -50,14 +50,14 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
 ;; fft-butterfly
 ;;
-;; Templated on complex type CT (which implies float type T)
-(with-template-type (CT)
-  (declare (type-is CT #'is-complex?))
+;; Templated on the float type T; its complex is (complex T) -- complex is built in (Chapter "Complex Numbers")
+(with-template-type (T)
+  (declare (type-is T #'is-floating-point?))
 
   ;; -- fft-butterfly --
   (def-function fft-butterfly (a b w)
     ;; $A' = A + BW, B' = A - BW$ 
-    (declare #(CT CT CT => CT CT)) ; Returns two complex values
+    (declare #((complex T) (complex T) (complex T) => (complex T) (complex T))) ; Returns two complex values
     (let ((bw (* b w)))
       (return (+ a bw) (- a bw)))))
 
@@ -106,21 +106,20 @@ accumulator hardware types like quantized integers and microfloat blocks.
 ;;
 ;; fft-pass
 ;;
-(with-template-type (T A CT) ; T=float type, A=alignment, CT=complex type
+(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
   (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?)
-           (type-is CT #'is-complex?)) ; Assuming is-complex? exists
+           (value-is A #'is-alignment?))
 
   ;; The main grid function for one FFT pass
 
   ;; -- fft-pass --
   (def-grid-function fft-pass (input-vec twiddle-vec stage pass-stride N &out output-vec)
-    (declare #((vector CT :address-space :global :align A) ; Input data
-               (vector CT :address-space :global  :align A) ; Twiddle factors (size N/2)
+    (declare #((vector (complex T) :address-space :global :align A) ; Input data
+               (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
                ulong ; Current stage (0 to log2N-1)
                ulong ; Stride for this pass (2^stage)
                ulong ; Total FFT size (power of 2)
-               &out (vector CT :address-space :global  :align A) => nil)) ; Output data
+               &out (vector (complex T) :address-space :global  :align A) => nil)) ; Output data
 
     ;; Use grid stride - each thread calculates one butterfly output pair
     (loop-vector-stride output-vec (i)
@@ -189,20 +188,19 @@ Now using soa-vector for better performance
 ;;
 (def-const TILE_DIM 32) ; 32 is warp size on most hardware
 
-(with-template-type (T A CT) ; T=float type, A=alignment, CT=complex type
+(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
   (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?)
-           (type-is CT #'is-complex?))
+           (value-is A #'is-alignment?))
 
   ;; -- fft-pass-soa-tiled --
   (def-grid-function fft-pass-soa-tiled (input-soa-vec twiddle-vec stage pass-stride N &out output-vec)
       ;; same signature as fft-pass ?
-      (declare #((soa-vector CT :global :readable A) ; Input data
-                (vector CT :address-space :global  :align A) ; Twiddle factors (size N/2)
+      (declare #((soa-vector (complex T) :global :readable A) ; Input data
+                (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
                 ulong ; Current stage (0 to log2N-1)
                 ulong ; Stride for this pass (2^stage)
                 ulong ; Total FFT size (power of 2)
-                &out (soa-vector CT :address-space :global  :align A) => nil) ; Output data
+                &out (soa-vector (complex T) :address-space :global  :align A) => nil) ; Output data
                 (local-size :dims 2 :msg "fft-pass-soa-tiled requires a 2D enqueue"))
       
       ;; Define TWO local memory tiles
