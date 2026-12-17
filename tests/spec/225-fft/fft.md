@@ -1,0 +1,150 @@
+In this endeavor I want to realize Fast Fourier Transform. 
+
+Presently, in the docs (ideal_001.md:9170 - 9477)  FFT is just an example implementation (for both vector and soa-vector, if memory serves).  There is no API or anything.
+
+If there is an API opportunity, let's discuss that.    The code in the docs presently is outdated and was never truly completed. It will definitely need updating of some sort. 
+
+I'm realizing, belatedly, that we never did complex<half> or bfloat16.  Would that be a good match for FFT?
+
+---
+
+## 2026-12-17 -- the direction (agreed)
+
+### Where we start from
+The FFT chapter (ideal_001.md "Fast Fourier Transform (FFT)", 📝) is a sketch, not a spec:
+- Host orchestration: `def-orchestration` is exported from src/package.lisp but has no
+  implementation; `launch-sequential`, `loop-host`, `make-temp-vector` and `copy-final` exist
+  nowhere in src.
+- The tiled soa version calls `load-tile-soa` and `store-complex-soa-tile` (nonexistent), and its
+  index lines are literally `...`.
+- `reverse-bits` is a loop because there is no bit-reverse builtin (`op-bit-reverse` is listed as
+  "not yet" in writing-crisp.md §7).
+- The algorithm is a separate bit-reverse kernel plus one global-memory launch per stage.
+
+It gets rewritten, not finished.
+
+### Decisions
+- **D1. An in-kernel FFT.**  An FFT you call from inside your own kernel, sized to fit a
+  workgroup (roughly 2..4096 points), batched over the grid.  This is the cuFFTDx model.  The
+  point is fusion: load -> FFT -> pointwise work -> inverse FFT -> store, with no trip through
+  global memory in between.
+- **D2. Host-level large N is out of scope.**  Multi-pass / four-step FFTs over global memory
+  are "an exercise left to the reader".  Not planned, not deferred.
+- **D3. A built-in `fft!` / `ifft!` with a semantic VJP.**  A library FFT is threads exchanging
+  values through shared memory or shuffles, which is cross-thread dataflow that A|D cannot see.
+  As a user library it would be refused or silently wrong under `--differentiate`.  A built-in
+  carries its own VJP.  The FFT is linear, so the backward pass is another FFT.  For the
+  unnormalized forward DFT `y = F x` (F_jk = e^(-2*pi*i*jk/N)), with the gradient taken as a
+  struct of two reals (224 D5: g = dL/dRe y + i dL/dIm y), the input gradient is
+  `F^H g = conj(F) g`, the unnormalized inverse DFT of g.  The inverse's VJP is likewise the
+  forward DFT, scaled to match the inverse's normalization.  In general, a transform scaled by
+  s has as its VJP the conjugate transform scaled by the same s.  So under `:ortho` (unitary)
+  the VJP of `fft!` is exactly `ifft!`.  To be pinned by hand-computed VERIFY-AUTODIFF checks.
+- **D4. Two layers.**  Prelude pieces (`fft-butterfly`, twiddle helpers, like
+  src/prelude/complex.crisp) for people writing their own variants.  The built-in for everyone
+  else.
+- **D5. N is a compile-time value** (a template value or constant).  log2 N is known, so the
+  stage loop unrolls.  Power of two first.  *Revised:* most twiddles are NOT compile-time
+  constants, even with N fixed, because they depend on the thread index.  Only those inside a
+  radix-R butterfly are (+-i for radix 4, the 8th roots for radix 8), and those become
+  immediates.  The rest come from a table of N/2 entries emitted as constant data at compile
+  time (16 KB for N=4096 float), computed on the host in double.  That keeps runtime sin/cos (and
+  libdevice on PTX) out of the kernel.  Whether Crisp can emit compiler-owned constant-address-
+  space data today is unverified (open question below).
+- **D6. Algorithm: data in registers, shared memory only for exchange.**  *Revised.*  As
+  cuFFTDx and VkFFT do: each thread holds its radix-R values in registers.  A stage computes, then
+  every thread reads its values, barriers, writes them to their new positions, and barriers.
+  That needs ONE buffer, and since `fft!` is in place it is the user's own tile, so no extra
+  shared memory.  A Stockham ping-pong would need two buffers, which does not fit at large N.
+  The cost is two barriers per exchange instead of one.  This makes Stockham vs Cooley-Tukey
+  mostly moot.  Radix 2 first, then radix 4/8.  The maximum N per element type comes from the
+  shared-memory budget (4096 `(complex double)` is 64 KB in one tile).  A too-large N is a clear
+  compile-time error.
+- **D7. `(complex half)`: storage in 16 bits, compute in fp32** (224 D3 widening).  FFT is
+  memory-bound, so half storage roughly halves the traffic.  Computing in fp16 is ruled out: the
+  error grows with N, and outputs grow up to N times the input against fp16's 65504 maximum.
+  Twiddles stay fp32, and normalization is an explicit option.  `bfloat16` is low priority: its
+  8-bit mantissa is poor for FFT.  It gets no specs of its own unless it comes free from the
+  template.
+- **D8. The operand is a workgroup-local tile, AoS or SoA.**  `(fft! tile)` where the tile is
+  `(make-scratch-vector (complex T) N)` (interleaved: numpy, torch complex64, cuFFT) or
+  `(make-scratch-soa-vector (complex T) N)` (split / planar).  Both already exist in local memory
+  (222 step 7, metal spec 222/13), so users copy global data into a tile of their own shape with
+  no transpose.  One lowering serves both: it goes through the member views (`real~` / `imag~`),
+  which work on both shapes, and 224 made the AoS view cost the same as raw loads.  Tests: AoS is
+  the default for float, plus a few SoA specs.  The lowering's internals (registers, padding) are
+  the compiler's choice.  Power-of-two strides cause bank conflicts in both layouts, and padding
+  is the fix in both.
+- **D9. Workgroup-collective.**  Every thread of the workgroup calls `fft!`, with barriers inside.
+  The workgroup size must be known at compile time.  The lowering maps the N/R butterflies onto
+  it: threads beyond N/R sit idle, and fewer threads than that loop.  `fft!` under a branch that
+  not every thread takes would deadlock at a barrier, so it is refused, as for `sync-workgroup`.
+  The lowering may specialize small N (subgroup shuffles) without changing the surface form.  A
+  warp-scoped or per-thread form (`:scope`) is deferred.
+- **D10. Normalization and sign follow numpy / PyTorch / cuFFT.**  The forward transform uses
+  e^(-2*pi*i*jk/N); the inverse uses e^(+2*pi*i*jk/N).  `:norm` takes four values:
+  - `:backward` (the default): forward unnormalized, inverse scaled by 1/N;
+  - `:ortho`: 1/sqrt(N) on both;
+  - `:forward`: 1/N on the forward transform, the inverse unnormalized;
+  - `:none`: unnormalized on both.  This suits FNO, where the 1/N folds into the learned weights.
+- **D11. `:batch` is named in the spec now, default 1.**  `:batch B` partitions the workgroup
+  across B FFTs in a B*N tile.  Only `:batch 1` is implemented until step 5's benchmark shows
+  small-N occupancy starvation.  Naming it now avoids an API break later.
+- **D12. Twiddle helpers are exposed** in the prelude (D4): `twiddle`, `fft-butterfly`, and so on.
+  If we find them useful, someone writing a radix-3 or real-input variant will too.  How `fft!`
+  itself gets its twiddles (immediates or a table, D5) is a lowering detail, not a user option.
+
+### Steps
+0. **BUG 192 first, on its own.**  It has nothing to do with FFT lowering.  The host struct must map
+   a 16-bit member to `uint16_t`, encode fp16 on fill, and decode it on print (L0 and CUDA
+   hoists).  That also unblocks the L0 host runs of 223/14 and 223/15.  Fixing it first means
+   `(complex half)` is ready when step 4 arrives.
+   *Done when:* 223/14 and 223/15 run on the L0 host.
+1. **Rewrite the doc chapter as the target.**  Replace ideal_001.md's FFT chapter with the in-kernel
+   design: the `fft!` / `ifft!` forms, their options, the semantic VJP, an example kernel, and the
+   prelude pieces.  Then write the TDD specs in tests/spec/225-fft/ from it, past the ci-stop
+   line until implemented.
+   *Done when:* the chapter reads as a spec (no `...`, no nonexistent forms) and the specs exist.
+2. **`bit-reverse` builtin, and a hand-written FFT with today's Crisp.**  `bit-reverse` is one LLVM
+   intrinsic (llvm.bitreverse: PTX `brev`, SPIR-V `OpBitReverse`).  Then a radix-2 FFT in one
+   workgroup using only existing features (local memory, `sync-workgroup`, unrolled loops,
+   `(complex float)` operators), run on metal against a numpy reference.  This step is a probe:
+   it shows what is missing or awkward before we design the built-in, and gives the built-in a
+   reference to match.  Findings go here.
+   *Done when:* `bit-reverse` has specs on both backends, the hand-written FFT matches numpy on
+   L0 (HOIST-EXPECT), and the gaps it hit are listed.
+3. **Built-in `fft!` / `ifft!`, forward and backward.**  The form, its analysis and lowering
+   (Stockham, radix-2 then higher radix), then the semantic VJP.
+   *Done when:* forward matches numpy on metal for each supported N (`(complex float)` and
+   `(complex double)`), and VERIFY-AUTODIFF passes against the hand-computed gradient for both
+   forms on L0 (CUDA on a pod at the end).
+4. **`(complex half)`** (BUG 192 was fixed in step 0).  This is 224's deferred step 5: storage
+   in 16 bits with fp32 compute (224 D3), through `fft!`.
+   *Done when:* a half `fft!` matches numpy within a stated fp16 tolerance.
+5. **Showcase and benchmark.**  A Fourier Neural Operator spectral layer: FFT -> multiply by learned
+   complex weights -> inverse FFT, fused in one kernel, with gradients checked by
+   VERIFY-AUTODIFF.  Benchmark against cuFFTDx and batched cuFFT on NVIDIA, and against oneMKL in
+   Docker on Intel.
+   *Done when:* the FNO layer passes forward and VERIFY-AUTODIFF on metal, and the numbers are
+   written here.
+
+Later (not this endeavour): real-to-complex input (`rfft`, what ML mostly uses), 2D,
+non-power-of-two sizes.
+
+### Settled 2026-12-17, after review
+Gemini's comments plus our discussion settled these:
+- who participates -> D9;
+- normalization and sign -> D10;
+- batching -> D11;
+- layout -> D8;
+- twiddles -> D5 and D12;
+- step 4's placement -> step 0.
+
+Gemini's 2x-shared-memory concern about Stockham was right as written.  D6 now avoids it.
+
+### Still open
+- **Compiler-owned constant data.**  Can Crisp emit a compile-time table into the constant
+  address space today, on both backends?  D5 depends on it.  If not, it is a sub-step of step 3.
+- **Maximum N per element type, per target.**  It comes from the shared-memory budget (D6), and
+  the numbers need to be set.
+- **Step 0's branch.**  A small branch of its own, or the first commit of 225 (Chris's call).
