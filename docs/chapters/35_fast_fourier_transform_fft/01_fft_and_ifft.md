@@ -14,7 +14,7 @@
 - **N** is the tile's length, known at compile time: a power of two from 2 to 4096.  The tile has
   to fit the workgroup's shared memory; with `--hardware-profile` the usual shared-memory check
   (`:max-shared-memory-per-block`) applies to it like any other scratch.  `fft!` itself takes no
-  extra shared memory.
+  extra shared memory, except on a 16-bit tile (an fp32 exchange buffer of N x 8 bytes).
 - **`T`** is `float`, `double`, `half` or `bfloat16` (see *Precision* below).
 - **`:norm`** chooses where the 1/N goes (see *Conventions*).
 - **`:batch`** is reserved for several FFTs in one tile (B transforms of N points in a B*N tile).

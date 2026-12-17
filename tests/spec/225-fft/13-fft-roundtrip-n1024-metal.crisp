@@ -3,24 +3,27 @@
 ;; HOIST-EXPECT: BUFFER bad: 0
 ;;
 ;; Endeavour 225, step 3.  A large tile (N = 1024, 8 KB of shared memory; 256 threads, 4 points
-;; each): (ifft! (fft! x)) with the default :norm :backward is x.  bad counts
-;; the points that come back off by more than 0.01 (the values reach 1023 + 1023i).
+;; each): fft! then ifft! with the default :norm :backward gives back x.  bad counts the points that
+;; come back off by more than 0.01 (the values reach 1023 + 511.5i).
+;; The input is made IN the kernel from the element index, x[g] = g + (g/2)i (g the index in the
+;; whole vector): the hoist harness gives a global vector only 4 elements, and an fft! on data
+;; the kernel produced is the fused case anyway.  The N = 4 specs (11, 22) copy from global memory.
 
-(def-kernel fft_roundtrip_1024 (zs &out bad)
-  (declare #'((vector (complex float) :address-space :global :align :compact)
-              &out (cell uint :address-space :global))
+(def-kernel fft_roundtrip_1024 (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
            (global-size :set-to 256)
            (local-size :set-to 256))
   (let ((tile (make-scratch-vector (complex float) 1024))
         (t0 (get-local-id 0)))
     (dotimes (r 4)
-      (let ((i (+ t0 (* (to-ulong r) 256ul))))
-        (set! (~ tile i) (~ zs i))))
+      (let ((i (+ t0 (* (to-ulong r) 256ul)))
+            (g (to-float i)))
+        (set! (real~ tile i) g)
+        (set! (imag~ tile i) (* 0.5 g))))
     (fft! tile)
     (ifft! tile)
     (dotimes (r 4)
-      (let ((i (+ t0 (* (to-ulong r) 256ul))))
-        (when (> (+ (abs (- (real~ tile i) (real~ zs i)))
-                    (abs (- (imag~ tile i) (imag~ zs i))))
-                 0.01)
+      (let ((i (+ t0 (* (to-ulong r) 256ul)))
+            (g (to-float i)))
+        (when (> (+ (abs (- (real~ tile i) g)) (abs (- (imag~ tile i) (* 0.5 g)))) 0.01)
           (atomic-add! (~ bad) 1u))))))

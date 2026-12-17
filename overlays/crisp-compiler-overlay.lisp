@@ -326,3 +326,1130 @@
 
 
 (in-package :crisp.compiler)
+
+
+;;;; ======================================================================
+;;;; Endeavour 225, step 2 -- op-bit-reverse.  tests/spec/225-fft/fft.md.
+;;;; Design doc, chapter "Bit twiddling": (op-bit-reverse x) reverses x's bits.
+;;;; ======================================================================
+
+;; src/analysis/ops.lisp
+(defun analyze-225-bit-reverse (expr env context location)
+  "Endeavour 225 (step 2): (op-bit-reverse x) -- the bits of integer X in reverse order (bit 0 swaps
+   with the top bit), the result of X's own type.  ONE instruction: llvm.bitreverse, which is PTX
+   brev.b32 / brev.b64 and SPIR-V OpBitReverse.  The radix-2 FFT's bit-reversed index of i over
+   B bits is (shift-right (op-bit-reverse i) (- width B)) -- the prelude's reverse-index."
+  (let ((args (rest expr)))
+    (unless (= (length args) 1)
+      (error 'crisp-compiler-error
+             :message (format nil "op-bit-reverse takes 1 argument; got ~a" (length args))
+             :source-location location))
+    (let* ((node (analyze-expression (first args) env context (append location (list 1))))
+           (ty (get-single-value-type node)))
+      (unless (%185-int-category-p ty)
+        (error 'crisp-compiler-error
+               :message (format nil "op-bit-reverse: the operand must be an integer; got ~(~a~)" ty)
+               :source-location location))
+      (log:debug "225: op-bit-reverse on a ~(~a~)" ty)
+      (make-semantic-hw-op :op '%225-bit-reverse :type ty :args (list node)
+                           :source-location location))))
+
+;; src/codegen.lisp
+(defmethod %hw-lower ((op (eql '%225-bit-reverse)) builder module arg-vals arg-types result-type)
+  "op-bit-reverse (endeavour 225): llvm.bitreverse.iN.  Behind the same helper as popcount
+   (%185-helper-call): noinline on SPIR-V, where inline integer bodies gave the BMG wrong lanes
+   (BUG 120 family); inlined on PTX."
+  (declare (ignore result-type))
+  (multiple-value-bind (cat bits lanes) (%hw-type-parts (first arg-types))
+    (let ((ity (%hw-int-llvm-type bits lanes))
+          (iname (format nil "llvm.bitreverse.~a" (%hw-intrinsic-suffix cat bits lanes nil))))
+      (log:debug "225: lowering op-bit-reverse to ~a" iname)
+      (%185-helper-call builder module (format nil "__crisp_bitreverse_~(~a~)" (first arg-types)) ity arg-vals
+                        (lambda (b params) (%hw-call b module iname ity params "bitreverse"))))))
+
+;; src/analysis/ops.lisp  (REPLACES %185-register-math-op-analyzers: adds endeavour 225's op-bit-reverse)
+(defun %185-register-math-op-analyzers ()
+  "Registers analyze-185-math-op under every *185-math-op-names* name, in both :crisp-language
+   and :crisp.compiler.  Called from register-ops-analyzers.
+   Endeavour 211: also analyze-211-shift-op under every *211-shift-op-names* name.
+   Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name.
+   Endeavour 225: also analyze-225-bit-reverse under OP-BIT-REVERSE."
+  (let ((cl-pkg (find-package :crisp-language))
+        (cc-pkg (find-package :crisp.compiler)))
+    (dolist (name *185-math-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-185-math-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-185-math-op))
+    ;; P2: the integer bit operations
+    (dolist (name *185-bit-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-185-bit-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-185-bit-op))
+    ;; Endeavour 211: shifts and rotates, count modulo the width
+    (dolist (name *211-shift-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-211-shift-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-211-shift-op))
+    ;; Endeavour 212: the warp votes
+    (dolist (entry *212-vote-op-names*)
+      (setf (gethash (intern (car entry) cl-pkg) *expression-analyzers*) 'analyze-212-vote-op)
+      (setf (gethash (intern (car entry) cc-pkg) *expression-analyzers*) 'analyze-212-vote-op))
+    ;; Endeavour 225: op-bit-reverse
+    (setf (gethash (intern "OP-BIT-REVERSE" cl-pkg) *expression-analyzers*) 'analyze-225-bit-reverse)
+    (setf (gethash (intern "OP-BIT-REVERSE" cc-pkg) *expression-analyzers*) 'analyze-225-bit-reverse))
+  (%register-accum-analyzers))
+
+
+;; src/compiler.lisp
+(defun %225-module-uses-bitreverse-p (module)
+  "Endeavour 225: T if MODULE declares the llvm.bitreverse intrinsic (op-bit-reverse) -- used to add
+   --spirv-ext=+SPV_KHR_bit_instructions only when needed, as %module-uses-coop-matrix-p does for
+   its extension."
+  (let ((fn (crisp.llvm-bindings::llvm-get-first-function module)))
+    (loop until (cffi:null-pointer-p fn) do
+      (let ((name (crisp.llvm-bindings::llvm-get-value-name fn)))
+        (when (and name (search "llvm.bitreverse" name))
+          (log:debug "225: ~a uses llvm.bitreverse -> SPV_KHR_bit_instructions" name)
+          (return-from %225-module-uses-bitreverse-p t)))
+      (setf fn (crisp.llvm-bindings::llvm-get-next-function fn)))
+    nil))
+
+;; src/compiler.lisp  (REPLACES compile-to-spirv: adds SPV_KHR_bit_instructions for op-bit-reverse)
+(defun compile-to-spirv (module output-path &key debug-p)
+  "Compiles an LLVM Module to SPIR-V via opt (full -O3) -> llvm-as -> llvm-spirv."
+  (let* ((base-path (uiop:pathname-directory-pathname output-path))
+         (name (pathname-name output-path))
+         (ll-file     (merge-pathnames (format nil "~a.temp.ll" name) base-path))
+         (ll-opt-file (merge-pathnames (format nil "~a.opt.ll"  name) base-path))
+         (bc-file     (merge-pathnames (format nil "~a.temp.bc" name) base-path))
+         (spv-file output-path))
+    (%remove-dead-array-returning-functions module)
+    (llvm-set-target module "spir64-unknown-unknown")
+    (when (or (%module-uses-native-builtin-p module)
+              (%module-uses-async-copy-builtin-p module))
+      (%emit-opencl-version-metadata module))
+    (let* ((ir (cffi:foreign-string-to-lisp (llvm-print-module-to-string module)))
+           (ir-with-metadata (inject-spir-kernel-metadata ir)))
+      (with-open-file (stream ll-file :direction :output :if-exists :supersede)
+        (write-string ir-with-metadata stream)))
+    (let* ((opt-ok        (%run-opt-pipeline ll-file ll-opt-file +spv-opt-pipeline+))
+           (llvm-as-input (if opt-ok ll-opt-file ll-file)))
+      ;; ARM A: -O3 has just discarded the decorations codegen attached, so put them back on
+      ;; the FINAL address arithmetic.  Inert unless CRISP_CACHE_CONTROL is set.
+      (%inject-cache-control-decorations llvm-as-input)
+      ;; Endeavour 192: :cache hints -> CacheControl{Load,Store}INTEL on the post-opt IR.
+      (%apply-cache-hints-to-ll llvm-as-input :spirv)
+      (let ((tool (resolve-tool-executable "llvm-as")))
+        (run-tool-command
+         (list tool (namestring llvm-as-input) "-o" (namestring bc-file))
+         :log-prefix "[SPIR-V] ")))
+    (let* ((tool (resolve-tool-executable "llvm-spirv"))
+           (debug-flags (if debug-p '("--spirv-debug-info-version=ocl-100") nil))
+           (ext-flags (append '("--spirv-ext=+SPV_EXT_shader_atomic_float_add")
+                              (when (%ll-uses-fp16-atomic-fadd-p
+                                     (if (probe-file ll-opt-file) ll-opt-file ll-file))
+                                '("--spirv-ext=+SPV_EXT_shader_atomic_float16_add"))
+                              ;; Endeavour 175: a FLOAT atomic min/max needs its own extension.
+                              ;; Without it llvm-spirv exits 18 on any kernel using atomic-min! /
+                              ;; atomic-max! on floats -- i.e. every grid-reduce-atomic! with
+                              ;; #'min or #'max.
+                              (when (%175-ll-uses-float-atomic-minmax-p
+                                     (if (probe-file ll-opt-file) ll-opt-file ll-file))
+                                '("--spirv-ext=+SPV_EXT_shader_atomic_float_min_max"))
+                              (when (%module-uses-coop-matrix-p module)
+                                '("--spirv-ext=+SPV_KHR_cooperative_matrix"))
+                              (when (%module-uses-2d-block-io-p module)
+                                '("--spirv-ext=+SPV_INTEL_2d_block_io"))
+                              (when (%module-uses-subgroup-mma-p module)
+                                '("--spirv-ext=+SPV_INTEL_subgroup_matrix_multiply_accumulate"))
+                              (when (%module-uses-split-barrier-p module)
+                                '("--spirv-ext=+SPV_INTEL_split_barrier"))
+                              (when (%module-uses-bfloat-p module)
+                                '("--spirv-ext=+SPV_KHR_bfloat16"))
+                              ;; Endeavour 225: op-bit-reverse -> llvm.bitreverse.  Without this the
+                              ;; translator EMULATES it (a 23-instruction swap network per call);
+                              ;; with it, one OpBitReverse.  The BMG driver accepts it (225 step 2).
+                              (when (%225-module-uses-bitreverse-p module)
+                                '("--spirv-ext=+SPV_KHR_bit_instructions"))
+                              (when (or (and (%cache-control-spec)
+                                             (%module-uses-coop-matrix-p module))
+                                        ;; Endeavour 192: :cache hints decorated the IR.
+                                        (%ll-uses-cache-control-decorations-p
+                                         (if (probe-file ll-opt-file) ll-opt-file ll-file)))
+                                '("--spirv-ext=+SPV_INTEL_cache_controls"))))
+           (flags (append debug-flags ext-flags)))
+      (run-tool-command
+       (append (list tool) flags (list (namestring bc-file) "-o" (namestring spv-file)))
+       :log-prefix "[SPIR-V] "))
+    (unless debug-p
+      (when (probe-file ll-file)     (delete-file ll-file))
+      (when (probe-file ll-opt-file) (delete-file ll-opt-file))
+      (when (probe-file bc-file)     (delete-file bc-file)))
+    (log:info "Generated SPIR-V: ~a" spv-file)))
+
+
+;; src/analysis/core.lisp  (REPLACES %try-parse-typed-literal: a D literal is read as a double, BUG 205)
+(defun %try-parse-typed-literal (expr location)
+  "If EXPR is a symbol whose name matches <integer><suffix> or <number><suffix>,
+   returns a semantic-literal node with the appropriate Crisp type and value.
+   Suffixes (symbols are already upcased by the SBCL reader):
+     BF -> bfloat16   UC -> uchar   UL -> ulong   US -> ushort
+     U  -> uint       S  -> short   L  -> long     C  -> char
+     H  -> half       F  -> float   D  -> double
+   Multi-character suffixes are tested first to avoid BF matching F,
+   UL matching L, etc.  Returns NIL if EXPR does not match."
+  (unless (symbolp expr)
+    (return-from %try-parse-typed-literal nil))
+  ;; Endeavour 219: the bool literals.  TRUE / FALSE are reserved words (a literal wins over any
+  ;; variable of that name).  (A bare T is refused in analyze-expression, only when no variable is
+  ;; named T -- 194/07 binds one.)
+  (let ((name (symbol-name expr)))
+    (cond
+      ((string= name "TRUE")
+       (return-from %try-parse-typed-literal
+         (make-semantic-literal :value-type 'bool :value 1 :source-location location)))
+      ((string= name "FALSE")
+       (return-from %try-parse-typed-literal
+         (make-semantic-literal :value-type 'bool :value 0 :source-location location)))))
+  (let ((name (symbol-name expr)))
+    (flet ((try-int (suffix type)
+             (let ((slen (length suffix)))
+               (when (and (> (length name) slen)
+                          (string= name suffix :start1 (- (length name) slen)))
+                 (let ((num-str (subseq name 0 (- (length name) slen))))
+                   (multiple-value-bind (val end)
+                       (parse-integer num-str :junk-allowed t)
+                     (when (and val (= end (length num-str)))
+                       (log:debug "%try-parse-typed-literal: ~a -> (~a ~a)" name type val)
+                       (make-semantic-literal :value-type type
+                                              :value val
+                                              :source-location location)))))))
+           (try-float (suffix type)
+             (let ((slen (length suffix)))
+               (when (and (> (length name) slen)
+                          (string= name suffix :start1 (- (length name) slen)))
+                 (let* ((num-str (subseq name 0 (- (length name) slen)))
+                        ;; Endeavour 225 (BUG 205): the digits of a D literal are read as a
+                        ;; DOUBLE.  Read with the default format (single-float), 2*pi became
+                        ;; 0d401921FB60000000 -- float precision widened -- for every 1.5d.
+                        (val (ignore-errors
+                               (let ((v (let ((*read-default-float-format*
+                                                (if (eq type 'double) 'double-float
+                                                    *read-default-float-format*)))
+                                          (with-input-from-string (in num-str)
+                                            (read in nil nil)))))
+                                 (when (realp v) v)))))
+                   (when val
+                     (log:debug "%try-parse-typed-literal: ~a -> (~a ~a)" name type val)
+                     (make-semantic-literal :value-type type
+                                            :value val
+                                            :source-location location)))))))
+      ;; Multi-char suffixes first to prevent substring ambiguity
+      (or (try-float "BF" 'bfloat16)
+          (try-int   "UC" 'uchar)
+          (try-int   "UL" 'ulong)
+          (try-int   "US" 'ushort)
+          (try-int   "U"  'uint)
+          (try-int   "S"  'short)
+          (try-int   "L"  'long)
+          (try-int   "C"  'char)
+          (try-float "H"  'half)
+          (try-float "F"  'float)
+          (try-float "D"  'double)))))
+
+
+;; src/compiler.lisp
+(defparameter *225-fft-prelude-forms* (%224-read-prelude "src/prelude/fft.crisp")
+  "Endeavour 225: the forms of src/prelude/fft.crisp (cis, twiddle, fft-butterfly, reverse-index),
+   read at load time.  Evaluated after complex.crisp, which they use.")
+
+;; src/compiler.lisp  (REPLACES %224-register-builtin-complex: also registers the FFT prelude, 225)
+(defun %224-register-builtin-complex ()
+  "Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its
+   function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until
+   instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for
+   the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the
+   struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.
+   Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too."
+  (let ((*package* (find-package :crisp-language)))
+    (handler-bind ((warning #'muffle-warning))
+      (dolist (form *224-complex-prelude-forms*)
+        (eval form))
+      (dolist (form *225-fft-prelude-forms*)
+        (eval form))))
+  ;; Steps 3 / 4: an operator or math function with a struct operand calls S-<word>.
+  (%224-install-struct-operator-dispatch)
+  (log:debug "224: built-in complex registered (~d prelude forms); 225: FFT prelude (~d forms)"
+             (length *224-complex-prelude-forms*) (length *225-fft-prelude-forms*)))
+
+
+;; src/analysis/structs.lisp
+(defun %225-uninstantiated-template-constructor-p (op)
+  "Endeavour 225 (BUG 206): T when OP is MAKE-X%DISPATCH -- the constructor alias of struct template
+   X, which (make-x ...) expands to -- and no overload of it exists yet (no instance of X has been
+   made in this compilation), while X itself is a registered template.  Such a call is a template
+   instantiation waiting for its argument types, not an unknown form."
+  (and (symbolp op)
+       (alexandria:ends-with-subseq "%DISPATCH" (symbol-name op))
+       (null (gethash op *function-table*))
+       (let ((tname (%resolve-template-name op)))
+         (and tname (gethash tname *template-registry*) t))))
+
+;; src/analysis/structs.lisp  (REPLACES analyze-incomplete-type-accessor: BUG 206 pre-step)
+(defun analyze-incomplete-type-accessor (op expr env context location)
+  "Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).
+   Returns a semantic-node (literal) if resolved, or NIL if not applicable.
+
+   Fix: float values now return value-type 'float instead of 'quote.
+   Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access).
+   Endeavour 225 (BUG 206): first, a template struct's constructor before any instance of it
+   (%225-uninstantiated-template-constructor-p) is analyzed as a template function call."
+  ;; Endeavour 225 (BUG 206): (make-complex ...) in a kernel where nothing has instantiated
+  ;; (complex T) yet.  make-complex expands to MAKE-COMPLEX%DISPATCH, whose overloads exist only
+  ;; once an instance does, so analyze-expression's call cases fell through to "Unsupported form".
+  ;; Send it to analyze-function-call, whose type checker instantiates the template from the
+  ;; argument types (ensure-template-instantiation maps the %DISPATCH name back to the template).
+  (when (%225-uninstantiated-template-constructor-p op)
+    (log:debug "225: ~a before any instance of its template -- analyzing as a template call" op)
+    (return-from analyze-incomplete-type-accessor
+      (analyze-function-call op expr env context location)))
+  (let ((op-name (symbol-name op)))
+    (when (and (> (length op-name) 1) (alexandria:ends-with #\~ op-name))
+          (let* ((member-name (intern (string-trim "~" op-name) (symbol-package op)))
+                 (obj-expr (second expr)))
+            (when obj-expr
+                  (let* ((obj-node (analyze-expression obj-expr env context (append location '(1))))
+                         (obj-type (semantic-node-type obj-node)))
+                    ;; Endeavour 222: a member of a soa-vector's element struct.
+                    (let ((soa (%222-soa-member-access op member-name expr obj-type env context location)))
+                      (when soa (return-from analyze-incomplete-type-accessor soa)))
+                    (when (and (consp obj-type) (valid-type-p obj-type))
+                          (let* ((canon (canonicalize-type-specifier obj-type))
+                                 (base (first canon))
+                                 (params (rest canon)))
+                            (log:info "  ObjType: ~s Canon: ~s Params: ~s" obj-type canon params)
+                            (when (or (gethash base *crisp-structs*) (gethash base *crisp-types*))
+                                  (let ((kw (intern (symbol-name member-name) "KEYWORD")))
+                                    (let ((val (getf params kw)))
+                                      (when val
+                                            (cond
+                                             ((keywordp val) (make-semantic-literal :value-type 'keyword :value val :source-location location))
+                                             ((symbolp val)  (make-semantic-literal :value-type 'symbol  :value val :source-location location))
+                                             ((integerp val) (make-semantic-literal :value-type 'int     :value val :source-location location))
+                                             ((floatp val)   (make-semantic-literal :value-type 'float   :value val :source-location location))
+                                             (t (make-semantic-literal :value-type 'quote :value val :source-location location)))))))))))))))
+
+
+;; src/types/validation.lisp
+(defun %225-ensure-template-struct-instantiated (type)
+  "Endeavour 225 (BUG 206): when TYPE is a template struct instance such as (complex float) whose
+   struct is not defined yet -- no parameter or earlier form of the kernel made one -- instantiate
+   it now through %resolve-template-struct-name (as a parameter's type is).  A kernel whose first
+   complex value is a scratch tile, which every fft! kernel can be, otherwise fails: (real~ tile i)
+   is not recognized as a member access.  Anything else, or an instance that exists, is left alone."
+  (when (and (consp type) (symbolp (first type))
+             (ignore-errors (%template-struct-type-spec-p type)))
+    (let ((mangled (ignore-errors (mangle-template-struct-name (first type) (rest type)))))
+      (unless (and mangled (find-struct-definition-by-name mangled))
+        (log:debug "225: instantiating ~s for its first use (a scratch tile)" type)
+        (%resolve-template-struct-name type)))))
+
+;; src/analysis/structs.lisp  (REPLACES analyze-scratch-tensor-expression: BUG 206 pre-step)
+(defun analyze-scratch-tensor-expression (expr env context location)
+  "Analyzes a (make-scratch-{vector,matrix,tensor} ...) expression.
+   Stores canonical-list type in *implicit-arg-map* and size-expr in
+   *implicit-scratch-size-expr-map*.
+   Endeavour 225 (BUG 206): a template-struct element type is instantiated first."
+  (declare (ignore env))
+  (let* ((op (first expr))
+         (args (rest expr)))
+
+    (unless args
+      (error "Malformed ~a form: expected at least a type argument." op))
+
+    (let ((canonical-spec (%scratch-tensor-canonical-spec op args)))
+      (unless canonical-spec
+        (error "Could not resolve type spec for ~a form: ~a" op expr))
+      ;; Endeavour 225 (BUG 206): a tile of a template struct, (complex float), may be the first use
+      ;; of that instance in the kernel; instantiate it now, as a parameter's type would be, or a
+      ;; member access on the tile (real~ tile i) is not recognized.
+      (%225-ensure-template-struct-instantiated (and (consp canonical-spec) (second canonical-spec)))
+
+      ;; Register in *implicit-arg-map* if not already there (single-pass or two-pass pass 2).
+      (let* ((fn-name (compiler-context-current-compiling-function context))
+             (implicit-name (or (compiler-context-current-binding-name context) '__storage))
+             (existing (gethash fn-name *implicit-arg-map*))
+             (size-expr (%extract-scratch-size-expr op args)))
+        (if existing
+            (log:warn "Structs: implicit-arg-map already has entries for ~a: ~a (adding ~a)"
+                      fn-name existing implicit-name)
+            (progn
+              (log:warn "Structs: Detected ~a in ~a (implicit name: ~a, type: ~a, size-expr: ~a)"
+                        op fn-name implicit-name canonical-spec size-expr)
+              (setf (gethash fn-name *implicit-arg-map*)
+                    (list (cons implicit-name canonical-spec)))
+              (when size-expr
+                (setf (gethash implicit-name *implicit-scratch-size-expr-map*) size-expr)))))
+
+      (unless (valid-parameterized-type-p canonical-spec)
+        (error "Failed to instantiate template for ~a (from ~a)" canonical-spec expr))
+
+      (log:debug "analyze-scratch-tensor-expression: ~a -> ~a" op canonical-spec)
+
+      (make-semantic-literal :value-type canonical-spec
+                             :value nil
+                             :source-location location))))
+
+;; src/types/validation.lisp  (REPLACES %check-soa-vector-element: BUG 206 pre-step)
+(defun %check-soa-vector-element (element-type spec)
+  "Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose
+   members are all scalars or small vectors.  An element we cannot resolve yet (a template
+   parameter, a templated struct, a struct registered later) is let through: it is checked
+   again when the type is used.
+   Endeavour 225 (BUG 206): a template-struct element is instantiated first, so it resolves."
+  ;; Endeavour 225 (BUG 206): a template-struct element, (complex float), is instantiated here --
+  ;; make-scratch-soa-vector (a macro) calls this first, before it lays the struct out.
+  (%225-ensure-template-struct-instantiated element-type)
+  (let* ((resolved (if (symbolp element-type)
+                       (or (ignore-errors (resolve-type-alias element-type)) element-type)
+                       element-type))
+         (entry    (and (symbolp resolved) (%soa-type-entry resolved)))
+         (category (and entry (crisp-type-category entry))))
+    (log:debug "222: soa-vector element ~s -> ~s category ~s" element-type resolved category)
+    (cond
+      ((null entry) nil)
+      ((eq category :struct) (%check-soa-vector-members resolved spec))
+      (t
+       (error 'crisp-compiler-error
+              :message (format nil "soa-vector element type must be a def-struct: ~(~a~) is ~a, in ~a"
+                               element-type
+                               (case category
+                                 (:record "a def-record")
+                                 (:device-vector "a small vector")
+                                 ((:float :signed-int :unsigned-int) "a scalar")
+                                 (t "not a struct"))
+                               (let ((*package* (find-package :crisp-language)))
+                                 (string-downcase (write-to-string spec :pretty nil)))))))))
+
+
+;; src/autodiff.lisp  (REPLACES %185-math-backward: OP-BIT-REVERSE joins the integer ops, endeavour 225)
+(defun %185-math-backward (v expr emit-fn local-adj-fn)
+  "Backward rules for the endeavour-185 P1 ops, matched by NAME.  Returns T when EXPR is one of
+   them (the clause handled it), else NIL.
+   Endeavour 206: %mf-block-scale is a constant and %mf-ste is straight-through."
+  (flet ((local-adj (x) (funcall local-adj-fn x))
+         (emit (x) (funcall emit-fn x))
+         (sym (n) (%185-crisp-sym n)))
+    (let ((op (car expr)))
+      (cond
+        ;; Endeavour 206: (%mf-block-scale ..) is a constant; (%mf-ste NAME X SV) passes V's adjoint to X.
+        ((%185-op-named-p op "%MF-BLOCK-SCALE") t)
+        ((%185-op-named-p op "%MF-STE")
+         (let ((x (third expr)))
+           (when (symbolp x)
+             (funcall emit-fn `(set! ,(funcall local-adj-fn x)
+                                     (+ ,(funcall local-adj-fn x) ,(funcall local-adj-fn v)))))
+           t))
+        ((and (%qint-narrowing-target op) (= (length expr) 2)) ; endeavour 205: a raw cast truncates
+         (when (symbolp (cadr expr))           ; here, not the skip list: q-int ends in INT, a silent zero
+           (error 'crisp-compiler-error
+                  :message (format nil "(~(~a~) ~(~a~)): a raw cast has no gradient.  Use (~(~a~) x scale) or (~(~a~) acc multiplier)."
+                                   op (cadr expr) op op)))
+         t)
+        ((or (%185-op-named-p op "MAX") (%185-op-named-p op "MIN")) ; endeavour 205: follows the winner
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v))
+                (ge (%185-crisp-sym ">=")) (lt (%185-crisp-sym "<"))
+                (if-sym (%185-crisp-sym "IF"))
+                (a-wins (if (%185-op-named-p op "MAX") `(,ge ,a ,b) `(,lt ,a ,b)))
+                (a-share `(%q-raw-float (,if-sym ,a-wins 1 0) ,v-adj))
+                (b-share `(%q-raw-float (,if-sym ,a-wins 0 1) ,v-adj)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* ,a-share ,v-adj)))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) (* ,b-share ,v-adj)))))
+           t))
+        ((and (%qint-narrowing-target op) (= (length expr) 3)) ; endeavour 205: straight-through
+         (let ((x (cadr expr)) (y (caddr expr)) (q (%qint-narrowing-target op)) (v-adj (local-adj v)))
+           (when (symbolp x)
+             (emit `(set! ,(local-adj x) (+ ,(local-adj x) (* (%q-ste :value ,q ,x ,y) ,v-adj)))))
+           (when (symbolp y)
+             (emit `(set! ,(local-adj y) (+ ,(local-adj y) (* (%q-ste :scale ,q ,x ,y) ,v-adj)))))
+           t))
+        ((and (%185-op-named-p op "TO-FLOAT") (= (length expr) 3)) ; endeavour 205: scale * q is exact
+         (let ((q (cadr expr)) (s (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp q) (emit `(set! ,(local-adj q) (+ ,(local-adj q) (* ,s ,v-adj)))))
+           (when (symbolp s) (emit `(set! ,(local-adj s) (+ ,(local-adj s) (* (%q-raw-float ,q ,s) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "SQRT")            ; d/da sqrt(a) = 0.5 / sqrt(a)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (/ 0.5 (,(sym "SQRT") ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "RSQRT")           ; d/da a^-1/2 = -0.5 rsqrt(a) / a
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* -0.5 (/ (,(sym "RSQRT") ,a) ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "TANH")            ; d/da tanh(a) = 1 - tanh(a)^2
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (- 1.0 (* (,(sym "TANH") ,a) (,(sym "TANH") ,a))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "ERF")             ; d/da erf(a) = 2/sqrt(pi) exp(-a^2)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* 1.1283791670955126 (exp (- 0.0 (* ,a ,a)))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "EXP2")            ; d/da 2^a = ln2 2^a
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* 0.6931471805599453 (,(sym "EXP2") ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "ABS")             ; d/da |a| = sign(a)  (0 at 0)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a)
+                                            (* (- (to-float (> ,a 0.0)) (to-float (< ,a 0.0))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "CLAMP")           ; x passes through inside [lo,hi]; lo below; hi above
+         (destructuring-bind (x lo hi) (cdr expr)
+           (let ((v-adj (local-adj v)))
+             (when (symbolp x)
+               (emit `(set! ,(local-adj x) (+ ,(local-adj x) (* (to-float (* (>= ,x ,lo) (<= ,x ,hi))) ,v-adj)))))
+             (when (symbolp lo)
+               (emit `(set! ,(local-adj lo) (+ ,(local-adj lo) (* (to-float (< ,x ,lo)) ,v-adj)))))
+             (when (symbolp hi)
+               (emit `(set! ,(local-adj hi) (+ ,(local-adj hi) (* (to-float (> ,x ,hi)) ,v-adj)))))
+             t)))
+        ((%185-op-named-p op "+!")              ; endeavour 203: on the basic types +! is +
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) ,v-adj))))
+           t))
+        ((%185-op-named-p op "-!")              ; endeavour 203: on the basic types -! is -
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (- ,(local-adj b) ,v-adj))))
+           t))
+        ((%185-op-named-p op "WIDEN")           ; endeavour 203: the identity on basic types
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           t))
+        ((%185-op-named-p op "*!")              ; D6: *! is *
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (%q-raw-float ,b ,v-adj) ,v-adj)))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) (* (%q-raw-float ,a ,v-adj) ,v-adj)))))
+           t))
+        ;; P2 + P0: integer results carry no gradient -- the bit operations, and floor / ceil /
+        ;; round (float -> int rounding is piecewise constant: derivative 0 almost everywhere).
+        ((some (lambda (n) (%185-op-named-p op n))
+               '("ASH" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "POPCOUNT" "FLOOR" "CEIL" "ROUND" "TO-SAT"
+                 "SHIFT-LEFT" "SHIFT-RIGHT" "ROTATE-LEFT" "ROTATE-RIGHT"     ; endeavour 211
+                 "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"                  ; endeavour 212: a mask / a 0-1 int
+                 "OP-BIT-REVERSE"))                                     ; endeavour 225: a permuted integer
+         t)
+        (t nil)))))
+
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 (BUGs 203, 204) -- A|D of member accesses on struct scratch tiles.
+;;;; 223 splits a scratch soa-vector of a struct into one scratch VECTOR per member before the
+;;;; backward walk.  The same split serves an AoS tile (make-scratch-vector S n): scratch is
+;;;; private to the kernel, so the backward kernel may lay it out as it likes.  And a template
+;;;; struct, (complex float), is resolved to its instance struct so it qualifies too.
+;;;; ----------------------------------------------------------------------
+
+;; src/autodiff.lisp
+(defun %225-scratch-struct-name (type)
+  "Endeavour 225 (BUGs 203, 204): the def-struct symbol a scratch tile of element TYPE holds -- TYPE
+   itself when it names a struct, or the instance struct (COMPLEX_FLOAT) of a template instance
+   such as (complex float), instantiated on demand (BUG 206) -- or NIL when TYPE is not a struct
+   (float, ulong, :match-workgroup-size, ...)."
+  (cl:cond
+    ((and (symbolp type) type (not (keywordp type))
+          (ignore-errors (find-struct-definition-by-name type)))
+     type)
+    ((and (consp type) (symbolp (first type))
+          (ignore-errors (%template-struct-type-spec-p type)))
+     (%225-ensure-template-struct-instantiated type)
+     (let ((m (ignore-errors (mangle-template-struct-name (first type) (rest type)))))
+       (and m (ignore-errors (find-struct-definition-by-name m)) m)))
+    (t nil)))
+
+;; src/autodiff.lisp  (REPLACES %223-scratch-soa-ctor-parts: AoS tiles and template structs, 225)
+(defun %223-scratch-soa-ctor-parts (form)
+  "Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --
+   (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion
+   (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL.
+   Endeavour 225: also an AoS scratch tile of a struct, (make-scratch-vector S N [:address-space
+   AS]) (BUG 203), and S a template instance such as (complex float), returned as its instance
+   struct COMPLEX_FLOAT (BUG 204) -- %225-scratch-struct-name.  A make-scratch-vector of a scalar
+   is not a struct tile and stays NIL."
+  (when (and (consp form) (symbolp (car form)) (car form))
+    (let ((head (symbol-name (car form))))
+      (cl:cond
+        ((and (or (string= head "MAKE-SCRATCH-SOA-VECTOR")
+                  (string= head "MAKE-SCRATCH-VECTOR"))          ; 225: the AoS tile
+              (consp (cdr form)) (consp (cddr form))
+              (integerp (third form)))
+         (let ((struct (%225-scratch-struct-name (second form)))
+               (as (or (getf (cdddr form) :address-space) :local)))
+           (when struct
+             (log:debug "225: scratch tile ~s of ~s -> struct ~s" head (second form) struct)
+             (values struct (third form) as))))
+        ((and (string= head "%SOA-OVER-SCRATCH")
+              (= (length form) 5)
+              (keywordp (third form)) (integerp (fourth form)))
+         (let ((struct (%225-scratch-struct-name (second form))))
+           (when struct
+             (values struct (fourth form) (third form)))))
+        (t nil)))))
+
+
+;; src/metadata.lisp  (REPLACES collect-kernel-dependencies: implicit scratch param types too, 225)
+(defun collect-kernel-dependencies (kernel-names)
+  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
+   declared parameter types reach, for the .metacrisp.
+
+   Endeavour 220: after the original walk, every specialization of a templated alias in a declared
+   parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
+   name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
+   Endeavour 225 (BUG 203): the kernels' implicit scratch params are walked too, so a struct used only
+   as a scratch tile's element is listed."
+  (let ((used-aliases (make-hash-table :test 'eq))
+        (used-structs (make-hash-table :test 'eq))
+        (seen-types (make-hash-table :test 'equal))
+        (work-list nil))
+
+    (dolist (k-name kernel-names)
+      (let ((sigs (gethash k-name *function-table*)))
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (let ((t-spec (if (consp param-pair) (cdr param-pair) param-pair)))
+                  (push t-spec work-list)))
+              (dolist (sig sigs)
+                (dolist (param-def (function-signature-parameters sig))
+                  (let ((param-type (parameter-def-type param-def)))
+                    (push param-type work-list)))))))
+      ;; Endeavour 225 (BUG 203): the types of the kernel's IMPLICIT scratch params too.  A struct used
+      ;; only as a scratch tile's element -- (make-scratch-vector sample 4) -- reached no declared
+      ;; type, so :structs omitted it and nothing on the host could size the tile.
+      (dolist (entry (gethash k-name *implicit-arg-map*))
+        (when (and (consp entry) (cdr entry))
+          (log:debug "225: ~a implicit param ~a : ~s -> struct collection" k-name (car entry) (cdr entry))
+          (push (cdr entry) work-list))))
+
+    (loop while work-list do
+            (let ((type-spec (pop work-list)))
+              (unless (gethash type-spec seen-types)
+                (setf (gethash type-spec seen-types) t)
+                (when (and (symbolp type-spec) (string-equal (symbol-name type-spec) "&OUT")))
+                (cond
+                 ((symbolp type-spec)
+                   ;; Handle type aliases (def-type)
+                   (let ((target (gethash type-spec *crisp-type-aliases*)))
+                     (when target
+                           (setf (gethash type-spec used-aliases) t)
+                           (push target work-list)))
+
+                   ;; Resolve derived types to their base type for struct lookup
+                   ;; This ensures the base struct is included in metadata, not the derived type
+                   (let* ((base-type (get-type-base type-spec))
+                          ;; Package-agnostic struct lookup
+                          (def-direct (gethash base-type *crisp-structs*))
+                          (def-alt (when (and (not def-direct) (symbolp base-type))
+                                     (gethash (intern (symbol-name base-type)
+                                                      (find-package :crisp-language))
+                                              *crisp-structs*)))
+                          (def (or def-direct def-alt))
+                          ;; Use the actual key that was found
+                          (struct-key (if def-direct base-type
+                                        (intern (symbol-name base-type)
+                                                (find-package :crisp-language)))))
+                     (when def
+                           ;; Register the BASE struct, not the derived type
+                           (setf (gethash struct-key used-structs) t)
+                           (loop for (name m-type) in (crisp-struct-definition-members def)
+                                 do (push m-type work-list)))))
+                 ((consp type-spec)
+                   (dolist (sub (rest type-spec))
+                     (push sub work-list))
+                   (let* ((canon (canonicalize-type-specifier type-spec))
+                          (base (first canon))
+                          (args (rest canon)))
+                     (when (symbolp base)
+                           (let ((mangled (mangle-template-struct-name base args)))
+                             (when (and (gethash mangled *crisp-structs*)
+                                        (not (string-equal (symbol-name mangled) "STORAGE"))
+                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled)))
+                                        ;; Endeavour 222: a soa-vector is a storage handle, not a user
+                                        ;; record -- its element struct is reached through its arguments.
+                                        (not (alexandria:starts-with-subseq "SOA-VECTOR_" (symbol-name mangled))))
+                                   (push mangled work-list))))))))))
+    ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
+    (labels ((visit (spec)
+               (cond
+                 ((%220-template-alias-application-p spec)
+                  (let ((name (%220-name-template-alias-applications spec)))
+                    (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
+                    (setf (gethash name used-aliases) t)))
+                 ((consp spec) (mapc #'visit spec)))))
+      (dolist (k-name kernel-names)
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (visit (if (consp param-pair) (cdr param-pair) param-pair)))
+              (dolist (sig (gethash k-name *function-table*))
+                (dolist (param-def (function-signature-parameters sig))
+                  (visit (parameter-def-type param-def))))))))
+    (values used-aliases used-structs)))
+
+
+;; src/metadata.lisp  (REPLACES collect-kernel-dependencies -- the LIVE copy: implicit params from the signature, 225)
+(defun collect-kernel-dependencies (kernel-names)
+  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
+   declared parameter types reach, for the .metacrisp.
+
+   Endeavour 220: after the original walk, every specialization of a templated alias in a declared
+   parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
+   name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
+   Endeavour 225 (BUG 203): the kernels' implicit scratch params are walked too, so a struct used only
+   as a scratch tile's element is listed."
+  (let ((used-aliases (make-hash-table :test 'eq))
+        (used-structs (make-hash-table :test 'eq))
+        (seen-types (make-hash-table :test 'equal))
+        (work-list nil))
+
+    (dolist (k-name kernel-names)
+      (let ((sigs (gethash k-name *function-table*)))
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (let ((t-spec (if (consp param-pair) (cdr param-pair) param-pair)))
+                  (push t-spec work-list)))
+              (dolist (sig sigs)
+                (dolist (param-def (function-signature-parameters sig))
+                  (let ((param-type (parameter-def-type param-def)))
+                    (push param-type work-list)))))))
+      ;; Endeavour 225 (BUG 203): the types of the kernel's IMPLICIT scratch params too.  A struct used
+      ;; only as a scratch tile's element -- (make-scratch-vector sample 4) -- reached no declared
+      ;; type, so :structs omitted it and nothing on the host could size the tile.
+      ;; (The signature's implicit params, the source metadata's :implicit-params is written from.)
+      (dolist (sig (gethash k-name *function-table*))
+        (dolist (pd (function-signature-implicit-parameters sig))
+          (let ((ty (parameter-def-type pd)))
+            (when ty
+              (log:debug "225: ~a implicit param ~a : ~s -> struct collection"
+                         k-name (parameter-def-name pd) ty)
+              (push ty work-list))))))
+
+    (loop while work-list do
+            (let ((type-spec (pop work-list)))
+              (unless (gethash type-spec seen-types)
+                (setf (gethash type-spec seen-types) t)
+                (when (and (symbolp type-spec) (string-equal (symbol-name type-spec) "&OUT")))
+                (cond
+                 ((symbolp type-spec)
+                   ;; Handle type aliases (def-type)
+                   (let ((target (gethash type-spec *crisp-type-aliases*)))
+                     (when target
+                           (setf (gethash type-spec used-aliases) t)
+                           (push target work-list)))
+
+                   ;; Resolve derived types to their base type for struct lookup
+                   ;; This ensures the base struct is included in metadata, not the derived type
+                   (let* ((base-type (get-type-base type-spec))
+                          ;; Package-agnostic struct lookup
+                          (def-direct (gethash base-type *crisp-structs*))
+                          (def-alt (when (and (not def-direct) (symbolp base-type))
+                                     (gethash (intern (symbol-name base-type)
+                                                      (find-package :crisp-language))
+                                              *crisp-structs*)))
+                          (def (or def-direct def-alt))
+                          ;; Use the actual key that was found
+                          (struct-key (if def-direct base-type
+                                        (intern (symbol-name base-type)
+                                                (find-package :crisp-language)))))
+                     (when def
+                           ;; Register the BASE struct, not the derived type
+                           (setf (gethash struct-key used-structs) t)
+                           (loop for (name m-type) in (crisp-struct-definition-members def)
+                                 do (push m-type work-list)))))
+                 ((consp type-spec)
+                   (dolist (sub (rest type-spec))
+                     (push sub work-list))
+                   (let* ((canon (canonicalize-type-specifier type-spec))
+                          (base (first canon))
+                          (args (rest canon)))
+                     (when (symbolp base)
+                           (let ((mangled (mangle-template-struct-name base args)))
+                             (when (and (gethash mangled *crisp-structs*)
+                                        (not (string-equal (symbol-name mangled) "STORAGE"))
+                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled)))
+                                        ;; Endeavour 222: a soa-vector is a storage handle, not a user
+                                        ;; record -- its element struct is reached through its arguments.
+                                        (not (alexandria:starts-with-subseq "SOA-VECTOR_" (symbol-name mangled))))
+                                   (push mangled work-list))))))))))
+    ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
+    (labels ((visit (spec)
+               (cond
+                 ((%220-template-alias-application-p spec)
+                  (let ((name (%220-name-template-alias-applications spec)))
+                    (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
+                    (setf (gethash name used-aliases) t)))
+                 ((consp spec) (mapc #'visit spec)))))
+      (dolist (k-name kernel-names)
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (visit (if (consp param-pair) (cdr param-pair) param-pair)))
+              (dolist (sig (gethash k-name *function-table*))
+                (dolist (param-def (function-signature-parameters sig))
+                  (visit (parameter-def-type param-def))))))))
+    (values used-aliases used-structs)))
+
+
+;; src/metadata.lisp  (REPLACES collect-kernel-dependencies -- the LIVE copy: implicit tiles' ELEMENT types only, 225)
+(defun collect-kernel-dependencies (kernel-names)
+  "Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their
+   declared parameter types reach, for the .metacrisp.
+
+   Endeavour 220: after the original walk, every specialization of a templated alias in a declared
+   parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
+   name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
+   needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
+   Endeavour 225 (BUG 203): the kernels' implicit scratch params are walked too, so a struct used only
+   as a scratch tile's element is listed."
+  (let ((used-aliases (make-hash-table :test 'eq))
+        (used-structs (make-hash-table :test 'eq))
+        (seen-types (make-hash-table :test 'equal))
+        (work-list nil))
+
+    (dolist (k-name kernel-names)
+      (let ((sigs (gethash k-name *function-table*)))
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (let ((t-spec (if (consp param-pair) (cdr param-pair) param-pair)))
+                  (push t-spec work-list)))
+              (dolist (sig sigs)
+                (dolist (param-def (function-signature-parameters sig))
+                  (let ((param-type (parameter-def-type param-def)))
+                    (push param-type work-list)))))))
+      ;; Endeavour 225 (BUG 203): the types of the kernel's IMPLICIT scratch params too.  A struct used
+      ;; only as a scratch tile's element -- (make-scratch-vector sample 4) -- reached no declared
+      ;; type, so :structs omitted it and nothing on the host could size the tile.
+      ;; (The signature's implicit params, the source metadata's :implicit-params is written from.)
+      (dolist (sig (gethash k-name *function-table*))
+        (dolist (pd (function-signature-implicit-parameters sig))
+          ;; Only the tile's ELEMENT type: the tile's own tensor / storage records are not the
+          ;; host's business (the hoists skip TENSOR_ / STORAGE_ records anyway), and listing them
+          ;; would change the metadata of every kernel with a scratch tile.
+          (let* ((ty (parameter-def-type pd))
+                 (elem (and (consp ty) (second ty))))
+            (when elem
+              (log:debug "225: ~a implicit param ~a : element ~s -> struct collection"
+                         k-name (parameter-def-name pd) elem)
+              (push elem work-list))))))
+
+    (loop while work-list do
+            (let ((type-spec (pop work-list)))
+              (unless (gethash type-spec seen-types)
+                (setf (gethash type-spec seen-types) t)
+                (when (and (symbolp type-spec) (string-equal (symbol-name type-spec) "&OUT")))
+                (cond
+                 ((symbolp type-spec)
+                   ;; Handle type aliases (def-type)
+                   (let ((target (gethash type-spec *crisp-type-aliases*)))
+                     (when target
+                           (setf (gethash type-spec used-aliases) t)
+                           (push target work-list)))
+
+                   ;; Resolve derived types to their base type for struct lookup
+                   ;; This ensures the base struct is included in metadata, not the derived type
+                   (let* ((base-type (get-type-base type-spec))
+                          ;; Package-agnostic struct lookup
+                          (def-direct (gethash base-type *crisp-structs*))
+                          (def-alt (when (and (not def-direct) (symbolp base-type))
+                                     (gethash (intern (symbol-name base-type)
+                                                      (find-package :crisp-language))
+                                              *crisp-structs*)))
+                          (def (or def-direct def-alt))
+                          ;; Use the actual key that was found
+                          (struct-key (if def-direct base-type
+                                        (intern (symbol-name base-type)
+                                                (find-package :crisp-language)))))
+                     (when def
+                           ;; Register the BASE struct, not the derived type
+                           (setf (gethash struct-key used-structs) t)
+                           (loop for (name m-type) in (crisp-struct-definition-members def)
+                                 do (push m-type work-list)))))
+                 ((consp type-spec)
+                   (dolist (sub (rest type-spec))
+                     (push sub work-list))
+                   (let* ((canon (canonicalize-type-specifier type-spec))
+                          (base (first canon))
+                          (args (rest canon)))
+                     (when (symbolp base)
+                           (let ((mangled (mangle-template-struct-name base args)))
+                             (when (and (gethash mangled *crisp-structs*)
+                                        (not (string-equal (symbol-name mangled) "STORAGE"))
+                                        (not (alexandria:starts-with-subseq "CELL_" (symbol-name mangled)))
+                                        ;; Endeavour 222: a soa-vector is a storage handle, not a user
+                                        ;; record -- its element struct is reached through its arguments.
+                                        (not (alexandria:starts-with-subseq "SOA-VECTOR_" (symbol-name mangled))))
+                                   (push mangled work-list))))))))))
+    ;; Endeavour 220: name each specialization in a declared parameter type, and mark the name used.
+    (labels ((visit (spec)
+               (cond
+                 ((%220-template-alias-application-p spec)
+                  (let ((name (%220-name-template-alias-applications spec)))
+                    (log:debug "220: ~a uses specialization ~s -> ~a" kernel-names spec name)
+                    (setf (gethash name used-aliases) t)))
+                 ((consp spec) (mapc #'visit spec)))))
+      (dolist (k-name kernel-names)
+        (let ((declared-types (gethash k-name *kernel-declared-signatures*)))
+          (if declared-types
+              (dolist (param-pair declared-types)
+                (visit (if (consp param-pair) (cdr param-pair) param-pair)))
+              (dolist (sig (gethash k-name *function-table*))
+                (dolist (param-def (function-signature-parameters sig))
+                  (visit (parameter-def-type param-def))))))))
+    (values used-aliases used-structs)))
+
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225, step 2 -- the compile-time constant table (design doc, FFT chapter, "How it is
+;;;; lowered": fft!'s twiddles live in constant memory).  An INTERNAL form for now -- fft! will
+;;;; emit its tables directly; this is the probe that the mechanism works on both targets.
+;;;; ----------------------------------------------------------------------
+
+;; src/analysis/ops.lisp
+(defun analyze-225-const-table-ref (expr env context location)
+  "Endeavour 225 (step 2): (%225-const-table-ref i v0 v1 ...) -- element I (a ulong) of the table of
+   the float or double LITERALS v0 v1 ..., stored as an initialized constant in the target's
+   constant address space (PTX .const, SPIR-V UniformConstant).  Internal: fft!'s twiddle table is
+   the user.  The result has the literals' type."
+  (destructuring-bind (op idx &rest vals) expr
+    (declare (ignore op))
+    (unless vals
+      (error 'crisp-compiler-error :message "%225-const-table-ref needs at least one value"
+                                   :source-location location))
+    (let* ((inode (analyze-expression idx env context (append location (list 1))))
+           (vnodes (loop for v in vals for k from 2
+                         collect (analyze-expression v env context (append location (list k)))))
+           (ty (get-single-value-type (first vnodes))))
+      (unless (eq (get-single-value-type inode) 'ulong)
+        (error 'crisp-compiler-error
+               :message (format nil "%225-const-table-ref: the index must be a ulong; got ~(~a~)"
+                                (get-single-value-type inode))
+               :source-location location))
+      (unless (and (member ty '(float double))
+                   (every (lambda (n) (and (semantic-literal-p n) (eq (get-single-value-type n) ty)))
+                          vnodes))
+        (error 'crisp-compiler-error
+               :message "%225-const-table-ref: the values must be float or double literals, all one type"
+               :source-location location))
+      (log:debug "225: constant table of ~d ~(~a~)" (length vnodes) ty)
+      (make-semantic-hw-op :op '%225-const-table-ref :type ty :args (cons inode vnodes)
+                           :source-location location))))
+
+(defvar *225-const-table-counter* 0
+  "Endeavour 225: names the module's constant tables __crisp_const_table_<n>.")
+
+;; src/codegen.lisp
+(defmethod %hw-lower ((op (eql '%225-const-table-ref)) builder module arg-vals arg-types result-type)
+  "Endeavour 225: a load of element ARG-VALS[0] (a ulong) from an internal, constant, initialized global
+   [N x T] holding the constants ARG-VALS[1..] -- in address space 4 on PTX (.const) and 2 on SPIR-V
+   (UniformConstant), the targets' constant memory.  Read-only, broadcast-friendly, and needs no
+   kernel argument: the table travels with the module."
+  (declare (ignore arg-types result-type))
+  (let* ((idx (first arg-vals))
+         (consts (rest arg-vals))
+         (n (length consts))
+         (elem (llvm-type-of (first consts)))
+         (arr-ty (crisp.llvm-bindings:llvm-array-type elem n))
+         (as (if (eq *target-backend* :ptx) 4 2))
+         (name (format nil "__crisp_const_table_~d" (incf *225-const-table-counter*)))
+         (g (crisp.llvm-bindings:llvm-add-global-in-addrspace module arr-ty name as)))
+    (cffi:with-foreign-object (vals :pointer n)
+      (loop for c in consts for k from 0 do (setf (cffi:mem-aref vals :pointer k) c))
+      (crisp.llvm-bindings:llvm-set-initializer g (crisp.llvm-bindings::llvm-const-array2 elem vals n)))
+    (crisp.llvm-bindings::llvm-set-global-constant g 1)
+    (crisp.llvm-bindings:llvm-set-linkage g 8)                      ; internal
+    (crisp.llvm-bindings::llvm-set-alignment g 16)
+    (log:debug "225: ~a = [~d x ~a] in addrspace ~d" name n (if (eq elem (llvm-float-type)) "float" "T") as)
+    (cffi:with-foreign-object (ix :pointer 2)
+      (setf (cffi:mem-aref ix :pointer 0) (llvm-const-int (llvm-int64-type) 0 0)
+            (cffi:mem-aref ix :pointer 1) idx)
+      (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
+        (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))
+
+;; src/analysis/ops.lisp  (REPLACES %185-register-math-op-analyzers -- the LIVE copy: + %225-const-table-ref)
+(defun %185-register-math-op-analyzers ()
+  "Registers analyze-185-math-op under every *185-math-op-names* name, in both :crisp-language
+   and :crisp.compiler.  Called from register-ops-analyzers.
+   Endeavour 211: also analyze-211-shift-op under every *211-shift-op-names* name.
+   Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name.
+   Endeavour 225: also analyze-225-bit-reverse under OP-BIT-REVERSE, and analyze-225-const-table-ref
+   under %225-CONST-TABLE-REF."
+  (let ((cl-pkg (find-package :crisp-language))
+        (cc-pkg (find-package :crisp.compiler)))
+    (dolist (name *185-math-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-185-math-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-185-math-op))
+    ;; P2: the integer bit operations
+    (dolist (name *185-bit-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-185-bit-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-185-bit-op))
+    ;; Endeavour 211: shifts and rotates, count modulo the width
+    (dolist (name *211-shift-op-names*)
+      (setf (gethash (intern name cl-pkg) *expression-analyzers*) 'analyze-211-shift-op)
+      (setf (gethash (intern name cc-pkg) *expression-analyzers*) 'analyze-211-shift-op))
+    ;; Endeavour 212: the warp votes
+    (dolist (entry *212-vote-op-names*)
+      (setf (gethash (intern (car entry) cl-pkg) *expression-analyzers*) 'analyze-212-vote-op)
+      (setf (gethash (intern (car entry) cc-pkg) *expression-analyzers*) 'analyze-212-vote-op))
+    ;; Endeavour 225: op-bit-reverse
+    (setf (gethash (intern "OP-BIT-REVERSE" cl-pkg) *expression-analyzers*) 'analyze-225-bit-reverse)
+    (setf (gethash (intern "OP-BIT-REVERSE" cc-pkg) *expression-analyzers*) 'analyze-225-bit-reverse)
+    ;; Endeavour 225: the internal compile-time constant table (fft!'s twiddles)
+    (setf (gethash (intern "%225-CONST-TABLE-REF" cl-pkg) *expression-analyzers*) 'analyze-225-const-table-ref)
+    (setf (gethash (intern "%225-CONST-TABLE-REF" cc-pkg) *expression-analyzers*) 'analyze-225-const-table-ref))
+  (%register-accum-analyzers))
+
+;; src/autodiff.lisp  (REPLACES %185-math-backward -- the LIVE copy: + %225-CONST-TABLE-REF)
+(defun %185-math-backward (v expr emit-fn local-adj-fn)
+  "Backward rules for the endeavour-185 P1 ops, matched by NAME.  Returns T when EXPR is one of
+   them (the clause handled it), else NIL.
+   Endeavour 206: %mf-block-scale is a constant and %mf-ste is straight-through."
+  (flet ((local-adj (x) (funcall local-adj-fn x))
+         (emit (x) (funcall emit-fn x))
+         (sym (n) (%185-crisp-sym n)))
+    (let ((op (car expr)))
+      (cond
+        ;; Endeavour 206: (%mf-block-scale ..) is a constant; (%mf-ste NAME X SV) passes V's adjoint to X.
+        ((%185-op-named-p op "%MF-BLOCK-SCALE") t)
+        ((%185-op-named-p op "%MF-STE")
+         (let ((x (third expr)))
+           (when (symbolp x)
+             (funcall emit-fn `(set! ,(funcall local-adj-fn x)
+                                     (+ ,(funcall local-adj-fn x) ,(funcall local-adj-fn v)))))
+           t))
+        ((and (%qint-narrowing-target op) (= (length expr) 2)) ; endeavour 205: a raw cast truncates
+         (when (symbolp (cadr expr))           ; here, not the skip list: q-int ends in INT, a silent zero
+           (error 'crisp-compiler-error
+                  :message (format nil "(~(~a~) ~(~a~)): a raw cast has no gradient.  Use (~(~a~) x scale) or (~(~a~) acc multiplier)."
+                                   op (cadr expr) op op)))
+         t)
+        ((or (%185-op-named-p op "MAX") (%185-op-named-p op "MIN")) ; endeavour 205: follows the winner
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v))
+                (ge (%185-crisp-sym ">=")) (lt (%185-crisp-sym "<"))
+                (if-sym (%185-crisp-sym "IF"))
+                (a-wins (if (%185-op-named-p op "MAX") `(,ge ,a ,b) `(,lt ,a ,b)))
+                (a-share `(%q-raw-float (,if-sym ,a-wins 1 0) ,v-adj))
+                (b-share `(%q-raw-float (,if-sym ,a-wins 0 1) ,v-adj)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* ,a-share ,v-adj)))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) (* ,b-share ,v-adj)))))
+           t))
+        ((and (%qint-narrowing-target op) (= (length expr) 3)) ; endeavour 205: straight-through
+         (let ((x (cadr expr)) (y (caddr expr)) (q (%qint-narrowing-target op)) (v-adj (local-adj v)))
+           (when (symbolp x)
+             (emit `(set! ,(local-adj x) (+ ,(local-adj x) (* (%q-ste :value ,q ,x ,y) ,v-adj)))))
+           (when (symbolp y)
+             (emit `(set! ,(local-adj y) (+ ,(local-adj y) (* (%q-ste :scale ,q ,x ,y) ,v-adj)))))
+           t))
+        ((and (%185-op-named-p op "TO-FLOAT") (= (length expr) 3)) ; endeavour 205: scale * q is exact
+         (let ((q (cadr expr)) (s (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp q) (emit `(set! ,(local-adj q) (+ ,(local-adj q) (* ,s ,v-adj)))))
+           (when (symbolp s) (emit `(set! ,(local-adj s) (+ ,(local-adj s) (* (%q-raw-float ,q ,s) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "SQRT")            ; d/da sqrt(a) = 0.5 / sqrt(a)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (/ 0.5 (,(sym "SQRT") ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "RSQRT")           ; d/da a^-1/2 = -0.5 rsqrt(a) / a
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* -0.5 (/ (,(sym "RSQRT") ,a) ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "TANH")            ; d/da tanh(a) = 1 - tanh(a)^2
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (- 1.0 (* (,(sym "TANH") ,a) (,(sym "TANH") ,a))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "ERF")             ; d/da erf(a) = 2/sqrt(pi) exp(-a^2)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* 1.1283791670955126 (exp (- 0.0 (* ,a ,a)))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "EXP2")            ; d/da 2^a = ln2 2^a
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (* 0.6931471805599453 (,(sym "EXP2") ,a)) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "ABS")             ; d/da |a| = sign(a)  (0 at 0)
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a)
+             (emit `(set! ,(local-adj a) (+ ,(local-adj a)
+                                            (* (- (to-float (> ,a 0.0)) (to-float (< ,a 0.0))) ,v-adj)))))
+           t))
+        ((%185-op-named-p op "CLAMP")           ; x passes through inside [lo,hi]; lo below; hi above
+         (destructuring-bind (x lo hi) (cdr expr)
+           (let ((v-adj (local-adj v)))
+             (when (symbolp x)
+               (emit `(set! ,(local-adj x) (+ ,(local-adj x) (* (to-float (* (>= ,x ,lo) (<= ,x ,hi))) ,v-adj)))))
+             (when (symbolp lo)
+               (emit `(set! ,(local-adj lo) (+ ,(local-adj lo) (* (to-float (< ,x ,lo)) ,v-adj)))))
+             (when (symbolp hi)
+               (emit `(set! ,(local-adj hi) (+ ,(local-adj hi) (* (to-float (> ,x ,hi)) ,v-adj)))))
+             t)))
+        ((%185-op-named-p op "+!")              ; endeavour 203: on the basic types +! is +
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) ,v-adj))))
+           t))
+        ((%185-op-named-p op "-!")              ; endeavour 203: on the basic types -! is -
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (- ,(local-adj b) ,v-adj))))
+           t))
+        ((%185-op-named-p op "WIDEN")           ; endeavour 203: the identity on basic types
+         (let ((a (cadr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) ,v-adj))))
+           t))
+        ((%185-op-named-p op "*!")              ; D6: *! is *
+         (let* ((a (cadr expr)) (b (caddr expr)) (v-adj (local-adj v)))
+           (when (symbolp a) (emit `(set! ,(local-adj a) (+ ,(local-adj a) (* (%q-raw-float ,b ,v-adj) ,v-adj)))))
+           (when (symbolp b) (emit `(set! ,(local-adj b) (+ ,(local-adj b) (* (%q-raw-float ,a ,v-adj) ,v-adj)))))
+           t))
+        ;; P2 + P0: integer results carry no gradient -- the bit operations, and floor / ceil /
+        ;; round (float -> int rounding is piecewise constant: derivative 0 almost everywhere).
+        ((some (lambda (n) (%185-op-named-p op n))
+               '("ASH" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "POPCOUNT" "FLOOR" "CEIL" "ROUND" "TO-SAT"
+                 "SHIFT-LEFT" "SHIFT-RIGHT" "ROTATE-LEFT" "ROTATE-RIGHT"     ; endeavour 211
+                 "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"                  ; endeavour 212: a mask / a 0-1 int
+                 "OP-BIT-REVERSE"                                       ; endeavour 225: a permuted integer
+                 "%225-CONST-TABLE-REF"))                               ; 225: a constant chosen by an integer
+         t)
+        (t nil)))))
+
+
+;; src/analysis/structs.lisp  (REPLACES %225-uninstantiated-template-constructor-p -- the LIVE copy)
+(defun %225-uninstantiated-template-constructor-p (op)
+  "Endeavour 225 (BUG 206): T when OP is MAKE-X%DISPATCH -- the constructor alias of struct template
+   X, which (make-x ...) expands to -- and no overload of it exists yet (no instance of X has been
+   made in this compilation), while X itself is a registered template.  Such a call is a template
+   instantiation waiting for its argument types, not an unknown form.
+   NIL when MAKE-X%DISPATCH is a MACRO: an INCOMPLETE template (a :c-t field with no default, 037/07's
+   fake-cell) installs it as one at partial instantiation, and analyze-expression macroexpands it
+   (the corpus caught the first version sending 037/07 to analyze-function-call)."
+  (and (symbolp op)
+       (alexandria:ends-with-subseq "%DISPATCH" (symbol-name op))
+       (null (macro-function op))
+       (null (gethash op *expression-analyzers*))
+       (null (gethash op *function-table*))
+       (let ((tname (%resolve-template-name op)))
+         (and tname (gethash tname *template-registry*) t))))

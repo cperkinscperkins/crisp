@@ -103,7 +103,7 @@ block-scaled fp4 / fp8 are in §11.
 | `5u` `5l` `5ul` | `uint` `long` `ulong` |
 | `5s` `5us` `5c` `5uc` | `short` `ushort` `char` `uchar` |
 | `1.0` or `1.0f` | `float` |
-| `1.0d` | `double` |
+| `1.0d` | `double`, at full double precision (before endeavour 225 its digits were read as a float, BUG 205).  An unsuffixed `1.0` meeting a double operand takes its type, but keeps float precision: write `d` when the digits matter |
 | `1.0h` | `half` |
 
 **No silent conversions between integer types or between int and float.**  Convert with `to-TYPE`:
@@ -206,14 +206,14 @@ well supported inside the MMA paths.
 | `rem mod` | `rem` truncates (like C `%`); `mod` floors: `(mod -1 4)` is 3.  Int and float. |
 | `sqrt rsqrt` | float / double. |
 | `exp log log2 exp2 sin cos tan asin acos atan tanh erf pow atan2` | float / double.  PTX needs libdevice (§1). |
-| `ash logand logior logxor lognot popcount` | integers.  `(ash x n)`: n > 0 left, n < 0 right, defined for any n. |
+| `ash logand logior logxor lognot popcount op-bit-reverse` | integers.  `(ash x n)`: n > 0 left, n < 0 right, defined for any n.  `op-bit-reverse` reverses all the bits (one `brev` / `OpBitReverse`). |
 | `shift-left shift-right rotate-left rotate-right` | integers.  The count is taken MOD the bit width (`(shift-left 1u 33)` is 2; a negative count wraps too, it does not reverse direction).  One instruction, where a run-time `ash` is a select chain: use these in hot loops. |
 | `op-fma op-saturate op-min3 op-max3 op-rsqrt-approx` ... | hardware ops, chapter 32/07. |
 | `*! +! -! widen` | widening ops; on the basic types they are `* + -` and the identity.  Quantized types: §11. |
 | `to-sat` | `(to-sat char x)`: float to integer, nearest (ties to even), saturating, NaN to 0. |
 | complex | `+ - * /`, `exp log sqrt sin cos abs`, `conjugate magnitude phase` on `(complex float)` -- §17. |
 
-Not yet: the chapter 14 bit-twiddling ops (`op-count-leading-zeros`, `op-bit-reverse`, ...), the chapter 15
+Not yet: the other chapter 14 bit-twiddling ops (`op-count-leading-zeros`, ...), the chapter 15
 pack/unpack ops, `fmin` / `fmax` (use `min` / `max`).
 
 ---

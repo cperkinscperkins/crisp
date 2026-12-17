@@ -199,7 +199,7 @@ Bit Twiddling Operations,197,not implemented
 `op-popcount`,198,not implemented
 `op-count-leading-zeros` / `op-count-trailing-zeros`,199,not implemented
 `op-find-msb` / `op-find-lsb`,200,not implemented
-`op-bit-reverse`,201,not implemented
+`op-bit-reverse`,201,implemented
 `op-bitfield-extract` / `op-bitfield-insert`,202,not implemented
 Branching,203,implemented
 `cond` default,204,implemented
@@ -338,7 +338,7 @@ Conventions,336,not implemented
 Precision and element types,337,not implemented
 The tile: AoS or SoA,338,not implemented
 Automatic differentiation,339,not implemented
-Building blocks (the prelude),340,not implemented
+Building blocks (the prelude),340,implemented
 How it is lowered,341,not implemented
 Limits and refusals,342,not implemented
 Fused Softmax,343,not implemented
@@ -452,4 +452,4 @@ max-pool,450,not implemented
 Average Pool,451,not implemented
 ReLU,452,not implemented
 Acknowledgements,453,implemented
-SUMMARY (Total: 453),Impl: 360 (79.5%),Not Impl: 82 (18.1%) | Part: 11 (2.4%)
+SUMMARY (Total: 453),Impl: 362 (79.9%),Not Impl: 80 (17.7%) | Part: 11 (2.4%)

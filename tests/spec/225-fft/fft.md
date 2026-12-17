@@ -344,3 +344,96 @@ says so in its A|D section.
 15/32 pass: 01-06, 24 (whose A|D is BUG 203), and the 8 refusal specs.  The refusal specs pass
 for now only because `fft!` does not exist; their messages are checked once it does.  Failing:
 07, 08, 09, 11-23, 25.
+
+### Review (Chris, 2026-12-17)
+- C1-C8 accepted.
+- **Fixed:** the Conventions table said "Round trip `(ifft! (fft! x))`", but `fft!` / `ifft!`
+  return nothing.  It now says "`(fft! t)` then `(ifft! t)` leaves t holding".
+- **C9 (from Chris's question: is half rounded only at the end?).**  As D6 was written, no.  The
+  tile doubles as the exchange buffer, so a `(complex half)` tile would have rounded to 16 bits at
+  every exchange between stages.
+  - **DECISION:** a 16-bit tile gets a compiler-owned fp32 exchange buffer (N x 8 bytes, implicit
+    scratch).  The only rounding to 16 bits is the final store into the tile.  This costs shared
+    memory, not global traffic, which is half's real saving.
+  - **Verify in step 4 with a unit test on the IR:** the exchange stores are f32, and there is one
+    fptrunc-to-half per element, at the end.  No exact-value spec can tell the two apart: at N = 4
+    with radix 4 there is no intermediate exchange at all.
+
+## 2026-12-17 -- step 2: op-bit-reverse, the prelude, the constant table, a hand-written FFT
+
+### Built (overlays/crisp-compiler-overlay.lisp; src/prelude/fft.crisp is new)
+- **`op-bit-reverse`.**
+  - Analyzer `analyze-225-bit-reverse`; `%hw-lower` emits `llvm.bitreverse` behind popcount's
+    helper, which is noinline on SPIR-V.
+  - It joins the integer ops that carry no gradient (`%185-math-backward`).
+  - PTX: one `brev.b32` / `brev.b64`.
+  - **SPIR-V: one `OpBitReverse`, but only with `+SPV_KHR_bit_instructions`.** Without that
+    extension, llvm-spirv emulates it with 23 instructions.  `compile-to-spirv` now adds the
+    extension when the module uses `llvm.bitreverse` (`%225-module-uses-bitreverse-p`), and the BMG
+    driver accepts it.  Specs 07 and 08.
+- **The prelude** (`src/prelude/fft.crisp`, registered after `complex.crisp`).
+  - `cis` and `twiddle`: templates on the float type of their argument.
+    - `twiddle` splits f into the nearest quarter q/4 plus a remainder r.  cos / sin of the small
+      angle, then (-i)^q by swaps, makes it exact at quarter turns.
+    - 2 pi is `8 atan(1)` in T, because a double literal cannot narrow.
+  - `fft-butterfly` returns two values.
+  - `reverse-index` is a MACRO built on op-bit-reverse: it expands before the backward walk.
+    Its width is `(popcount (lognot 0))` of i's own type.
+  - Spec 09.
+- **The constant table (D5 de-risked).**
+  - The internal form `(%225-const-table-ref i v0 v1 ...)` makes an internal constant global,
+    initialized with `LLVMConstArray2`, in address space 4 (PTX `.const`) or 2 (SPIR-V
+    UniformConstant), then a GEP and a load.
+  - New bindings: `LLVMConstArray2`, `LLVMSetGlobalConstant`.
+  - Spec 26: right on L0, and its `.const` PTX passes ptxas sm_90a.
+- **A hand-written 64-point FFT** (spec 10): radix-2 DIT, a bit-reversed load, six stages, each
+  thread with one butterfly per stage and a barrier between stages.  It matches a naive DFT on L0
+  (bad = 0).  Negative control: with the twiddle sign flipped, 62 of 64 bins miss.
+
+### Gaps it hit, and what happened to each
+- **BUG 203 (fixed):** A|D on an AoS scratch tile.  223's per-member split now accepts
+  `(make-scratch-vector S n)`.
+  - The metacrisp lists a struct used only as a tile's element.
+  - The VERIFY-AUTODIFF runner sizes such a tile.
+  - 24 passes on L0.
+- **BUG 204 (fixed):** a scratch soa-vector of `(complex float)`, on the host and under A|D.
+  - The template is instantiated at the tile (BUG 206).
+  - The split resolves the instance struct.
+  - 25 passes on L0.
+- **BUG 205 (fixed): every double literal had float precision.**  `0.1d` compiled to float 0.1
+  widened.  The `d` digits are now read as a double.  The corpus changed nowhere, so no existing
+  spec had depended on it.
+- **BUG 206 (fixed), found writing 09 and the big-N specs:** a template struct's first use other
+  than as a parameter failed.  Both `make-complex` and a `(complex float)` scratch tile were
+  affected, in any kernel with no complex parameter, which every `fft!` kernel can be.
+  - The first fix also captured an INCOMPLETE template's dispatch macro.  The corpus caught it
+    (037/07 stopped compiling).
+  - The live predicate leaves macros alone, and 037/07 is byte-identical to the fold again.
+- **BUG 207 (open, worked around):** on the BMG, a function returning a `make-complex` chosen by
+  a nested `if` gave wrong values with a runtime argument.  The IR is correct; the suspect is
+  llvm-spirv or IGC.  `twiddle` chooses its members as scalars instead.
+- **BUG 208 (open):** under --differentiate, a kernel with no `(complex T)` parameter cannot
+  call the prelude's complex templates: the 224 scalarizer takes its family from the parameters.
+  - 09 and 10 skip --differentiate for this reason, naming the bug.
+  - It does not block `fft!`: every `fft!` gradient spec takes a complex parameter.
+- **The hoist harness gives a global vector 4 elements** (memory note).  So the big-N specs
+  (12-17) now MAKE their input in the kernel, `x[g] = g + (g/2)i`, which is the fused case anyway.
+  Global copying stays covered at N = 4 (11, 22).
+
+### Docs
+- ideal_001.md: `op-bit-reverse` and "Building blocks" are ✅.
+- writing-crisp.md §4 (the `d` literal) and §7 (`op-bit-reverse`).
+
+### Results
+- **IR corpus** (`after-fold` vs `after-225s2b`): 2581 jobs, 0 changed, 0 with different file
+  sets.  The 50 new jobs are 225's.
+- **Unit:** 392/392.
+- **Negative:** 528/536.  The 8 are 225's own refusal specs, waiting for `fft!`.
+- **E2E:**
+  - 037 11/11, 087 21/21, 222 23/23, 223 16/16, 224 24/24.
+  - 225 21/34, the same forward and under --differentiate.  The 13 failing all use `fft!`
+    (11-23 except 09/10).
+
+### Still for step 3
+- The integer-size table in `%vad-read-implicit-params` lists `int` as 8 bytes; Crisp's `int` is
+  32-bit.  Not touched; it may never have met an int scratch tile.

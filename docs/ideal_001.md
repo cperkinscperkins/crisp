@@ -5523,8 +5523,10 @@ It is calculated as `31 - clz(value)`.
 ```
 
 
-### `op-bit-reverse` 📝
-Reverses the bits in a 32-bit integer.
+### `op-bit-reverse` ✅
+Reverses the bits of an integer -- all 32 of a `uint`, all 64 of a `ulong` -- in one instruction
+(PTX `brev`, SPIR-V `OpBitReverse`).  The result has the operand's type.  It carries no gradient
+under `--differentiate` (an integer result).
 ```
 (op-bit-reverse #xFFFF0000) -> #x0000FFFF
 ```
@@ -9228,7 +9230,7 @@ result).
 - **N** is the tile's length, known at compile time: a power of two from 2 to 4096.  The tile has
   to fit the workgroup's shared memory; with `--hardware-profile` the usual shared-memory check
   (`:max-shared-memory-per-block`) applies to it like any other scratch.  `fft!` itself takes no
-  extra shared memory.
+  extra shared memory, except on a 16-bit tile (an fp32 exchange buffer of N x 8 bytes).
 - **`T`** is `float`, `double`, `half` or `bfloat16` (see *Precision* below).
 - **`:norm`** chooses where the 1/N goes (see *Conventions*).
 - **`:batch`** is reserved for several FFTs in one tile (B transforms of N points in a B*N tile).
@@ -9254,7 +9256,7 @@ Crisp follows numpy, PyTorch and cuFFT.  For N points, with w = e^(-2*pi*i/N):
 - forward: X[k] = s_f * sum_j x[j] * w^(j*k)
 - inverse: x[j] = s_i * sum_k X[k] * w^(-j*k)
 
-| `:norm`           | s_f (fft!)  | s_i (ifft!) | Round trip `(ifft! (fft! x))` |
+| `:norm`           | s_f (fft!)  | s_i (ifft!) | `(fft! t)` then `(ifft! t)` leaves t holding |
 |---|---|---|---|
 | `:backward` (default) | 1        | 1/N         | x |
 | `:ortho`          | 1/sqrt(N)   | 1/sqrt(N)   | x (and each transform is unitary) |
@@ -9270,8 +9272,10 @@ trip.
 - **`(complex float)`** is the workhorse; **`(complex double)`** is supported for precision work
   (fast on H100 / B200, slow on consumer GPUs).
 - **`(complex half)` / `(complex bfloat16)`** are STORAGE types: the tile holds 16-bit values, which
-  halves the memory traffic, but every butterfly computes in fp32 (widening, endeavour 224 D3)
-  and rounds back on the store.  An fp16 accumulation is ruled out: the error grows with N, and an
+  halves the memory traffic, but the whole transform computes in fp32 (widening, endeavour 224 D3)
+  and rounds ONCE, when the result is stored back into the tile.  Between stages the values are
+  exchanged through a compiler-owned fp32 buffer (N x 8 bytes of shared memory), not through the
+  16-bit tile, so no intermediate stage is rounded to 16 bits.  An fp16 accumulation is ruled out: the error grows with N, and an
   FFT's outputs grow up to N times its inputs, against half's 65504 maximum -- choose `:norm`
   accordingly (`:ortho` keeps magnitudes put).  `bfloat16` works, but its 8-bit mantissa is poor
   for FFT.
@@ -9318,7 +9322,7 @@ Under `--differentiate`, copy complex values into and out of the tile member by 
 `(set! (real~ tile i) (real~ zs i))` -- as everywhere under A|D: a whole struct element is not
 copied (`writing-crisp.md` §17).
 
-### Building blocks (the prelude) 📝
+### Building blocks (the prelude) ✅
 
 For writing your own variants -- a radix-3 stage, a real-input FFT, an FFT across a warp -- the
 pieces `fft!` is built from are available as ordinary Crisp, in the compiler's prelude (like
@@ -9329,10 +9333,11 @@ pieces `fft!` is built from are available as ordinary Crisp, in the compiler's p
 | `(cis theta)` | `(complex T)`: cos(theta) + i sin(theta), T the type of `theta` |
 | `(twiddle fraction)` | `(complex T)`: e^(-2*pi*i*fraction), T the type of `fraction`.  Exact (0 and +-1) when `fraction` is a multiple of 1/4 |
 | `(fft-butterfly a b w)` | two `(complex T)` values: `a + w*b` and `a - w*b` -- one radix-2 butterfly |
-| `(reverse-index i bits)` | the low `bits` bits of `i` (a `uint` or `ulong`) in reverse order: the bit-reversed index of a radix-2 FFT |
+| `(reverse-index i bits)` | the low `bits` bits of `i` (any integer type; `bits` the same type) in reverse order: the bit-reversed index of a radix-2 FFT.  A macro, so it expands before `--differentiate` sees it |
 
 `reverse-index` is built on `op-bit-reverse` (chapter *Bit twiddling*), which reverses all 32 or 64
-bits in one instruction.
+bits in one instruction.  They live in `src/prelude/fft.crisp`.  `tests/spec/225-fft/10` is a
+complete hand-written 64-point FFT built from them, checked on metal against a naive DFT.
 
 ```lisp
 ;; One radix-2 butterfly.  w = (twiddle 0.25) is exactly -i.
@@ -9352,7 +9357,8 @@ cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you
   registers.  A stage computes its butterflies in registers; then every thread writes its values to
   their new positions in the tile, the workgroup synchronizes, and every thread reads the values for
   the next stage.  Only one buffer is needed, and it is the user's own tile.  (A textbook Stockham
-  ping-pong would need two.)
+  ping-pong would need two.)  A 16-bit tile is the exception: its exchanges go through a
+  compiler-owned fp32 buffer, so the only rounding to 16 bits is the final store (see *Precision*).
 - **Radix 2 first, then radix 4 and 8**: fewer stages, so fewer exchanges and barriers.  The radix-4
   and radix-8 internal twiddles (+-i, the 8th roots of unity) are immediates.
 - **The rest of the twiddles come from a table** of N/2 entries, computed at compile time and emitted

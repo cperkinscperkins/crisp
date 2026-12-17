@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0.5 1.5 2.5 3.5
+;;
+;; Endeavour 225, step 2: the constant-table probe (design doc, FFT chapter, "How it is lowered";
+;; fft.md D5).  fft!'s twiddles will live in a compile-time table emitted as an initialized constant
+;; with the module -- PTX .const (address space 4), SPIR-V UniformConstant (address space 2) -- so no
+;; sin / cos runs in the kernel and no kernel argument carries the table.  This checks the mechanism
+;; through the INTERNAL form (%225-const-table-ref i v0 v1 ...): thread i reads element i of the
+;; table {0.5 1.5 2.5 3.5}.  Not a user form; fft! is its user.
+
+(def-kernel const_table_probe (&out out)
+  (declare #'(&out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (%225-const-table-ref i 0.5 1.5 2.5 3.5))))

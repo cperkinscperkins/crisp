@@ -1703,6 +1703,33 @@
               ((string-equal name "MATCH-NUM-WARPS-PER-WORKGROUP") (ceiling n warp))
               (t (error "%vad-resolve-symbolic-size: unsupported symbolic :size-expr ~s" size))))))
 
+(defun %vad-struct-bytes-from-forms (type forms)
+  "Endeavour 225 (BUG 203): the size in bytes of struct TYPE (a symbol) by the natural C layout --
+   each member at the next multiple of its own size, the whole rounded up to the largest -- from
+   the def-struct in metacrisp FORMS' (:structs ...) section.  The layout the compiler and the
+   hoists use.  NIL when TYPE is no struct there or has a member this does not size."
+  (let ((def (and (symbolp type)
+                  (loop for form in forms
+                        when (and (consp form) (eq (first form) :structs))
+                          do (let ((d (find (symbol-name type) (rest form)
+                                            :key (lambda (d) (and (consp d) (symbolp (second d))
+                                                                  (symbol-name (second d))))
+                                            :test #'string-equal)))
+                               (when d (return d)))))))
+    (when def
+      (let ((offset 0) (max-align 1))
+        (dolist (m (cddr def) (* max-align (ceiling offset max-align)))
+          (let ((size (and (symbolp (second m))
+                           (let ((n (symbol-name (second m))))
+                             (cond ((member n '("FLOAT" "INT" "UINT" "BOOL") :test #'string-equal) 4)
+                                   ((member n '("HALF" "BFLOAT16" "SHORT" "USHORT") :test #'string-equal) 2)
+                                   ((member n '("DOUBLE" "LONG" "ULONG") :test #'string-equal) 8)
+                                   ((member n '("CHAR" "UCHAR") :test #'string-equal) 1))))))
+            (unless size (return nil))
+            (setf offset (* size (ceiling offset size))
+                  max-align (max max-align size))
+            (incf offset size)))))))
+
 (defun %vad-read-implicit-params (file kernel-name &key grad)
   "Reads the forward or backward kernel's metacrisp file for FILE and
    extracts its :implicit-params, returning a list of plists each
@@ -1773,8 +1800,11 @@
                                    ;; below.  4 bytes, matching Crisp's 32-bit uint.
                                    ((uint) 4)
                                    ((int ulong long) 8)
-                                   (t (error "%vad-read-implicit-params: unsupported elem-type ~A in ~A"
-                                             elem-type type-spec))))
+                                   ;; Endeavour 225 (BUG 203): a scratch tile of STRUCTS -- an AoS
+                                   ;; tile -- is its struct's size, from the metacrisp's def-struct.
+                                   (t (or (%vad-struct-bytes-from-forms elem-type forms)
+                                          (error "%vad-read-implicit-params: unsupported elem-type ~A in ~A"
+                                                 elem-type type-spec)))))
                                ;; Endeavor 145 (P6): a 2-D scratch tile's :size-expr is a
                                ;; LIST (ROWS COLS), not an integer.  Carry :rows / :cols
                                ;; through for the 9-arg matrix binding and make

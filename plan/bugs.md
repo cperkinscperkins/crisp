@@ -5435,15 +5435,21 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         type, and reads its gradient by member index.  Specs: 225/02, 03, 06 pass on L0; the regression
         (056, 103, 223, 224, 225 under --differentiate) is all green.
 
-[ ] 203 A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
+[ ] 203 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
         Found in 225 step 1 (2026-12-17).  (make-scratch-vector sample 4) with (x~ tile i) / (w~ tile i):
         under --differentiate "Function W~ is not differentiable".  The forward is fine.  The same
         kernel on a make-scratch-soa-vector tile differentiates (223's per-member split,
         %223-canonicalize-scratch-soa-vectors), and a global vector of structs differentiates (224).
         Any struct, any member names.  fft!'s gradients need it (225 D8: the operand is AoS or SoA).
         Spec: 225-fft/24-scratch-aos-struct-grad-metal.
+        FIXED (overlay): %223-scratch-soa-ctor-parts also accepts (make-scratch-vector S n) for a struct
+        S, so 223's per-member split -- scratch is private, the backward kernel may lay it out as it
+        likes -- serves an AoS tile too.  Two more pieces: the metacrisp's :structs now lists a
+        struct used only as a scratch tile's element (collect-kernel-dependencies walks the implicit
+        params' element types), and the VERIFY-AUTODIFF runner sizes such a tile from it
+        (%vad-struct-bytes-from-forms).  24 passes on L0: analytical 3.0, numerical 2.9993.
 
-[ ] 204 A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
+[ ] 204 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
         Found in 225 step 1 (2026-12-17).  (make-scratch-soa-vector (complex float) 4):
         (a) the forward compiles, but the hoist / metadata stops with "soa-vector layout: no struct
             named (complex float)" -- the layout is looked up by a struct NAME and a template
@@ -5451,3 +5457,54 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (b) under --differentiate, "Function IMAG~ is not differentiable", while a hand-written
             (def-struct cpl (real float) (imag float)) in the same tile differentiates.
         Spec: 225-fft/25-scratch-soa-complex-grad-metal (and 15-fft-soa-tile-metal, once fft! exists).
+        FIXED (overlay): (a) is BUG 206(b) -- the template is instantiated at the tile; (b)
+        %223-scratch-soa-ctor-parts resolves a template element to its instance struct
+        (%225-scratch-struct-name), so the per-member split applies.  25 passes on L0: analytical 3.0,
+        numerical 2.9993.
+
+[ ] 205 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A DOUBLE LITERAL CARRIED FLOAT PRECISION.
+        Found in 225 step 2 (2026-12-17).  `6.283185307179586d` compiled to 0d401921FB60000000 (2 pi
+        rounded to float, widened), `0.1d` to 0d3FB99999A0000000.  %try-parse-typed-literal strips
+        the D and READs the digits with *read-default-float-format* = single-float.  Every Crisp
+        double literal since the typed-literal parser has had float precision.  FIX (overlay): the
+        digits of a D literal are read as a double; 0.1d is now 0d3FB999999999999A.  A literal with
+        no suffix is still read as a float (writing-crisp: 1.0 is float), so it carries float
+        precision even where it meets a double operand.
+
+[ ] 206 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A TEMPLATE STRUCT'S FIRST USE, OTHER THAN AS A PARAMETER TYPE, FAILS.
+        Found in 225 step 2 (2026-12-17).  Pre-existing since 224: every 224 spec had a (complex float)
+        parameter, which instantiates the template first.  Without one:
+        (a) (make-complex :real a :imag b) -> "Unsupported form 'MAKE-COMPLEX%DISPATCH'": the
+            dispatch name has overloads only once an instance exists, and analyze-expression's call
+            cases never reached the type checker's on-demand instantiation;
+        (b) (make-scratch-vector (complex float) n) then (real~ tile i) -> "Struct accessor REAL~
+            expects exactly 1 argument": the scratch analyzers never instantiated the element type
+            (it is what made BUG 204's host error, "soa-vector layout: no struct named (complex
+            float)").
+        FIX (overlay): (a) analyze-incomplete-type-accessor, the hook every call form passes, sends
+        an uninstantiated MAKE-X%DISPATCH to analyze-function-call; (b) analyze-scratch-tensor-expression
+        and %check-soa-vector-element instantiate a template element first
+        (%225-ensure-template-struct-instantiated).
+
+[ ] 207 ON THE BMG, A FUNCTION RETURNING A STRUCT CHOSEN BY A NESTED IF RETURNS WRONG VALUES.
+        Found in 225 step 2 (2026-12-17), forward, SPIR-V on L0.  The prelude's first twiddle ended in
+            (if (= q 0) (make-complex ..) (if (= q 1) (make-complex ..) ...))
+        as its return.  With a RUNTIME argument, (twiddle 0.125) gave (0, 0.707) instead of
+        (0.707, -0.707), and (twiddle 0.25) gave (0, 1) instead of (0, -1); constant arguments,
+        folded at compile time, were right.  The optimized LLVM IR is CORRECT: a switch on q, phis
+        of the chosen floats, one insertvalue pair, ret.  The same function choosing the two
+        members as scalars and building the complex once is right on metal, and so is the same
+        struct-valued if inline in a kernel.  Suspect llvm-spirv or IGC with an aggregate return
+        after that CFG; not investigated further.  Workaround in src/prelude/fft.crisp (scalar
+        selects).  Probe kernels: put_temp_files_here/225/step2/tpl/ (twv.crisp, its .opt.ll).
+
+[ ] 208 UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
+        Found in 225 step 2 (2026-12-17).  The 224 scalarizer (%224-scalarize-struct-values) takes
+        its struct family and T from the kernel's PARAMETERS and runs only when one is a struct
+        instance.  A kernel whose complex values are all local -- (twiddle f), (cis x),
+        (make-complex ..), a scratch tile -- is not scalarized, so a call to a complex template
+        function reaches the backward walk as an unknown function: "Function TWIDDLE is not
+        differentiable".  Member accesses on a complex scratch tile alone are fine (225/25).  Every
+        fft! gradient spec takes a (complex float) parameter, so this does not block fft!.  Spec:
+        225-fft/09 (SKIP-WITH[--differentiate] names this bug).
+

@@ -1,4 +1,4 @@
-# Building blocks (the prelude) 📝
+# Building blocks (the prelude) ✅
 
 
 For writing your own variants -- a radix-3 stage, a real-input FFT, an FFT across a warp -- the
@@ -10,10 +10,11 @@ pieces `fft!` is built from are available as ordinary Crisp, in the compiler's p
 | `(cis theta)` | `(complex T)`: cos(theta) + i sin(theta), T the type of `theta` |
 | `(twiddle fraction)` | `(complex T)`: e^(-2*pi*i*fraction), T the type of `fraction`.  Exact (0 and +-1) when `fraction` is a multiple of 1/4 |
 | `(fft-butterfly a b w)` | two `(complex T)` values: `a + w*b` and `a - w*b` -- one radix-2 butterfly |
-| `(reverse-index i bits)` | the low `bits` bits of `i` (a `uint` or `ulong`) in reverse order: the bit-reversed index of a radix-2 FFT |
+| `(reverse-index i bits)` | the low `bits` bits of `i` (any integer type; `bits` the same type) in reverse order: the bit-reversed index of a radix-2 FFT.  A macro, so it expands before `--differentiate` sees it |
 
 `reverse-index` is built on `op-bit-reverse` (chapter *Bit twiddling*), which reverses all 32 or 64
-bits in one instruction.
+bits in one instruction.  They live in `src/prelude/fft.crisp`.  `tests/spec/225-fft/10` is a
+complete hand-written 64-point FFT built from them, checked on metal against a naive DFT.
 
 ```lisp
 ;; One radix-2 butterfly.  w = (twiddle 0.25) is exactly -i.

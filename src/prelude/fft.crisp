@@ -1,0 +1,66 @@
+;;;; fft.crisp -- the FFT building blocks (endeavour 225).
+;;;;
+;;;; Registered by the compiler at initialize-compiler, after complex.crisp (which these use).  Every
+;;;; definition is a TEMPLATE: nothing is compiled until a kernel uses it.  They are the pieces the
+;;;; built-in fft! / ifft! are made of, for users writing their own variants -- a radix-3 stage, a
+;;;; real-input FFT, an FFT across a warp.  Design doc, chapter "Fast Fourier Transform (FFT)",
+;;;; "Building blocks".  tests/spec/225-fft/fft.md, step 2.
+;;;;
+;;;; A hand-written FFT that exchanges values between threads through scratch is cross-thread
+;;;; dataflow, which --differentiate cannot see: use fft! when you need gradients.
+
+;; (cis theta) = cos(theta) + i sin(theta) -- Common Lisp's name for it.  T is the type of theta.
+(with-template-type (T)
+  (def-function cis (theta)
+    (declare #'(T => (complex T)))
+    (make-complex :real (cos theta) :imag (sin theta))))
+
+;; (twiddle f) = e^(-2 pi i f), the FFT's twiddle factor w_N^k for f = k/N.  T is the type of f.
+;;
+;; EXACT at the quarter turns of [0, 1): (twiddle 0) = 1, (twiddle 0.25) = -i, (twiddle 0.5) = -1,
+;; (twiddle 0.75) = i, with no rounding error, so a small integer transform built from them is exact.
+;; f is split into the nearest quarter q/4 and a remainder r in [-1/8, 1/8]; the subtraction is exact
+;; (the operands are within a factor of two).  e^(-2 pi i r) comes from cos / sin of the small angle,
+;; and the quarter turn (-i)^q is a swap and negations -- exact.  At a quarter turn r = 0, so cos and
+;; sin give exactly 1 and 0.  Outside [0, 1) the result is still right, but not always exact.
+;;
+;; 2 pi is 8 atan(1) computed in T: (+ (- f f) 1.0) is a T-typed one, because a Crisp float literal
+;; takes the type of the operand it meets (a double literal cannot narrow to float).
+(with-template-type (T)
+  (def-function twiddle (fraction)
+    (declare #'(T => (complex T)))
+    (let ((q (if (< fraction 0.125) 0
+                 (if (< fraction 0.375) 1
+                     (if (< fraction 0.625) 2
+                         (if (< fraction 0.875) 3 0)))))
+          (r (if (< fraction 0.125) fraction
+                 (if (< fraction 0.375) (- fraction 0.25)
+                     (if (< fraction 0.625) (- fraction 0.5)
+                         (if (< fraction 0.875) (- fraction 0.75) (- fraction 1.0))))))
+          (one (+ (- fraction fraction) 1.0))
+          (a (* -8.0 (atan one) r))
+          (c (cos a))
+          (s (+ (sin a) 0.0)))                ; + 0.0: sin(-0) is -0; the exact zero is +0
+      ;; e^(-2 pi i f) = (-i)^q * (c + i s): the members are chosen as SCALARS and the complex is
+      ;; built once.  (A make-complex chosen by a nested if, as this function's return, ran WRONG on
+      ;; the BMG though its IR is right -- BUG 207.)
+      (make-complex :real (if (= q 0) c (if (= q 1) s (if (= q 2) (- c) (- s))))
+                    :imag (if (= q 0) s (if (= q 1) (- c) (if (= q 2) (- s) c)))))))
+
+;; (fft-butterfly a b w) -> a + w b, a - w b: one radix-2 decimation-in-time butterfly.
+(with-template-type (T)
+  (def-function fft-butterfly (a b w)
+    (declare #'((complex T) (complex T) (complex T) => (complex T) (complex T)))
+    (let ((wb (* w b)))
+      (return (+ a wb) (- a wb)))))
+
+;; (reverse-index i bits) -> the low BITS bits of i in reverse order (bits above them are 0): the
+;; bit-reversed position of element i in a radix-2 FFT of 2^bits points.  i is any integer type
+;; (uint, ulong, ...); bits is the same type.  op-bit-reverse reverses all of i's bits; the shift
+;; brings the low BITS back down.  The width is (popcount (lognot 0)) of i's own type, which folds
+;; to 32 or 64.
+;; A MACRO, not a template function: it expands before --differentiate's backward walk, which then
+;; sees only integer operations (no gradient), where an uninstantiated template call is an unknown
+;; function to it.
+(defmacro reverse-index (i bits)
+  `(shift-right (op-bit-reverse ,i) (- (popcount (lognot (- ,i ,i))) ,bits)))

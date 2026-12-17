@@ -3,20 +3,25 @@
 ;; HOIST-EXPECT: BUFFER bad: 0
 ;;
 ;; Endeavour 225, step 3.  (complex double): N = 64, 32 threads, against a naive DFT in double.
-;; The tolerance is 1e-8 (|X| is about 2800, so a relative 4e-12): a float twiddle table would
-;; miss it by orders of magnitude, so this also checks that the table is double for double.
+;; The tolerance is 1e-8 (|X| is about 2250, so a relative 4e-12): a float twiddle table would miss
+;; it by orders of magnitude, so this also checks that the table is double for double.  (Its
+;; 2 pi literal is a real double since BUG 205: a D literal used to carry float precision.)
+;; The input is made IN the kernel from the element index, x[g] = g + (g/2)i (g the index in the
+;; whole vector): the hoist harness gives a global vector only 4 elements, and an fft! on data
+;; the kernel produced is the fused case anyway.  The N = 4 specs (11, 22) copy from global memory.
 
-(def-kernel fft_double (zs &out bad)
-  (declare #'((vector (complex double) :address-space :global :align :compact)
-              &out (cell uint :address-space :global))
+(def-kernel fft_double (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
            (global-size :set-to 32)
            (local-size :set-to 32))
   (let ((tile (make-scratch-vector (complex double) 64))
         (base (* (get-workgroup-id 0) 64ul))
         (t0 (get-local-id 0)))
     (dotimes (r 2)
-      (let ((i (+ t0 (* (to-ulong r) 32ul))))
-        (set! (~ tile i) (~ zs (+ base i)))))
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (g (to-double (+ base i))))
+        (set! (real~ tile i) g)
+        (set! (imag~ tile i) (* 0.5d g))))
     (fft! tile)
     ;; A naive DFT of this workgroup's 64 points, one bin per thread per round.  The angle index
     ;; (j*k mod 64) is reduced in integers first, so the angle itself is accurate.
@@ -29,8 +34,8 @@
                 (angle (* -6.283185307179586d (/ (to-double (logand (* jj k) 63ul)) 64.0d)))
                 (c (cos angle))
                 (s (sin angle))
-                (xr (real~ zs (+ base jj)))
-                (xi (imag~ zs (+ base jj))))
+                (xr (to-double (+ base jj)))
+                (xi (* 0.5d xr)))
             (set! re (+ re (- (* xr c) (* xi s))))
             (set! im (+ im (+ (* xr s) (* xi c))))))
         (when (> (+ (abs (- re (real~ tile k))) (abs (- im (imag~ tile k)))) 1.0d-8)
