@@ -320,7 +320,16 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
   2. **AoS member accessors cost index math:** B's entry is 46 instructions -- 3 extra 64-bit
      multiplies and 9 handle loads (vs 3): (m~ v i) goes through the strided member view, whose
      stride comes from the kernel's runtime handle fields, so O3 cannot fold it.  `(~ v i)` then a
-     member is free.  Not fixed.
+     member is free.  FIXED (overlay, build r15): a :compact handle's offset and stride are ignored
+     by ~ (ideal_001, alignment), so a :compact vector's member view gets LITERAL offset
+     off(m)/size(F) and stride sizeof(S)/size(F) (%224-aos-align, %224-aos-member-view-form's new
+     ALIGN argument); :compact-offset keeps the runtime offset with a literal stride; :strided is
+     unchanged.  B is now 29 instructions, the same mix as A and C.  r15: unit 392/392, negative
+     528/528, E2E 1951/1951, 224 --differentiate 24/24 (VERIFY-AUTODIFF on L0, e.g. 04 6.0, 07
+     12.0); IR corpus vs r14: only 224 jobs changed (the forward (m~ v i) kernels and every 224
+     backward, which scatters through (m~ av_GRAD i)); 105/12 hit the llc temp-file flake, clean
+     alone.  All 22 224 PTX modules pass ptxas sm_90a.  Not re-run on NVIDIA metal: the change is in
+     the Crisp-level view form, common to both backends, and L0 metal passes.
   3. **No ld.global.nc for a vector of structs:** C's float inputs get the read-only cache path; A's
      struct inputs do not.  Not investigated.
 - **BUG 201 FIXED (overlay, build r14):** the PTX skip removed (records too -- 010/05 checked).

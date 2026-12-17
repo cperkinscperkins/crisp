@@ -2871,3 +2871,126 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
                                     crisp-return-type param-nodes location-map fn-loc module fn-type)
           (%create-new-function fn-name fn-type module di-builder di-compile-unit
                                 crisp-return-type param-nodes location-map fn-loc)))))
+
+;;; ---- Endeavour 224: (m~ v i) on a :compact vector of structs costs no index arithmetic ----
+;;; The member view read V's offset and stride from its runtime handle and scaled them by sizeof(S),
+;;; so (real~ zs i) on a :compact (vector (complex float)) paid 3 extra 64-bit multiplies and 6 extra
+;;; handle loads (46 PTX instructions vs 29 for (~ zs i)).  A :compact handle's offset and stride
+;;; are IGNORED by ~ (ideal_001, "alignment"): offset 0, stride 1.  So for :compact the view's offset
+;;; is off(m)/size(F) and its stride sizeof(S)/size(F), both literals; :compact-offset keeps the
+;;; runtime offset with the literal stride; :strided is unchanged.
+
+;; src/structs.lisp
+(defun %224-aos-align (type)
+  "Endeavour 224: the :align keyword (:compact, :compact-offset or :strided) of the vector / tensor
+   TYPE (list form or mangled TENSOR_... name), or NIL when it cannot be read.  Parsed as
+   %224-aos-parts parses TYPE."
+  (let* ((form (cond
+                 ((consp type) type)
+                 ((and type (symbolp type) (not (keywordp type))
+                       (let ((n (symbol-name type)))
+                         (and (> (length n) 7) (string-equal (subseq n 0 7) "TENSOR_"))))
+                  (ignore-errors (unmangle-template-struct-name type)))
+                 (t nil)))
+         (canon (and (consp form) (ignore-errors (canonicalize-type-specifier form))))
+         (a (and (consp canon) (fifth canon))))
+    (log:debug "224: AoS align of ~s => ~s" type a)
+    (and a (symbolp a) (intern (string-upcase (symbol-name a)) :keyword))))
+
+;; src/structs.lisp
+(defun %224-aos-member-view-form (v-form struct addr member-name &optional align)
+  "Endeavour 224: a Crisp form building member MEMBER-NAME's field view of the rank-1 AoS vector
+   V-FORM (element STRUCT, address space ADDR): a (tensor F 1 ADDR :strided :last) over the same
+   storage, offset (offset*sizeof(S) + off(m)) / size(F) and stride stride*sizeof(S)/size(F), in
+   elements of F; extent and length are V's.  V-FORM is evaluated more than once: it must be free
+   of side effects (a variable, usually).
+   ALIGN is V's :align.  A :compact V's offset and stride are ignored by ~ (0 and 1), so its view's
+   offset and stride are LITERALS -- no index arithmetic survives -O3; :compact-offset reads V's
+   offset with a literal stride; :strided (or NIL) reads both."
+  (multiple-value-bind (rows ssize) (%224-aos-struct-layout struct)
+    (declare (ignore rows))
+    (destructuring-bind (name mtype msize moff) (%224-aos-member-row struct member-name)
+      (declare (ignore name))
+      (let* ((offset-form (if (eq align :compact)
+                              (%soa-ulong-literal (/ moff msize))
+                              `(/ (+ (* (~ (offset~ ,v-form) 0) ,(%soa-ulong-literal ssize))
+                                     ,(%soa-ulong-literal moff))
+                                  ,(%soa-ulong-literal msize))))
+             (stride-form (if (member align '(:compact :compact-offset))
+                              (%soa-ulong-literal (/ ssize msize))
+                              `(* (~ (strides~ ,v-form) 0) ,(%soa-ulong-literal (/ ssize msize)))))
+             (form `(%marshall-tensor (tensor ,mtype 1 ,addr :strided :last)
+                                      (byte-size~ (parent~ ,v-form))
+                                      (address~ (parent~ ,v-form))
+                                      ,offset-form
+                                      ,stride-form
+                                      (~ (extents~ ,v-form) 0)
+                                      (length~ ,v-form))))
+        (log:debug "224: AoS view of ~s member ~s (size ~d, offset ~d, struct ~d, align ~s) => ~s"
+                   struct member-name msize moff ssize align form)
+        form))))
+
+;; src/analysis/structs.lisp
+(defun %222-soa-member-access (op member-name expr obj-type env context location)
+  "Endeavour 222 (D2, D3): when (OP obj [index]) names a member of a soa-vector OBJ's element
+   struct, analyzes it: (m~ sv) is the member's field-array view (%soa-member-view-form) and
+   (m~ sv i) is (~ (m~ sv) i).  Returns NIL -- the call is someone else's -- when OBJ-TYPE is not
+   a soa-vector or MEMBER-NAME is not a member (soa-vector properties are record accessors).
+   The view's tensor type is instantiated through the compiler first, so its accessors are
+   compiled into the module even when the type appears nowhere else.
+   Endeavour 224: a rank-1 vector / tensor of structs (AoS) too -- (m~ v) is the member's :strided
+   field view (%224-aos-member-view-form) and (m~ v i) is (~ (m~ v) i).  The view is told V's
+   layout (%224-aos-align), so a :compact V's view has literal offset and stride."
+  (let* ((ty    (if (and (consp obj-type) (= (length obj-type) 1) (consp (first obj-type)))
+                    (first obj-type) obj-type))
+         (parts (ignore-errors (%soa-vector-parts ty)))
+         (aos   (and (not parts) (ignore-errors (%224-aos-parts ty)))))
+    (cond
+      ((and parts
+            (not (member (symbol-name member-name) *soa-vector-property-names* :test #'string=))
+            (%soa-find-member (first parts) member-name))
+       (destructuring-bind (struct addr align) parts
+         (let ((nargs (length (rest expr))))
+           (log:info "222: (~a ...) on a soa-vector of ~s, ~d arg(s)" op struct nargs)
+           (case nargs
+             (1 (let* ((mtype (second (%soa-find-member struct member-name)))
+                       (vtype `(tensor ,mtype 1 ,addr ,(if (eq align :strided) :strided :compact-offset) :last)))
+                  (unless (valid-parameterized-type-p vtype)
+                    (error 'crisp-compiler-error
+                           :message (format nil "soa-vector: cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                            vtype member-name)
+                           :source-location location))
+                  (log:debug "222: view type ~s instantiated" vtype)
+                  (analyze-expression (%soa-member-view-form (second expr) struct addr align member-name)
+                                      env context location)))
+             (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+             (t (error 'crisp-compiler-error
+                       :message (format nil "(~(~a~) sv [index]) on a soa-vector takes 1 or 2 arguments, got ~d"
+                                        op nargs)
+                       :source-location location))))))
+      ((and aos (%224-aos-member-row (first aos) member-name))
+       (destructuring-bind (struct addr rank) aos
+         (let ((nargs (length (rest expr))))
+           (log:info "224: (~a ...) on a vector of ~s (rank ~d), ~d arg(s)" op struct rank nargs)
+           (unless (= rank 1)
+             (error 'crisp-compiler-error
+                    :message (format nil "(~(~a~) v ...) on a rank-~d tensor of ~(~a~): member access by index is for vectors (rank 1) -- read the element, (~(~a~) (~~ v i j ...)), instead"
+                                     op rank struct op)
+                    :source-location location))
+           (case nargs
+             (1 (let* ((mtype (second (%224-aos-member-row struct member-name)))
+                       (vtype `(tensor ,mtype 1 ,addr :strided :last)))
+                  (unless (valid-parameterized-type-p vtype)
+                    (error 'crisp-compiler-error
+                           :message (format nil "cannot instantiate the field view type ~(~s~) of member ~(~a~)"
+                                            vtype member-name)
+                           :source-location location))
+                  (analyze-expression (%224-aos-member-view-form (second expr) struct addr member-name
+                                                                 (%224-aos-align ty))
+                                      env context location)))
+             (2 (analyze-expression `(~ (,op ,(second expr)) ,(third expr)) env context location))
+             (t (error 'crisp-compiler-error
+                       :message (format nil "(~(~a~) v [index]) on a vector of structs takes 1 or 2 arguments, got ~d"
+                                        op nargs)
+                       :source-location location))))))
+      (t nil))))
