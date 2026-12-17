@@ -437,3 +437,65 @@ for now only because `fft!` does not exist; their messages are checked once it d
 ### Still for step 3
 - The integer-size table in `%vad-read-implicit-params` lists `int` as 8 bytes; Crisp's `int` is
   32-bit.  Not touched; it may never have met an int scratch tile.
+
+## 2026-12-17 -- step 3 (in progress): fft! / ifft! forward, and the semantic VJP
+
+### Forward: done (radix-2 first)
+- **`fft!` / `ifft!` are an expression analyzer, `analyze-225-fft`, not a macro**, so the backward
+  walk still sees them.  The analyzer:
+  - checks the tile and the workgroup (each refusal is the chapter's message);
+  - generates plain Crisp, `%225-fft-expansion`, and analyzes it.
+- **The expansion** is in-place radix-2 DIT on the user's tile, with natural-order output:
+  - sync;
+  - bit-reversal by disjoint pair swaps (`op-bit-reverse`; no extra buffer);
+  - sync;
+  - log2 N unrolled stages, each thread one butterfly per stage per round of W, a barrier after
+    each stage;
+  - the `:norm` scale folded into the last stage's writes.
+- **Twiddles:**
+  - Two constant tables (re, im) of N/2 entries, computed in double in Lisp and exact at the
+    quarter turns.
+  - Emitted through `%225-const-table-ref`, which now takes raw values plus a type and makes ONE
+    global per table per module, shared by every stage.
+  - A double table keeps full precision: 16 passes at 1e-8.
+- **N:** a scratch tile's type does not carry its length, so the scratch analyzers record each
+  tile's binding, N, layout and element in `*225-scratch-tiles*`.
+- **W:** the kernel's literal `local-size`.  For a `NAME_GRAD` kernel it falls back to NAME's
+  (`%225-declared-local-size`): the backward kernel's dispatch declarations are stored only after
+  its body is analyzed, and it launches with the forward's geometry.
+- **Results:**
+  - 11-17 and 23 pass on L0: N = 4 exact; 256 against a naive DFT; a 1024 round trip; all four
+    norms; a planar tile; double; 4 workgroups batched.
+  - errors/01-08 pass with the chapter's messages (negative suite 536/536).
+  - 22 (`(complex half)`) is refused with a step-4 message, as designed.
+- 11 now copies member by member, so it also differentiates.
+
+### A|D: the semantic VJP works; BUG 209 blocks the nonlinear cases
+- **The split.**  Under `--differentiate`, 223's per-member split of a complex scratch tile now
+  accepts `(fft! tile ..)` and rewrites it to `(%225-fft-planar! tile__REAL tile__IMAG :inverse ..
+  :norm ..)`: the same expansion over two float vectors.
+- **The VJP** (`register-vjp "%225-FFT-PLANAR!"`) is the same planar transform on the `_ADJ`
+  vectors, with `:inverse` flipped and `:backward` <-> `:forward` (`:ortho` / `:none` kept).
+- **21 (the sign) passes on L0:** the gradient of `real(X[1])` is (0, 1), exactly.  The backward
+  pass is the conjugate transform, not its mirror.
+- **18-20 (Parseval: |X|^2 after the transform) give analytical 0** against numerical 48 / 0.75 / 6.
+  The finite-difference numbers confirm the hand-computed expectations exactly.  The cause is
+  **BUG 209, pre-existing and not FFT-specific.**
+  - The backward kernel replays the forward's BINDINGS but not its STATEMENTS, so a scratch tile
+    filled by a statement is empty there.
+  - A nonlinear read of it gets a silently wrong gradient.  The minimal kernel (plain float tile,
+    no FFT) shows analytical 0 against numerical 6.0.
+  - **Decision for Chris: how to fix 209** (see the report).
+
+### Regression (step 3 so far)
+- **IR corpus:** 2581 jobs, 0 changed.  1 file-set difference: 105/10, llvm-as "Access is denied",
+  the known flake.
+- **Unit** 392/392.  **Negative** 536/536.
+- **E2E:** 037, 087, 222, 223 and 224 all pass.
+- **225 forward:** 33/34; 22 is step 4.  **225 --differentiate:** 18-20 are BUG 209 and 22 is
+  step 4.  The 8 refusal specs refuse earlier under --differentiate (whole-element copies), which
+  still counts as their expected FAIL.
+
+### Open question from Chris (step 2): the runner's `int` = 8 bytes
+Chris: possibly one of the early casual ulong assignments, but "guessing is not remembering".
+Left as a question.

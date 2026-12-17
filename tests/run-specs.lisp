@@ -1707,11 +1707,16 @@
   "Endeavour 225 (BUG 203): the size in bytes of struct TYPE (a symbol) by the natural C layout --
    each member at the next multiple of its own size, the whole rounded up to the largest -- from
    the def-struct in metacrisp FORMS' (:structs ...) section.  The layout the compiler and the
-   hoists use.  NIL when TYPE is no struct there or has a member this does not size."
-  (let ((def (and (symbolp type)
+   hoists use.  NIL when TYPE is no struct there or has a member this does not size.  TYPE may be a
+   template instance, (COMPLEX FLOAT), listed as COMPLEX_FLOAT."
+  (let ((def (and (or (symbolp type) (and (consp type) (every #'symbolp type)))
                   (loop for form in forms
                         when (and (consp form) (eq (first form) :structs))
-                          do (let ((d (find (symbol-name type) (rest form)
+                          do (let ((d (find (if (symbolp type)
+                                                (symbol-name type)
+                                                ;; a template instance (COMPLEX FLOAT) is COMPLEX_FLOAT
+                                                (format nil "~{~a~^_~}" (mapcar #'symbol-name type)))
+                                            (rest form)
                                             :key (lambda (d) (and (consp d) (symbolp (second d))
                                                                   (symbol-name (second d))))
                                             :test #'string-equal)))
