@@ -1,4 +1,5 @@
 ;; TEST-EXPECT: PASS
+;; SKIP-WITH[--differentiate]: "224: under A|D a whole complex element is not copied -- the chapter's example copies whole elements for readability; its A|D section says to copy member by member (11, 18-21 do)"
 ;;
 ;; Endeavour 225, step 1.  The design doc's FFT chapter opens with this kernel; this spec keeps
 ;; it compiling.  4 workgroups of 128 threads, each low-pass filtering its own 256 points.

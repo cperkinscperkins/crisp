@@ -5508,7 +5508,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         fft! gradient spec takes a (complex float) parameter, so this does not block fft!.  Spec:
         225-fft/09 (SKIP-WITH[--differentiate] names this bug).
 
-[ ] 209 A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
+[ ] 209 FIXED-PENDING-FOLD (endeavour 225, step 3) -- A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
         Found in 225 step 3 (2026-12-17).  Pre-existing, not FFT-specific:
             (set! (~ tile i) (~ a i)) (sync-workgroup) (set! (~ out i) (* (~ tile (- 3ul i)) (~ tile i)))
         VERIFY-AUTODIFF: analytical 0.0, numerical 6.0005 (put_temp_files_here/225/zz-nl.crisp).  The
@@ -5520,4 +5520,13 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         BUG 037 meant an unrecoverable primal to be a hard error.
         Blocks 225/18-20 (|X|^2 after fft!: analytical 0, numerical 48 / 0.75 / 6) and any FNO-style
         gradient with respect to weights applied to an fft! result.
+        CAUSE (exact): Endeavour 149 refills such a tile, but only on a REQUEST, and requests were raised
+        only by %ad-check-unresolved-primals inside %gfw-process-let -- a NESTED let's reads.  A read at
+        the kernel's TOP level was never checked: no request, no replay, no refusal.
+        FIX (overlay): %gbw-assemble-backward plans the top-level replay (%225-plan-top-level-replay:
+        149's slice and safety check over the top-level sequence), and %ad-assemble-primal-replay
+        splices each fill statement into the primal replay LET right after the binding that preceded
+        it in the forward (BUG 100's mechanism; its core now emits a GROUP of statements per binding).
+        %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
+        225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
 

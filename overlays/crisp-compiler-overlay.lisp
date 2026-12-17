@@ -2319,3 +2319,251 @@
                            (lambda (i) (list tilde re i))
                            (lambda (i) (list tilde im i)))
        env context location))))
+
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 (BUG 209) -- the TOP-LEVEL primal replay of hand-filled scratch tiles.
+;;;; A backward kernel replays the forward's bindings, not its statements.  Endeavour 149 refills a
+;;;; tile a NESTED scope's binding reads (%ad-check-unresolved-primals in %gfw-process-let), but a
+;;;; binding at the kernel's top level was never checked -- the replayed read saw an empty tile and
+;;;; a nonlinear use of it got a silently wrong gradient (225/18-20; a plain tile, no FFT, too).
+;;;; The top-level reads live in the primal replay LET at the kernel's head, so the refill cannot
+;;;; go in the backward body (it would run after them): it is spliced INTO that LET, each statement
+;;;; right after the binding that precedes it in the forward -- BUG 100's mechanism.
+;;;; ----------------------------------------------------------------------
+
+;; src/autodiff.lisp
+(defvar *225-top-level-replay* nil
+  "Endeavour 225 (BUG 209): the top-level fill statements the kernel's primal replay must re-run, an
+   alist ((PRECEDING-BINDING-SYM ...) . STATEMENT) in forward order -- the binding symbols nearest
+   first.  Set by %gbw-assemble-backward (%225-plan-top-level-replay), consumed by
+   %ad-assemble-primal-replay.")
+
+;; src/autodiff.lisp
+(defun %225-plan-top-level-replay (flat-anf backward)
+  "Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal
+   replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,
+   and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice
+   and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist
+   ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first."
+  (let* ((binding-p (lambda (f) (and (consp f) (= (length f) 2) (symbolp (car f)) (car f)
+                                     (not (member (symbol-name (car f)) '("FFT!" "IFFT!" "SET!")
+                                                  :test #'string=)))))
+         (tiles (remove-duplicates
+                 (loop for f in flat-anf
+                       for v = (and (funcall binding-p f) (second f))
+                       when (and v (%ad-tile-read-p v)
+                                 *ad-scratch-syms* (gethash (second v) *ad-scratch-syms*)
+                                 (null (assoc (second v) *ad-tile-src-map*))
+                                 (%vjp-form-mentions-any-p backward (list (first f))))
+                         collect (second v))))
+         (slice (and tiles (%ad-replay-slice flat-anf tiles))))
+    (when slice
+      (%ad-replay-check-safe slice tiles)
+      (log:debug "225 (BUG 209): top-level primal replay of ~d statement(s) to refill ~a" (length slice) tiles)
+      (loop for stmt in slice
+            for pos = (position stmt flat-anf :test #'eq)
+            collect (cons (loop for k from (1- pos) downto 0
+                                for f = (nth k flat-anf)
+                                when (funcall binding-p f) collect (car f))
+                          stmt)))))
+
+;; src/macros.lisp
+(defun %225-assemble-primal-replay-core (bindings stmts body)
+  "BUG 100's %ad-assemble-primal-replay, with one change (endeavour 225): the statements keyed to ONE
+   binding are a GROUP, all emitted right after it -- a tile fill is several statements in a row,
+   and the original looked each later one up among the bindings AFTER the split, found nothing and
+   dropped it.  One statement per binding gives exactly the original shape:
+       (let (b1 .. bK) STMT .. (let (..rest..) BODY))"
+  (if (null stmts)
+      `(let (,@bindings) ,body)
+      (let* ((key (car (first stmts)))
+             (group (loop for s in stmts while (eq (car s) key) collect (cdr s)))
+             (rest (nthcdr (length group) stmts))
+             (pos (position key bindings :key (lambda (b) (and (consp b) (first b))))))
+        (if pos
+            (progn
+              (log:debug "BUG 100 / 225: replaying ~d statement(s) after binding ~a" (length group) key)
+              `(let (,@(subseq bindings 0 (1+ pos)))
+                 ,@group
+                 ,(%225-assemble-primal-replay-core (nthcdr (1+ pos) bindings) rest body)))
+            (progn
+              (log:warn "BUG 100: version ~a is not in the primal replay; its reduction is not replayed" key)
+              (%225-assemble-primal-replay-core bindings rest body))))))
+
+;; src/macros.lisp  (REPLACES %ad-assemble-primal-replay: + the BUG 209 top-level fills, 225)
+(defun %ad-assemble-primal-replay (bindings stmts body)
+  "BUG 100.  The backward's primal replay around BODY: a LET of BINDINGS, SPLIT after each version
+   symbol's binding so the reduction in STMTS (VERSION-SYM . STATEMENT) re-runs exactly there --
+       (let (b1 .. (V%V1 V)) (reduce-warp #'+ V%V1 0.0) (let (..rest..) BODY))
+   A statement whose version binding was dropped from the replay (an unreplayable dependency) cannot
+   run and is skipped -- every later binding reading it was dropped with it.
+   Endeavour 225 (BUG 209): the top-level tile fills planned in *225-top-level-replay* are merged in,
+   each keyed to the nearest preceding binding that IS in the replay, and every statement is placed
+   by its key's position (a stable sort keeps forward order).  A fill none of whose preceding
+   bindings is replayed is refused: dropping it would bring the silent wrong gradient back."
+  (let* ((plan *225-top-level-replay*)
+         (keyed (loop for (syms . stmt) in plan
+                      for key = (find-if (lambda (s) (find s bindings :key (lambda (b) (and (consp b) (first b)))))
+                                         syms)
+                      do (unless key
+                           (error 'crisp-compiler-error
+                                  :message (format nil "cannot differentiate: the backward must re-run ~s to rebuild a scratch tile it reads, but none of the bindings before it is in the primal replay (BUG 209)" stmt)
+                                  :source-location nil))
+                      collect (cons key stmt)))
+         (all (stable-sort (append stmts keyed) #'<
+                           :key (lambda (e) (position (car e) bindings :key (lambda (b) (and (consp b) (first b))))))))
+    (setf *225-top-level-replay* nil)
+    (when keyed
+      (log:debug "225 (BUG 209): splicing ~d top-level fill statement(s) into the primal replay" (length keyed)))
+    (%225-assemble-primal-replay-core bindings all body)))
+
+;; src/autodiff.lisp  (REPLACES %ad-replay-fill-targets: a transform fills its tile(s), 225)
+(defun %ad-replay-fill-targets (form)
+  "Symbols FORM writes through an INDEXED or whole-tile store, at any depth.
+
+   These are the writes that can FILL a tile, so this drives slice selection; it is
+   also what decides observability, since an indexed write to something that is not
+   scratch is a write to memory somebody else can see.
+
+   Bare `(set! SYM v)` is deliberately NOT collected here -- an ANF scalar temp is
+   assigned constantly and none of it is observable.  Scalar writes are checked
+   separately, and only against the &out list."
+  (let ((acc nil))
+    (labels ((walk (f)
+               (when (consp f)
+                 (let ((op (and (symbolp (car f)) (symbol-name (car f)))))
+                   (cond
+                     ((and op (member op '("SET!" "ATOMIC-ADD!" "ATOMIC-SUB!" "ATOMIC-MIN!"
+                                           "ATOMIC-MAX!" "ATOMIC-EXCHANGE!" "ATOMIC-CAS!"
+                                           "%ATOMIC-CAS-OK!" "ATOMIC-BINOP!" "ATOMIC-OP!"
+                                           ;; Endeavour 195
+                                           "ATOMIC-STORE!")
+                                      :test #'string=))
+                      (let ((s (%ad-replay-place-sym (second f))))
+                        (when s (pushnew s acc))))
+                     ;; (store-tile SRC DST ...) / (store-tile-at SRC DST ...)
+                     ((and op (member op '("STORE-TILE" "STORE-TILE-AT") :test #'string=))
+                      (let ((dst (third f)))
+                        (cond ((symbolp dst) (when dst (pushnew dst acc)))
+                              (t (let ((s (%ad-replay-place-sym dst)))
+                                   (when s (pushnew s acc)))))))
+                     ((and op (string= op "FILL-TILE"))
+                      (let ((dst (second f)))
+                        (when (symbolp dst) (pushnew dst acc))))
+                     ;; Endeavour 225: a transform rewrites its tile(s) in place -- the planar form
+                     ;; both of its vectors, fft! / ifft! its one tile.  Without this a replay slice
+                     ;; ended at the last set! and replayed UNtransformed values.
+                     ((and op (string= op "%225-FFT-PLANAR!"))
+                      (dolist (s (list (second f) (third f)))
+                        (when (and s (symbolp s)) (pushnew s acc))))
+                     ((and op (member op '("FFT!" "IFFT!") :test #'string=))
+                      (when (and (second f) (symbolp (second f))) (pushnew (second f) acc))))
+                   ;; Descend into EVERY element, the head included.  Not (cdr f):
+                   ;; a LET's binding list is itself a list whose CAR is the first
+                   ;; binding, so skipping cars makes single-binding LETs -- which is
+                   ;; what ANF produces constantly -- invisible to the walk.
+                   (loop for sub = f then (cdr sub)
+                         while (consp sub)
+                         do (walk (car sub)))))))
+      (walk form))
+    acc))
+
+;; src/autodiff.lisp  (REPLACES %gbw-assemble-backward: plans the BUG 209 top-level replay, 225)
+(defun %gbw-assemble-backward (adjoint-map backward-forms flat-anf inputs input-types
+                               any-output-double kernel-pkg)
+  "The backward AST: one LET binding every adjoint the walk named (zeroed at its type) and the paired
+   <var>_ADJ scratch for each make-scratch-* / make-register-tile binding, around BACKWARD-FORMS (which
+   were pushed, so they are reversed here).  Then the Endeavour 146 ring-adjoint fixup, the
+   Endeavour 149 top-level primal replay, and dead-scratch pruning.
+   Endeavour 225 (BUG 209): also plans the replay of the top-level statements that fill a scratch
+   tile a top-level primal binding reads (*225-top-level-replay*, %225-plan-top-level-replay)."
+  (let* ((typed-zero-for
+          (lambda (orig-sym)
+            (let* ((idx (position orig-sym inputs))
+                   (in-type (when idx (nth idx input-types))))
+              ;; Endeavor 124 (AD issues) C: when ANY output promotes to
+              ;; double, the whole backward chain runs in double — INCLUDING
+              ;; float-input adjoints — so the adjoint accumulations don't mix
+              ;; float and double. The narrower grad cell is reconciled by a
+              ;; down-cast at the grad-cell write (%gbw-emit-input-grad-writes).
+              (cond
+               (in-type
+                 (%ad-zero (or (%ad-promotes-to-double-p in-type) any-output-double)))
+               (any-output-double (%ad-zero t))
+               (t (%ad-zero nil))))))
+         (local-bindings (loop for v being the hash-keys of adjoint-map
+                               using (hash-value adv)
+                               collect `(,adv ,(funcall typed-zero-for v))))
+         ;; Phase 1c: auto-allocate <var>_ADJ paired scratch
+         ;; tensors for each make-scratch-* binding in flat-anf.
+         ;; The forward let-bindings already give us <var>; the
+         ;; backward wants both <var> and <var>_ADJ.
+         ;; Phase 1c initial: assumes same element-type (no
+         ;; ulong→double promotion yet; defer to a sub-step).
+         (scratch-adj-bindings
+          (loop for form in flat-anf
+                  when (and (consp form) (= (length form) 2)
+                            (symbolp (car form))
+                            (consp (cadr form)) (symbolp (caadr form))
+                            (member (symbol-name (caadr form))
+                                    '("MAKE-SCRATCH-VECTOR" "MAKE-SCRATCH-MATRIX"
+                                                            "MAKE-SCRATCH-TENSOR" "MAKE-SCRATCH-CELL"
+                                                            "MAKE-REGISTER-TILE")
+                                    :test #'string=))
+                collect (let* ((var (car form))
+                               (var-adj (intern (format nil "~A_ADJ" (symbol-name var))
+                                                (or kernel-pkg (symbol-package var)))))
+                          (list var-adj (%mma-ad-adj-init (cadr form))))))
+         (result `(let ,(append scratch-adj-bindings local-bindings)
+                    ,@(nreverse backward-forms))))
+    (log:debug "145: assembled backward AST:~%~s" result)
+    ;; Endeavor 146: bind any ring adjoint the walk NAMED but did not BIND.
+    ;; FLAT-ANF here is the normalized anf (see the setf at the top of generate-backward-walk), so
+    ;; ring constructors are already in their canonical scratch-ring form.
+    (let ((final (%ad-ensure-ring-adj-bindings result flat-anf kernel-pkg)))
+      (log:debug "146: backward after ring-adjoint fixup:~%~s" final)
+      ;; Endeavour 149: close the kernel's TOP-LEVEL statement sequence.  Every
+      ;; inner scope had its chance to refill a tile as it closed (see
+      ;; %gfw-process-let / %gfw-process-dotimes); this is the outermost one, so
+      ;; whatever is still pending here is a primal nothing in the kernel can
+      ;; rebuild, and %ad-replay-finish refuses.  Applied to FINAL rather than to
+      ;; RESULT so the ring-adjoint fixup has already run: replay is spliced into
+      ;; the body of the same outer LET that fixup adds bindings to.
+      ;; Endeavour 225 (BUG 209): the TOP-LEVEL primal bindings that read a hand-filled scratch
+      ;; tile were never checked, so nothing asked for the fill to be replayed and the replayed
+      ;; read saw an empty tile.  Plan that replay now; %ad-assemble-primal-replay splices it into
+      ;; the primal replay LET at the point the fill ran in the forward.
+      (setf *225-top-level-replay* (%225-plan-top-level-replay flat-anf final))
+      (%ad-prune-dead-scratch (%ad-replay-finish final flat-anf)))))
+
+
+;; src/macros.lisp  (REPLACES %ad-assemble-primal-replay -- the LIVE copy: an unreplayed BUG 100 key sorts last)
+(defun %ad-assemble-primal-replay (bindings stmts body)
+  "BUG 100.  The backward's primal replay around BODY: a LET of BINDINGS, SPLIT after each version
+   symbol's binding so the reduction in STMTS (VERSION-SYM . STATEMENT) re-runs exactly there --
+       (let (b1 .. (V%V1 V)) (reduce-warp #'+ V%V1 0.0) (let (..rest..) BODY))
+   A statement whose version binding was dropped from the replay (an unreplayable dependency) cannot
+   run and is skipped -- every later binding reading it was dropped with it.
+   Endeavour 225 (BUG 209): the top-level tile fills planned in *225-top-level-replay* are merged in,
+   each keyed to the nearest preceding binding that IS in the replay, and every statement is placed
+   by its key's position (a stable sort keeps forward order).  A fill none of whose preceding
+   bindings is replayed is refused: dropping it would bring the silent wrong gradient back."
+  (let* ((plan *225-top-level-replay*)
+         (keyed (loop for (syms . stmt) in plan
+                      for key = (find-if (lambda (s) (find s bindings :key (lambda (b) (and (consp b) (first b)))))
+                                         syms)
+                      do (unless key
+                           (error 'crisp-compiler-error
+                                  :message (format nil "cannot differentiate: the backward must re-run ~s to rebuild a scratch tile it reads, but none of the bindings before it is in the primal replay (BUG 209)" stmt)
+                                  :source-location nil))
+                      collect (cons key stmt)))
+         (all (stable-sort (append stmts keyed) #'<
+                           :key (lambda (e) (or (position (car e) bindings :key (lambda (b) (and (consp b) (first b))))
+                                               ;; a BUG 100 version not in the replay: last, where
+                                               ;; the core warns and skips it, as before
+                                               most-positive-fixnum)))))
+    (setf *225-top-level-replay* nil)
+    (when keyed
+      (log:debug "225 (BUG 209): splicing ~d top-level fill statement(s) into the primal replay" (length keyed)))
+    (%225-assemble-primal-replay-core bindings all body)))

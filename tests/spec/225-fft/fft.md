@@ -499,3 +499,38 @@ for now only because `fft!` does not exist; their messages are checked once it d
 ### Open question from Chris (step 2): the runner's `int` = 8 bytes
 Chris: possibly one of the early casual ulong assignments, but "guessing is not remembering".
 Left as a question.
+
+### BUG 209 fixed (Chris: "we need to fix it properly")
+- **Cause, exact.**  Endeavour 149 already re-runs the statements that fill a scratch tile when the
+  backward needs its primal, but only on a REQUEST, and requests came only from
+  `%ad-check-unresolved-primals` in `%gfw-process-let` (a NESTED let's reads).  Reads at the
+  kernel's TOP level were never checked: no request, no replay, no refusal.
+- **Where the refill has to go.**  Those reads are bindings in the primal replay LET at the
+  kernel's head, ahead of the whole backward body, so a refill spliced into the body (149's
+  top-level `%ad-replay-finish`) would run after them.  It goes INTO the LET, right after the binding
+  that preceded it in the forward: BUG 100's `%ad-assemble-primal-replay` mechanism.
+- **The fix (overlay):**
+  - `%gbw-assemble-backward` plans the top-level replay: `%225-plan-top-level-replay`, with 149's
+    slice and safety check over the top-level sequence.
+  - `%ad-assemble-primal-replay` merges it with BUG 100's statements, by binding position.
+  - Its core now emits a GROUP of statements per binding.  The original looked each later
+    statement up AFTER the split, found nothing and dropped it; one statement per binding gives
+    the old shape.
+  - `%ad-replay-fill-targets` counts `fft!` / `%225-fft-planar!` as filling their tiles, so the
+    replay includes the transform.
+- **Results:**
+  - Spec 27 (the minimal kernel: a plain float tile, no FFT): analytical 6.0, numerical 6.0005.
+  - 18 / 19 / 20 pass with the exact hand values: 48 / 40, 0.75 / 0.625, 6 / 5.
+  - 21 is still (0, 1).
+  - **IR corpus: 0 of 2581 changed**: no existing kernel had a top-level nonlinear tile read, so the
+    fix touches nothing that was right.
+  - Unit 392/392, negative 536/536; 037, 087, 222, 223 and 224 all pass.
+  - 225: 34/35 forward, 33/35 under --differentiate.  22 is step 4; 23 is the chapter example's
+    whole-element copies, a 224 gap, now `SKIP-WITH[--differentiate]` naming it.
+
+### Step 3 status
+- **Done:** forward `fft!` / `ifft!` (radix-2), the refusals, and the semantic VJP for all four
+  norms, on L0.
+- **Left in step 3:**
+  - radix-4 / radix-8 (fewer stages, so fewer barriers);
+  - the CUDA run on a pod, at the end.

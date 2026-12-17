@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2 2 0
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=6.0
+;;
+;; Endeavour 225, step 3 (BUG 209).  A scratch tile filled by a STATEMENT and then read NONLINEARLY.
+;; out[i] = tile[3-i] * tile[i] with tile = a, so d sum(out) / d a[k] = 2 a[3-k]: at k = 1, 2 * 3 = 6.
+;; With the host's a = 0 1 2 3, out = 0 2 2 0.
+;;
+;; The backward kernel replays the forward's BINDINGS -- the two tile reads -- but not its statements,
+;; and Endeavour 149's replay of a tile's filling statements was asked for only by a NESTED scope's
+;; reads.  These reads are at the kernel's top level, so nothing asked, the set! that fills the tile
+;; never ran in the backward, and the gradient was a silent 0.0 (numerical 6.0).  Now the fill is
+;; spliced into the primal replay right where it ran in the forward.  A LINEAR use of a tile needs no
+;; primal value, which is why 223/08 and 225/24-25 never showed it.
+
+(def-kernel scratch_nonlinear (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector float 4))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ a i))
+    (sync-workgroup)
+    (set! (~ out i) (* (~ tile (- 3ul i)) (~ tile i)))))
