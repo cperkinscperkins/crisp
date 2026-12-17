@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER ws.x: 0 2 4 6
+;; HOIST-EXPECT: BUFFER ws.h: 0 0.5 1 1.5
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-soa=ws:4 group=4 atol=1e-2 expect.a=2.5
+;;
+;; Endeavour 225, step 0 (BUG 192).  A SOA-VECTOR of a struct with a HALF member, as OUTPUT.  The
+;; host prints each member array; a 16-bit member must print DECODED, or ws.h reads as bit
+;; patterns.  a = 0 1 2 3 (host fill): x = 2a, h = a/2.  (A plain (vector half) still prints its
+;; bits on purpose -- 186/01 checks rounding bit-exactly.)
+;;
+;; Gradient: the output sums every member of every element, so d/da_i = 2 + 0.5 = 2.5.
+
+(def-struct hsample (x float) (h half))
+
+(def-kernel half_soa_out (a &out ws)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (soa-vector hsample :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (x~ ws i) (* 2.0 (~ a i)))
+    (set! (h~ ws i) (to-half (* 0.5 (~ a i))))))

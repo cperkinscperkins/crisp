@@ -5290,7 +5290,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         member must still be float / double.  NOT on metal: a plain struct with a half field (the
         struct= grammar assumes 4-byte fields).  The L0 host run of 14/15 is BUG 192.
 
-[ ] 192 THE HOST GENERATOR EMITS A 16-BIT FLOAT STRUCT MEMBER AS AN UNDEFINED C++ TYPE.
+[x] 192 FIXED (endeavour 225, step 0, 2026-12-17) -- THE HOST GENERATOR EMITS A 16-BIT FLOAT STRUCT MEMBER AS AN UNDEFINED C++ TYPE.
         Found in 223 (2026-12-13), forward only -- not A|D.  (def-struct hsample (x float) (h half)) used
         by a kernel: the L0 hoist's generate-cpp-structs (src/hoist-l0/main.lisp ~361) writes a scalar
         member's Crisp type NAME as the C++ type, so the struct is `half h;` -> "unknown type name
@@ -5300,6 +5300,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         16-bit float member would hold the bit patterns 0..3 (subnormals) and HOIST-EXPECT would read
         nonsense; it needs the binary16 / bf16 encoding on fill and decoding on print.  Blocks the L0
         host run of 223/14 and 223/15 (their gradient checks run on metal regardless).
+        FIXED: both hosts store a 16-bit member as uint16_t, and the shared helpers are emitted before
+        the structs.  The fill constructor, the by-value setter and arrays encode; operator<< and the
+        soa-vector print decode.  CUDA's soa-vector fill now encodes too: it wrote (uint16_t)_i.
+        Specs: 225-fft/01-06.  223/14 and 223/15 now run on the L0 host.  A plain 16-bit buffer
+        still prints its bits (186/01-02).  Detail: tests/spec/225-fft/fft.md, step 0.
 
 [x] 193 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A SOA-VECTOR MEMBER WRITE COMPILES ONLY WHEN THE MEMBER IS NAMED LIKE A VECTOR COMPONENT (x y z w ...).
         Found in 224 (2026-12-15), forward, not A|D, not template-specific.  (def-struct cpl (real float)
@@ -5412,3 +5417,14 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         changed (no corpus PTX job calls a struct-returning function -- why this lived 11 months).
         ON METAL: NVIDIA RTX A4000 (sm_86, PTX JIT), the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT
         (put_temp_files_here/224/metal/).  Folded into src/ 2026-12-16.
+
+[ ] 202 VERIFY-AUTODIFF CANNOT DRIVE A 16-BIT FLOAT STRUCT MEMBER IN AN OUTPUT OR A BY-VALUE STRUCT.
+        Found in 225 step 0 (2026-12-17).  Test harness (tests/verify-autodiff-runner.lisp), not the
+        compiler.  Two gaps:
+        (a) %vad-output-soa-info refuses a :half / :bfloat16 member of an output-soa / output-aos
+            ("float and integer members only"), and %vad-soa-sum reads floats only.  Hits 225/02 and
+            225/06.
+        (b) the struct-by-value binder knows :float and :int32 only.  A half member is written as
+            a 4-byte float, so the kernel reads h = 0 (225/03: analytical s.x = 0, and FD s.h =
+            1.17e7).  The gradient bytes the kernel wrote are right (h_ADJ = 3.0).
+        The f16 / bf16 encoders already exist in the runner (BUG 191).

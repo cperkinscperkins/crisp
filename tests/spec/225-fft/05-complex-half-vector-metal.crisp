@@ -1,11 +1,12 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-HOIST[L0]: validate-l0-host-run
-;; HOIST-EXPECT: BUFFER ws: 0 0 2 -0.5 4 -1 6 -1.5
+;; HOIST-EXPECT: BUFFER ws: 0 -0 2 -0.5 4 -1 6 -1.5
 ;;
 ;; Endeavour 225, step 0 (BUG 192).  A VECTOR of (complex half) in and out -- the storage step 4
 ;; builds on.  The host struct for the template instance must declare uint16_t members, fill them
 ;; encoded, and print them decoded.  zs element i is {i, i} (fill), so
-;; ws = {2 re, -im/2} = 0 0  2 -0.5  4 -1  6 -1.5.
+;; ws = {2 re, -im/2} = 0 -0  2 -0.5  4 -1  6 -1.5.  (-0.5 * 0 is IEEE -0: the sign bit survives
+;; the binary16 round trip, and the host prints it.)
 ;;
 ;; Members are read and written one at a time, widening to float and rounding back with to-half;
 ;; the (complex half) arithmetic operators are step 4, not this one.

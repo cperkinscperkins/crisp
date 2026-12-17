@@ -334,15 +334,85 @@
           (incf offset size))))
     (values (* max-align (ceiling offset max-align)) max-align)))
 
+(defun %hoist-16bit-float-codec (type)
+  "Endeavour 225 (BUG 192): when TYPE is a 16-bit float (HALF or BFLOAT16), two values: the names
+   of the C++ helpers that ENCODE a float into its uint16_t storage and DECODE it back.  NIL for
+   any other type.  On both hosts (L0 and CUDA) a 16-bit float is stored as uint16_t, and the
+   helpers come from %hoist-emit-16bit-helpers, so a 16-bit struct member has one spelling and
+   one layout everywhere.  Compared by symbol name: metacrisp symbols live in other packages."
+  (let ((n (and type (symbolp type) (symbol-name type))))
+    (cond ((null n) nil)
+          ((string-equal n "HALF")     (values "crisp_f32_to_f16"  "crisp_f16_to_f32"))
+          ((string-equal n "BFLOAT16") (values "crisp_f32_to_bf16" "crisp_bf16_to_f32"))
+          (t nil))))
+
+(defun %hoist-emit-16bit-helpers (stream)
+  "Endeavour 155, shared by both hoists since 225 (BUG 192): the half / bfloat16 <-> float helpers.
+   A 16-bit float is uint16_t in the generated C++, so a fill must ENCODE (a plain cast stores a
+   small integer bit pattern -- a subnormal) and a print must DECODE.  Emitted BEFORE the struct
+   definitions, whose fill constructors and operator<< call them.  Needs <cstring> (memcpy) and
+   <cstdint>, which both hoists include."
+  (format stream "// Helper: 16-bit float conversions (Endeavour 155)~%")
+  (format stream "static inline float crisp_f16_to_f32(uint16_t h) {~%")
+  (format stream "    uint32_t s = (uint32_t)(h >> 15) & 1u, e = (uint32_t)(h >> 10) & 0x1Fu, m = (uint32_t)h & 0x3FFu;~%")
+  (format stream "    uint32_t out;~%")
+  (format stream "    if (e == 0) { if (m == 0) { out = s << 31; } else {~%")
+  (format stream "        e = 127 - 15 + 1; while ((m & 0x400u) == 0) { m <<= 1; e--; } m &= 0x3FFu;~%")
+  (format stream "        out = (s << 31) | (e << 23) | (m << 13); } }~%")
+  (format stream "    else if (e == 31) { out = (s << 31) | 0x7F800000u | (m << 13); }~%")
+  (format stream "    else { out = (s << 31) | ((e - 15 + 127) << 23) | (m << 13); }~%")
+  (format stream "    float f; memcpy(&f, &out, 4); return f;~%")
+  (format stream "}~%")
+  (format stream "static inline uint16_t crisp_f32_to_f16(float f) {~%")
+  (format stream "    uint32_t u; memcpy(&u, &f, 4);~%")
+  (format stream "    uint32_t s = (u >> 31) & 1u; int32_t e = (int32_t)((u >> 23) & 0xFFu) - 127 + 15;~%")
+  (format stream "    uint32_t m = u & 0x7FFFFFu;~%")
+  (format stream "    if (e <= 0) return (uint16_t)(s << 15);~%")
+  (format stream "    if (e >= 31) return (uint16_t)((s << 15) | 0x7C00u);~%")
+  (format stream "    return (uint16_t)((s << 15) | ((uint32_t)e << 10) | (m >> 13));~%")
+  (format stream "}~%")
+  (format stream "static inline float crisp_bf16_to_f32(uint16_t b) {~%")
+  (format stream "    uint32_t u = ((uint32_t)b) << 16; float f; memcpy(&f, &u, 4); return f;~%")
+  (format stream "}~%")
+  (format stream "static inline uint16_t crisp_f32_to_bf16(float f) {~%")
+  (format stream "    uint32_t u; memcpy(&u, &f, 4); return (uint16_t)(u >> 16);~%")
+  (format stream "}~%~%"))
+
+(defun %hoist-scalar-member-cpp-type (member-type)
+  "Endeavour 225 (BUG 192): the C++ type of a SCALAR struct member whose type is a symbol.  A 16-bit
+   float is uint16_t (the Crisp names half / bfloat16 are not C++ types); anything else keeps the
+   spelling the struct emitters always used (its name, hyphens to underscores)."
+  (if (%hoist-16bit-float-codec member-type)
+      "uint16_t"
+      (substitute #\_ #\- (string-downcase (symbol-name member-type)))))
+
+(defun %hoist-member-print-expr (member-type expr)
+  "Endeavour 225 (BUG 192): the C++ expression operator<< prints for EXPR, a member (or array
+   element) of MEMBER-TYPE.  A 16-bit float is decoded to float; anything else prints as is."
+  (multiple-value-bind (enc dec) (%hoist-16bit-float-codec member-type)
+    (declare (ignore enc))
+    (if dec (format nil "~a(~a)" dec expr) expr)))
+
+(defun %hoist-fill-value-expr (type value-expr)
+  "Endeavour 225 (BUG 192): the C++ expression that stores VALUE-EXPR (a number or an index) into a
+   slot of Crisp TYPE: ENC((float)VALUE) for a 16-bit float, so the slot holds the VALUE rather
+   than its integer bit pattern; otherwise a plain cast to TYPE's C++ type, as before."
+  (let ((enc (%hoist-16bit-float-codec type)))
+    (if enc
+        (format nil "~a((float)~a)" enc value-expr)
+        (format nil "(~a)~a" (crisp-type-to-cpp-type type) value-expr))))
+
 (defun %hoist-struct-fillable-p (struct-def)
   "Endeavour 224: T when every member of STRUCT-DEF can be set from an index -- a scalar, an array
    of arithmetic scalars, or a nested fillable struct -- so the host struct can have the T(size_t)
-   constructor.  16-bit floats (uint16_t bit patterns, BUG 192) and vector types are not fillable."
+   constructor.  Vector types are not fillable.  16-bit floats are, since 225 (BUG 192): the
+   constructor encodes the index (%hoist-fill-value-expr)."
   (every (lambda (m)
            (let ((mtype (second m)))
              (cond ((%array-type-p mtype) (symbolp (%array-element-type mtype)))
                    ((%hoist-member-type-def mtype)
                     (%hoist-struct-fillable-p (%hoist-member-type-def mtype)))
+                   ((%hoist-16bit-float-codec mtype) t)
                    ((symbolp mtype)
                     (member (crisp-type-to-cpp-type mtype)
                             '("int" "unsigned int" "int64_t" "uint64_t" "float" "double" "char"
@@ -363,13 +433,16 @@
       (let* ((mtype (second m))
              (mname (substitute #\_ #\- (string-downcase (symbol-name (first m))))))
         (cond ((%array-type-p mtype)
-               (format stream "        for (int _k = 0; _k < ~a; _k++) ~a[_k] = (~a)crisp_fill_;~%"
-                       (%array-size mtype) mname (crisp-type-to-cpp-type (%array-element-type mtype))))
+               ;; 225 (BUG 192): %hoist-fill-value-expr encodes a 16-bit element; others are the cast
+               (format stream "        for (int _k = 0; _k < ~a; _k++) ~a[_k] = ~a;~%"
+                       (%array-size mtype) mname
+                       (%hoist-fill-value-expr (%array-element-type mtype) "crisp_fill_")))
               ((%hoist-member-type-def mtype)
                (format stream "        ~a = ~a(crisp_fill_);~%" mname
                        (substitute #\_ #\- (string-downcase
                                             (symbol-name (second (%hoist-member-type-def mtype)))))))
-              (t (format stream "        ~a = (~a)crisp_fill_;~%" mname (crisp-type-to-cpp-type mtype))))))
+              (t (format stream "        ~a = ~a;~%" mname
+                         (%hoist-fill-value-expr mtype "crisp_fill_"))))))
     (format stream "    }~%")))
 
 (defun %struct-emit-fields (stream var-path members aliases)
@@ -385,15 +458,19 @@
         (let* ((elem-type (%array-element-type field-type))
                (arr-size  (%array-size field-type))
                (elem-str  (crisp-type-to-cpp-type elem-type)))
-          (format stream "    for (int _i = 0; _i < ~a; _i++) ~a[_i] = (~a)_i;~%"
-                  arr-size field-path elem-str)))
+          (declare (ignorable elem-str))
+          ;; 225 (BUG 192): a 16-bit element is encoded; others are the cast, as before
+          (format stream "    for (int _i = 0; _i < ~a; _i++) ~a[_i] = ~a;~%"
+                  arr-size field-path (%hoist-fill-value-expr elem-type "_i"))))
        ((struct-type-p field-type)
         (let* ((nested-def     (%find-struct-def field-type))
                (nested-members (cddr nested-def)))
           (%struct-emit-fields stream field-path nested-members aliases)))
        (t
         (let* ((cpp-type (crisp-type-to-cpp-type field-type))
-               (init-val (cond ((string= cpp-type "float")  "1.0f")
+               (enc      (%hoist-16bit-float-codec field-type))
+               (init-val (cond (enc (format nil "~a(1.0f)" enc)) ; 225 (BUG 192): 1.0, encoded
+                               ((string= cpp-type "float")  "1.0f")
                                ((string= cpp-type "double") "1.0")
                                (t "1"))))
           (format stream "    ~a = ~a;~%" field-path init-val)))))))

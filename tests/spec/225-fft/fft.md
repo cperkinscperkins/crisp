@@ -173,3 +173,70 @@ Gemini's 2x-shared-memory concern about Stockham was right as written.  D6 now a
 - Step 0's branch -> one branch per endeavour: step 0 (BUG 192) is done on `fft`.
 
 Nothing open right now; the remaining design calls happen in step 1.
+
+## 2026-12-17 -- step 0: BUG 192 (16-bit float struct members on the host)
+
+### Gaps (verified before the patch, on generated code)
+L0 and CUDA, both:
+1. The struct body spelled the member with its Crisp type name (`half h;`).  That is BUG 192's
+   compile error, and `(complex half)` had it too (`half real; half imag;`).
+2. 224's `T(size_t)` fill constructor was deliberately NOT emitted for 16-bit members
+   (`%hoist-struct-fillable-p`), so a vector of such a struct could not be filled.
+3. `operator<<` printed the raw member, i.e. bit patterns.
+4. A struct passed by value got `h = 1`: the bit pattern 1, about 6e-8, not 1.0.
+5. The f16 helpers were emitted AFTER the structs (L0), and never at all on CUDA.
+
+CUDA only:
+6. The soa-vector fill wrote `(uint16_t)_i`.  Its encoder matched `__half`, but the member type
+   arrives as `uint16_t`.
+
+Both:
+7. A soa-vector's 16-bit member printed its bits.  Its print hook pasted a prefix before
+   `((T*)p)[i]`, so a decoder name would have indexed the call's result.
+
+### Fix (src/hoist*, directly -- the hoist overlay hook is broken)
+- **One representation on both hosts:** `uint16_t` storage plus the portable endeavour-155
+  helpers (`crisp_f32_to_f16` / `crisp_f16_to_f32` and the bf16 pair).  No CUDA headers are
+  needed, and the layout is identical on both targets.
+- **New shared functions** in src/hoist/codegen-base.lisp:
+  - `%hoist-16bit-float-codec` (the helper names for a type);
+  - `%hoist-emit-16bit-helpers` (moved out of L0's `generate-cpp-helpers`, and now emitted
+    BEFORE the structs by both hoists);
+  - `%hoist-scalar-member-cpp-type`;
+  - `%hoist-member-print-expr`;
+  - `%hoist-fill-value-expr`.
+- **The fill constructor, the by-value field setter and arrays of 16-bit members** now encode.
+  16-bit members are fillable.
+- **Printing:** `operator<<` and the soa-vector printer now decode.  `%soa-emit-print`
+  parenthesises the element.
+- **DECISION:** a plain 16-bit buffer (`(vector half)`) still prints its BITS.  186/01-02 check
+  round-to-nearest-even bit-exactly (`15360 15361`).  Struct members and soa-vector members
+  print decoded: their HOIST-EXPECTs should be readable values.
+
+### Specs (225-fft/01..06; ci-stop moved to 225-fft)
+- 01: a half member in an AoS input.
+- 02: AoS output.
+- 03: by value.
+- 04: a bfloat16 member.
+- 05: a `(complex half)` vector in and out.
+- 06: a soa-vector output.
+
+All 6/6 pass on the L0 host.  05 expects `-0`: -0.5 * 0 is IEEE -0, and the sign survives the
+binary16 round trip.  223/14 and 223/15 gained `TEST-HOIST[L0]` and print `out: 0 1 4 9`.
+
+### Results
+- **E2E, filtered** to the hoisted dirs with structs / soa-vectors, plus 029 and 186: all pass.
+  - 029 14/14, 035 27/27, 048 9/9, 056 12/12, 060 22/22, 061 1/1, 186 7/7;
+  - 206 24/24, 219 17/17, 222 23/23, 223 16/16, 224 24/24, 225 6/6;
+  - 223/1x under `--differentiate` 6/6.
+- **Unit** 392/392.  **Negative** 528/528.
+- **CUDA:** the host code of 225/01-06, 223/14 and 223/15 compiles with nvcc 12.8.1 (Docker).
+  Before the fix none did.  Not yet RUN on NVIDIA; that waits for the next pod (step 3).
+
+### Under --differentiate (VERIFY-AUTODIFF on L0)
+- **01 and 04 pass.**  They needed `h=0.25`: the default FD step is below binary16's spacing
+  near 2.5, which is why 223/14 sets it.
+- **02, 03 and 06 fail in the VERIFY-AUTODIFF runner, not the compiler (BUG 202).**
+  - 02 and 06: the runner refuses a 16-bit member in an output-aos / output-soa.
+  - 03: the runner's struct-by-value binder writes the half member as a 4-byte float.  The
+    kernel saw h = 0, but the gradient bytes it wrote are right (h_ADJ = 3.0).
