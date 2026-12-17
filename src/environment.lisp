@@ -382,7 +382,12 @@
 (defun register-function-signature (form location)
   "Registers the signature of a def-function / def-kernel FORM in the environment.
    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears
-   a stale entry, so in-process runs that redefine a function without it never see an old one."
+   a stale entry, so in-process runs that redefine a function without it never see an old one.
+   Endeavour 224 (BUG 196): first instantiates the template struct instances FORM's declared types
+   name (%224-instantiate-signature-structs)."
+  (when (and (consp form) (symbolp (car form))
+             (member (symbol-name (car form)) '("DEF-FUNCTION" "DEF-KERNEL" "DEF-KERNEL-EXACT") :test #'string-equal))
+    (%224-instantiate-signature-structs form))
   (%refuse-operator-definition form location)
   (when (and (consp form) (symbolp (car form)) (string-equal (symbol-name (car form)) "DEF-FUNCTION")
              (second form) (symbolp (second form)))
@@ -929,3 +934,37 @@
         (error "Grid functions cannot declare a return type. Found: ~a. Grid functions must return void (nil)."
           return-types)))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-signature-type-forms (form)
+  "Endeavour 224: the declared parameter and return types of a def-function / def-kernel FORM, from
+   its (declare #'(types.. => ret)) or (declare (function (..))); NIL when it declares none."
+  (let* ((body (cdddr form))
+         (decls (loop for f in body while (and (consp f) (symbolp (car f)) (string-equal (symbol-name (car f)) "DECLARE"))
+                      append (rest f))))
+    (loop for d in decls
+          when (and (consp d) (member (car d) '(function cl:function)) (listp (second d)))
+            append (remove-if (lambda (x) (and (symbolp x) (or (string= (symbol-name x) "=>")
+                                                                 (cl:char= (cl:char (symbol-name x) 0) #\&))))
+                              (second d)))))
+
+(defun %224-instantiate-signature-structs (form)
+  "Endeavour 224 (BUG 196): instantiates every def-struct template instance (complex float) that
+   appears anywhere in FORM's declared types -- a parameter itself, or the element of a vector,
+   tensor, cell or soa-vector -- so its accessors exist when the body uses them.  An instance whose
+   parameters are not all known types (a template's own T) is left alone."
+  (labels ((walk (ty)
+             (when (consp ty)
+               (when (and (symbolp (first ty)) (%224-struct-template-p (first ty)) (rest ty)
+                          (every (lambda (p) (or (integerp p) (consp p)
+                                                 (and (symbolp p) (not (keywordp p))
+                                                      (or (gethash p *crisp-types*) (ignore-errors (valid-basic-type-p p))))))
+                                 (rest ty)))
+                 (handler-case (%224-ensure-struct-instance ty)
+                   (error (e) (log:debug "224 (BUG 196): ~s not instantiated: ~a" ty e))))
+               (dolist (x (rest ty)) (walk x)))))
+    (dolist (ty (%224-signature-type-forms form))
+      (walk ty))))

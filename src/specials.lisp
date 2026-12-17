@@ -63,6 +63,14 @@
           *217-SWIZZLE*
           *217-SWIZZLED-NAMES*
           *220-BUILTIN-HANDLE-ALIASES-SOURCE*
+          *224-BACKWARD-INPUTS*
+          *224-COMPLEX-PRELUDE-FORMS*
+          *224-OPERATOR-WRAPPERS*
+          *224-SC-AOS*
+          *224-SC-COUNTER*
+          *224-SC-DEFAULT-T*
+          *224-SC-UNKNOWN-FAMILY*
+          *224-STRUCT-OPERATOR-WORDS*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*

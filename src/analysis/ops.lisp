@@ -3731,3 +3731,113 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
    straight through, which is why this is a form and not a plain call."
   (destructuring-bind (name x sv) (rest expr)
     (analyze-expression (list (%mf-sym "~a-fake-element" name) x sv) env context location)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defparameter *224-struct-operator-words*
+  '(("+" . "ADD") ("-" . "SUB") ("*" . "MUL") ("/" . "DIV")
+    ("EXP" . "EXP") ("LOG" . "LOG") ("SQRT" . "SQRT") ("SIN" . "SIN") ("COS" . "COS") ("ABS" . "ABS"))
+  "Endeavour 224: operator / math function name -> the word in S-<WORD>, the function an operation
+   on a struct S calls.  Unary - is S-NEG.")
+
+(defun %224-struct-family (type)
+  "Endeavour 224: the family name of a STRUCT value of TYPE -- the template head of an instance
+   ((complex float), COMPLEX_FLOAT -> COMPLEX) or the struct's own name (cpl) -- or NIL when TYPE is
+   not a struct (a scalar, a record, a storage handle)."
+  (let* ((ty (if (and (consp type) (= (length type) 1)) (first type) type))
+         (inst (cond ((consp ty) (%224-struct-instance-symbol ty))
+                     ((and ty (symbolp ty) (not (keywordp ty))) ty)
+                     (t nil))))
+    (when (and inst (%crisp-struct-type-p inst))
+      (cl:cond
+        ((consp ty) (first ty))
+        (t (let ((u (ignore-errors (unmangle-template-struct-name inst))))
+             (if (and (consp u) (symbolp (first u)) (%224-struct-template-p (first u)))
+                 (first u)
+                 inst)))))))
+
+(defun %224-struct-operator-function (family word kinds)
+  "Endeavour 224: the symbol of the function an operation WORD on FAMILY calls, given the operand
+   KINDS (:struct / :scalar per operand): S-WORD, S-WORD-SCALAR (struct, scalar), S-SCALAR-WORD
+   (scalar, struct).  Found in crisp-language, where the prelude and user code are read; NIL if no
+   such symbol has been read."
+  (let* ((fam (symbol-name family))
+         (name (cl:cond
+                 ((equal kinds '(:struct :scalar)) (format nil "~a-~a-SCALAR" fam word))
+                 ((equal kinds '(:scalar :struct)) (format nil "~a-SCALAR-~a" fam word))
+                 (t (format nil "~a-~a" fam word)))))
+    (values (find-symbol name :crisp-language) name)))
+
+(defun %224-try-struct-operator (op expr env context location)
+  "Endeavour 224: when an operand of EXPR = (OP args..) is a struct, the semantic node of the call
+   the operation stands for (see *224-struct-operator-words*); NIL otherwise, so OP's own analyzer
+   runs.  A longer (+ a b c) folds left into (+ (+ a b) c)."
+  (let* ((opname (symbol-name op))
+         (word (cdr (assoc opname *224-struct-operator-words* :test #'string=)))
+         (args (rest expr)))
+    (when (and word args)
+      (let* ((types (loop for a in args
+                          for i from 1
+                          collect (ignore-errors
+                                   (semantic-node-type
+                                    (analyze-expression a env context (append location (list i)))))))
+             (families (mapcar #'%224-struct-family types)))
+        (when (some #'identity families)
+          (let ((family (find-if #'identity families)))
+            (unless (every (lambda (f) (or (null f) (string= (symbol-name f) (symbol-name family)))) families)
+              (error 'crisp-compiler-error
+                     :message (format nil "(~(~a~) ..) mixes structs of different kinds (~{~(~a~)~^, ~})" op
+                                      (remove nil families))
+                     :source-location location))
+            (cl:cond
+              ;; fold (+ a b c ..) into (+ (+ a b) c ..)
+              ((> (length args) 2)
+               (log:debug "224: (~a ..) on ~a: folding ~d operands" op family (length args))
+               (analyze-expression `(,op (,op ,(first args) ,(second args)) ,@(cddr args)) env context location))
+              (t
+               (let* ((kinds (mapcar (lambda (f) (if f :struct :scalar)) families))
+                      (word (if (and (= (length args) 1) (string= opname "-")) "NEG" word)))
+                 (multiple-value-bind (fn name) (%224-struct-operator-function family word kinds)
+                   (unless (and fn (or (gethash fn *function-table*) (gethash fn *template-registry*)))
+                     (error 'crisp-compiler-error
+                            :message (format nil "(~(~a~)~{ ~(~a~)~}): an operand is a ~(~a~), so this calls the function ~(~a~), and there is none.  An operation on a struct S calls S-add, S-sub, S-mul, S-div, S-neg (unary -), S-exp, S-log, S-sqrt, S-sin, S-cos, S-abs -- with -scalar / scalar- for a real operand on the right / left (S-mul-scalar, S-scalar-mul)"
+                                             op args family name)
+                            :source-location location))
+                   (log:debug "224: (~a ..) on ~a ~s -> (~a ..)" op family kinds fn)
+                   (analyze-expression `(,fn ,@args) env context location)))))))))))
+
+(defvar *224-operator-wrappers* (make-hash-table :test 'eq)
+  "Endeavour 224: analyzer key -> the struct-dispatching wrapper installed for it, so a repeated
+   initialize-compiler never wraps a wrapper.")
+
+(defun %224-install-struct-operator-dispatch ()
+  "Endeavour 224: wraps the *expression-analyzers* entry of every operator and math function in
+   *224-struct-operator-words* (each key, any package) so a struct operand dispatches to its
+   S-<word> function (%224-try-struct-operator).  The operator's own analyzer runs FIRST and the
+   dispatch only when it signals -- analyzing the operands up front would double the work at every
+   nesting level of an arithmetic expression."
+  (let ((keys nil))
+    (maphash (lambda (k v)
+               (declare (ignore v))
+               (when (and (symbolp k) (assoc (symbol-name k) *224-struct-operator-words* :test #'string=))
+                 (push k keys)))
+             *expression-analyzers*)
+    (dolist (k keys)
+      (let ((current (gethash k *expression-analyzers*)))
+        (unless (eq current (gethash k *224-operator-wrappers*))
+          (let* ((orig current)
+                 (wrapper (lambda (expr env context location)
+                            ;; The operator's own analyzer first: a primitive operation pays
+                            ;; nothing.  Only when it refuses (every one does, for a struct
+                            ;; operand) are the operands looked at; with no struct among them the
+                            ;; original error stands.
+                            (handler-case (funcall orig expr env context location)
+                              (error (e)
+                                (or (%224-try-struct-operator k expr env context location)
+                                    (error e)))))))
+            (setf (gethash k *224-operator-wrappers*) wrapper
+                  (gethash k *expression-analyzers*) wrapper)))))
+    (log:debug "224: struct operator dispatch on ~s" keys)))

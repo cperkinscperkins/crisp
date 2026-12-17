@@ -734,6 +734,11 @@
                                                   :align (or (third soa) :compact)
                                                   ;; Endeavour 222 step 5: the layout plan, for the hoisters.
                                                   :soa-layout (%soa-layout-metadata (first soa)))))))
+              ;; Endeavour 224: a vector of structs carries its element layout -- per member its
+              ;; byte :start in the struct and its :step (the struct's size) -- for the runner.
+              (let ((aos (ignore-errors (%224-aos-parts type))))
+                (when (and aos (not (%soa-vector-parts type)))
+                  (setf entry (append entry (list :aos-layout (%224-aos-layout-metadata (first aos)))))))
               (setf entry (append entry (list :range (list start end))))
               ;; 179: a reduction output the host must set to the identity before every launch.
               (let ((launch-init (%reduction-launch-init-for (function-signature-name sig) name)))
@@ -1022,3 +1027,25 @@
                     :align (getf p :align)
                     :pad-p (and (getf p :pad-p) t))))
           (%soa-layout-plan struct-name)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-aos-layout-metadata (struct)
+  "Endeavour 224: the element layout of a vector of STRUCT for a .metacrisp declared entry: one
+   plist per member, (:name \"real\" :type float :size 4 :align 4 :start 0 :step 8 :pad-p nil) --
+   :start its byte offset in the struct, :step the struct's size -- type symbols stripped of their
+   package so the runners can read them."
+  (multiple-value-bind (rows size) (%224-aos-struct-layout struct)
+    (mapcar (lambda (r)
+              (destructuring-bind (name type msize off) r
+                (list :name (string-downcase (symbol-name name))
+                      :type (strip-package-qualifiers type)
+                      :size msize
+                      :align msize
+                      :start off
+                      :step size
+                      :pad-p nil)))
+            rows)))

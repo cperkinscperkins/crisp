@@ -1850,7 +1850,8 @@ from a fixed !100."
    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.
    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).
    Endeavour 194: also forgets the function summaries (%194-clear-summaries).
-   Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared."
+   Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.
+   Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex)."
   (%194-clear-summaries)
   (let ((logging (and logging-output (not differentiate))))
     (setf *logging-output-enabled* logging
@@ -1964,6 +1965,8 @@ from a fixed !100."
   (register-mma-types)              ; Endeavor 132 — MMA fundamentals (src/mma.lisp)
   ;; Endeavour 220: the built-in in-/out- storage-handle aliases (the alias tables were cleared above).
   (%220-register-builtin-handle-aliases)
+  ;; Endeavour 224: the built-in complex numbers (src/prelude/complex.crisp), as templates.
+  (%224-register-builtin-complex)
 
   (log:info "Compiler initialized. differentiate=~a" differentiate))
 
@@ -2146,3 +2149,35 @@ from a fixed !100."
        (declare (crisp-system-generated))
        (return (* (length~ t1) (sizeof To))))
     '((tensor To N Addr Aln Ct) => ulong)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-read-prelude (relative)
+  "Endeavour 224: the top-level forms of the Crisp source file RELATIVE (to the crisp system), read
+   as a user file is -- standard readtable, *package* crisp-language."
+  (let ((path (asdf:system-relative-pathname :crisp relative))
+        (*package* (find-package :crisp-language)))
+    (with-open-file (s path :direction :input :external-format :utf-8)
+      (loop for form = (read s nil :eof)
+            until (eq form :eof)
+            collect form))))
+
+(defparameter *224-complex-prelude-forms* (%224-read-prelude "src/prelude/complex.crisp")
+  "Endeavour 224: the forms of src/prelude/complex.crisp, read at load time.")
+
+(defun %224-register-builtin-complex ()
+  "Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its
+   function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until
+   instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for
+   the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the
+   struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did."
+  (let ((*package* (find-package :crisp-language)))
+    (handler-bind ((warning #'muffle-warning))
+      (dolist (form *224-complex-prelude-forms*)
+        (eval form))))
+  ;; Steps 3 / 4: an operator or math function with a struct operand calls S-<word>.
+  (%224-install-struct-operator-dispatch)
+  (log:debug "224: built-in complex registered (~d prelude forms)" (length *224-complex-prelude-forms*)))

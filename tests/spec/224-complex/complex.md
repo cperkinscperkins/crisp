@@ -366,6 +366,21 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
   - On metal: L0 (BMG) every spec + VERIFY-AUTODIFF; CUDA via one pod (RTX A4000) 22/22.
   - Benchmarks: none -- the cost check (#4) is the measurement: (* z w) = hand-written floats.
 
+- **FOLD (2026-12-16):** overlays/crisp-compiler-overlay.lisp emptied into src/ by script
+  (put_temp_files_here/224-fold/: inventory.py, plan.py, fold.py, empty_overlay.py; backups in pre-fold/).
+  108 forms, 99 live, LIVE copies by offset: 22 defuns replaced in place; 56 new forms appended per file;
+  %generate-backward-kernel-ast = the 224 wrapper over %generate-backward-kernel-ast-base;
+  register-function-signature and %validate-kernel-parameters begin with the BUG 196 pre-step;
+  def-unary-/def-binary-math-codegen look the type up by name (the %224- macro copies dropped);
+  *224-backward-inputs*' defvar in macros.lisp (bound there; macros.lisp loads before autodiff.lisp).
+  The overlay was emptied in the SAME step (not last): with it still loading, its *224-orig-* captures
+  would have wrapped the folded src wrappers a second time.  Proof instead: the IR corpus, 2581 jobs,
+  byte-identical to r15 (105/12 flaked in r15; identical to r14).  Unit 392/392, negative 528/528, E2E
+  222 23/23, 223 16/16, 224 24/24, 224 --differentiate 24/24.  The folded build showed one style warning
+  the overlay load hid: %224-try-struct-operator passed FORMAT 5 args for 4 (name twice) -- removed.
+  Then reference.md, call_graph.md, globals matrices and specials.lisp regenerated (the specials tail
+  intact; 8 new 224 specials); rebuilt, 224 24/24.
+
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
    Forward and `--differentiate`, vector / soa-vector / tensor / cell, on metal.

@@ -803,7 +803,9 @@ parameters have already been inferred from earlier arguments."
                                                       (string-equal (symbol-name (car form)) "DEF-FUNCTION")
                                                       (symbolp (second form))
                                                       (search "_WRAPPER" (symbol-name (second form))
-                                                              :test #'char-equal))))
+                                                              :test #'char-equal)
+                                                      ;; Endeavour 224: only one WITH c-t fields.
+                                                      (%224-wrapper-has-ct-params-p form))))
                                             (if (and is-compiling (not is-wrapper))
                                                 (funcall compiler-callback form nil)
                                                 (eval form))))))
@@ -851,3 +853,13 @@ parameters have already been inferred from earlier arguments."
     (if ctor-args
         `(,wrapper-name ,@ctor-args)
         nil)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
+;;;; See tests/spec/224-complex/complex.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %224-wrapper-has-ct-params-p (form)
+  "Endeavour 224: T when the constructor wrapper def-function FORM has a compile-time (:c-t)
+   parameter -- one that cannot be an LLVM parameter, so the wrapper must not be compiled."
+  (some (lambda (p) (and (consp p) (eq (third p) :c-t))) (third form)))
