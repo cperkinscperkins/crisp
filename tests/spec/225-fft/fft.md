@@ -264,3 +264,83 @@ Test harness only: tests/verify-autodiff-runner.lisp and tests/run-specs.lisp.
   Also 225 forward 6/6.
 
 **Step 0 is done.**  BUG 192 and BUG 202 are fixed; nothing is committed.
+
+## 2026-12-17 -- step 1: the chapter and the specs
+
+### The chapter
+`docs/ideal_001.md`, "Fast Fourier Transform (FFT)" (📝), rewritten from scratch: 308 lines of the
+old sketch became 211 lines of design.  Sections:
+- the opening (in-kernel and fused; large N left to the reader) and a low-pass example;
+- `fft!` / `ifft!` (signature, the tile, N, T, `:norm`, `:batch`, workgroup rules);
+- Conventions (the numpy sign and the four `:norm`s);
+- Precision and element types;
+- The tile: AoS or SoA;
+- Automatic differentiation (the VJP table, and the Parseval and sign checks);
+- Building blocks (the prelude);
+- How it is lowered;
+- Limits and refusals;
+- Not here (yet).
+
+### Calls I made writing it -- for Chris to review
+- **C1. `fft!` synchronizes on entry AND on exit**, so a user writes no `sync-workgroup` around it.
+  It costs one extra barrier per call, and removes the commonest mistake.
+- **C2. The result is in natural order** (element k is frequency k), never bit-reversed.
+- **C3. N is the tile's own compile-time length**, 2..4096, a power of two.  There is no N
+  argument.
+- **C4. W (`local-size`) must be a literal power of two**; threads beyond N/2 sit idle.
+- **C5. Twiddles are exact at quarter turns** (1, -i, -1, i), so N = 4 integer FFTs are exact.
+  This is a promise of the table generator and of the prelude's `twiddle`.  It made exact specs
+  possible.
+- **C6. The prelude.**
+  - `(cis theta)` (Common Lisp's name) and `(twiddle fraction)` (e^(-2 pi i fraction)), both
+    templated on the float type of their argument.  A `(twiddle k n)` could not infer T from two
+    integers.
+  - `(fft-butterfly a b w)` returns two values.
+  - `(reverse-index i bits)` is built on `op-bit-reverse`, the design doc's existing name (chapter
+    "Bit twiddling", 📝).
+- **C7. The backward passes are written as `fft!` / `ifft!` with a `:norm`**, e.g. the backward of
+  `(fft! :backward)` is `(ifft! tile_ADJ :norm :forward)`.  That is exact, and it reuses the
+  lowering (memory: reuse a lowering, never a second copy).
+- **C8. The refusal messages** are in the chapter's limits table.  The error specs check them.
+
+### Specs written (TDD; ci-stop already includes 225-fft)
+- **Step 2:**
+  - 07 / 08: `op-bit-reverse` on uint / ulong.
+  - 09: the prelude pieces, exact values.
+  - (10 is kept for step 2's hand-written FFT.)
+- **Step 3:**
+  - 11: N = 4, exact.
+  - 12: N = 256 against a naive in-kernel DFT.
+  - 13: N = 1024 round trip.
+  - 14: the four `:norm`s.
+  - 15: a planar (soa) tile.
+  - 16: double, at 1e-8.
+  - 17: 4 workgroups batched over the grid.
+  - 18-21: VERIFY-AUTODIFF.  18-20 are Parseval for `fft!`, `ifft!` and `:ortho`, with
+    hand-computed values; 21 is the sign check, (0, 1) and not (0, -1).
+  - 23: the chapter's example, compile only.
+  - errors/01-08: one per row of the limits table.  Each names its positive control.
+- **Step 4:** 22: the N = 4 exact transform on a `(complex half)` tile.
+- **Found in step 1:** 24 (BUG 203) and 25 (BUG 204), below.
+
+**Positive control on the spec code itself:** each `fft!` spec with its `fft!`/`ifft!` lines
+replaced by `(sync-workgroup)` compiles.  That shows the surrounding Crisp is right, and the only
+missing piece is `fft!`.  It turned up one mistake of mine: the gradient specs copied whole
+complex elements, which A|D refuses (224), so 18-21 now copy member by member.  The chapter now
+says so in its A|D section.
+
+### Gaps found (not FFT-specific; fft!'s gradients need both)
+- **BUG 203:** A|D of a member access on an AoS scratch tile (`make-scratch-vector` of any struct)
+  is refused ("Function W~ is not differentiable").  A soa tile of the same struct differentiates.
+- **BUG 204:** a scratch soa-vector of a TEMPLATE struct, `(complex float)`, fails twice:
+  - forward on the host: "soa-vector layout: no struct named (complex float)";
+  - under A|D: "Function IMAG~ is not differentiable".
+  A hand-written two-float struct in the same tile works.
+
+**Proposal: fix both in step 2**, beside `op-bit-reverse` and the prelude.  They do not depend on
+`fft!`, and step 3's semantic VJP cannot be checked without them.
+
+### Baseline (L0, forward)
+15/32 pass: 01-06, 24 (whose A|D is BUG 203), and the 8 refusal specs.  The refusal specs pass
+for now only because `fft!` does not exist; their messages are checked once it does.  Failing:
+07, 08, 09, 11-23, 25.

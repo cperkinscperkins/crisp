@@ -228,6 +228,15 @@
 - [soa-vector and complex ✅](34_complex_numbers/06_soa_vector_and_complex.md)
 
 ## Fast Fourier Transform (FFT) 📝
+- [`fft!` and `ifft!` 📝](35_fast_fourier_transform_fft/01_fft_and_ifft.md)
+- [Conventions 📝](35_fast_fourier_transform_fft/02_conventions.md)
+- [Precision and element types 📝](35_fast_fourier_transform_fft/03_precision_and_element_types.md)
+- [The tile: AoS or SoA 📝](35_fast_fourier_transform_fft/04_the_tile_aos_or_soa.md)
+- [Automatic differentiation 📝](35_fast_fourier_transform_fft/05_automatic_differentiation.md)
+- [Building blocks (the prelude) 📝](35_fast_fourier_transform_fft/06_building_blocks_the_prelude.md)
+- [How it is lowered 📝](35_fast_fourier_transform_fft/07_how_it_is_lowered.md)
+- [Limits and refusals 📝](35_fast_fourier_transform_fft/08_limits_and_refusals.md)
+- [Not here (yet)](35_fast_fourier_transform_fft/09_not_here_yet.md)
 
 ## Fused Softmax 📝
 

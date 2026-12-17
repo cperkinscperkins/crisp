@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER ws: 10 16 -6 -2 -2 -4 2 -6
+;;
+;; Endeavour 225, step 4 (D7).  11's exact N = 4 transform on a (complex half) tile: the tile
+;; STORES binary16 and the butterflies compute in fp32.  Every input and output is a small integer,
+;; exact in binary16, so the result is exact.  The host fills zs[i] = {i, i} encoded (BUG 192,
+;; step 0) and prints ws decoded.
+
+(def-kernel fft_half_n4 (zs &out ws)
+  (declare #'((vector (complex half) :address-space :global :align :compact)
+              &out (vector (complex half) :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector (complex half) 4))
+        (i (get-local-id 0)))
+    (set! (real~ tile i) (to-half (+ (to-float (real~ zs i)) 1.0)))
+    (set! (imag~ tile i) (to-half (+ (* 2.0 (to-float (imag~ zs i))) 1.0)))
+    (fft! tile)
+    (set! (~ ws i) (~ tile i))))

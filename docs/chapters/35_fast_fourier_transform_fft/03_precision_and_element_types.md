@@ -1,0 +1,16 @@
+# Precision and element types 📝
+
+
+- **`(complex float)`** is the workhorse; **`(complex double)`** is supported for precision work
+  (fast on H100 / B200, slow on consumer GPUs).
+- **`(complex half)` / `(complex bfloat16)`** are STORAGE types: the tile holds 16-bit values, which
+  halves the memory traffic, but every butterfly computes in fp32 (widening, endeavour 224 D3)
+  and rounds back on the store.  An fp16 accumulation is ruled out: the error grows with N, and an
+  FFT's outputs grow up to N times its inputs, against half's 65504 maximum -- choose `:norm`
+  accordingly (`:ortho` keeps magnitudes put).  `bfloat16` works, but its 8-bit mantissa is poor
+  for FFT.
+- **Twiddle factors** are computed at compile time, in double, and rounded to the compute type.
+  They are exact where the mathematics is exact: w^0 = 1 and the quarter turns (-i, -1, i) have no
+  rounding error, so an FFT of small integers at N = 4 is exact.  The error of the whole transform
+  grows like O(eps * log N).
+

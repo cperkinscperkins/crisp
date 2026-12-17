@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3.  A large tile (N = 1024, 8 KB of shared memory; 256 threads, 4 points
+;; each): (ifft! (fft! x)) with the default :norm :backward is x.  bad counts
+;; the points that come back off by more than 0.01 (the values reach 1023 + 1023i).
+
+(def-kernel fft_roundtrip_1024 (zs &out bad)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (cell uint :address-space :global))
+           (global-size :set-to 256)
+           (local-size :set-to 256))
+  (let ((tile (make-scratch-vector (complex float) 1024))
+        (t0 (get-local-id 0)))
+    (dotimes (r 4)
+      (let ((i (+ t0 (* (to-ulong r) 256ul))))
+        (set! (~ tile i) (~ zs i))))
+    (fft! tile)
+    (ifft! tile)
+    (dotimes (r 4)
+      (let ((i (+ t0 (* (to-ulong r) 256ul))))
+        (when (> (+ (abs (- (real~ tile i) (real~ zs i)))
+                    (abs (- (imag~ tile i) (imag~ zs i))))
+                 0.01)
+          (atomic-add! (~ bad) 1u))))))

@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 2147483648 1073741824 3221225472
+;;
+;; Endeavour 225, step 2.  (op-bit-reverse x) reverses all 32 bits of a uint in one instruction
+;; (llvm.bitreverse: PTX brev.b32, SPIR-V OpBitReverse).  The host fills xs with 0 1 2 3:
+;; 1 -> 0x80000000, 2 -> 0x40000000, 3 -> 0xC0000000.
+;; The design doc's chapter "Bit twiddling" has had op-bit-reverse as planned since before 225.
+
+(def-kernel bitrev_u32 (xs &out out)
+  (declare #'((vector uint :address-space :global :align :compact)
+              &out (vector uint :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (op-bit-reverse (~ xs i)))))

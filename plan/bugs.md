@@ -5434,3 +5434,20 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (%vad-read-struct-members); %vad-finalize-struct-desc packs each field at its real offset and
         type, and reads its gradient by member index.  Specs: 225/02, 03, 06 pass on L0; the regression
         (056, 103, 223, 224, 225 under --differentiate) is all green.
+
+[ ] 203 A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
+        Found in 225 step 1 (2026-12-17).  (make-scratch-vector sample 4) with (x~ tile i) / (w~ tile i):
+        under --differentiate "Function W~ is not differentiable".  The forward is fine.  The same
+        kernel on a make-scratch-soa-vector tile differentiates (223's per-member split,
+        %223-canonicalize-scratch-soa-vectors), and a global vector of structs differentiates (224).
+        Any struct, any member names.  fft!'s gradients need it (225 D8: the operand is AoS or SoA).
+        Spec: 225-fft/24-scratch-aos-struct-grad-metal.
+
+[ ] 204 A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
+        Found in 225 step 1 (2026-12-17).  (make-scratch-soa-vector (complex float) 4):
+        (a) the forward compiles, but the hoist / metadata stops with "soa-vector layout: no struct
+            named (complex float)" -- the layout is looked up by a struct NAME and a template
+            instance is a list;
+        (b) under --differentiate, "Function IMAG~ is not differentiable", while a hand-written
+            (def-struct cpl (real float) (imag float)) in the same tile differentiates.
+        Spec: 225-fft/25-scratch-soa-complex-grad-metal (and 15-fft-soa-tile-metal, once fft! exists).

@@ -1,0 +1,40 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3.  The :norm options (design doc, FFT chapter, "Conventions"), as round
+;; trips on three tiles of N = 64 (32 threads, 2 points each):
+;;   :ortho   -- 1/sqrt(N) both ways: back to x
+;;   :forward -- 1/N on fft!, none on ifft!: back to x
+;;   :none    -- no scale either way: N * x
+;; bad counts the points off by more than 0.05 (the largest value, N * 63 * (1+i), is ~4000).
+
+(def-kernel fft_norms (zs &out bad)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (cell uint :address-space :global))
+           (global-size :set-to 32)
+           (local-size :set-to 32))
+  (let ((a (make-scratch-vector (complex float) 64))
+        (b (make-scratch-vector (complex float) 64))
+        (c (make-scratch-vector (complex float) 64))
+        (t0 (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul))))
+        (set! (~ a i) (~ zs i))
+        (set! (~ b i) (~ zs i))
+        (set! (~ c i) (~ zs i))))
+    (fft! a :norm :ortho)
+    (ifft! a :norm :ortho)
+    (fft! b :norm :forward)
+    (ifft! b :norm :forward)
+    (fft! c :norm :none)
+    (ifft! c :norm :none)
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (xr (real~ zs i))
+            (xi (imag~ zs i))
+            (err (+ (abs (- (real~ a i) xr)) (abs (- (imag~ a i) xi))
+                    (abs (- (real~ b i) xr)) (abs (- (imag~ b i) xi))
+                    (abs (- (real~ c i) (* 64.0 xr))) (abs (- (imag~ c i) (* 64.0 xi))))))
+        (when (> err 0.05)
+          (atomic-add! (~ bad) 1u))))))

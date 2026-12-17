@@ -1,0 +1,18 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "cannot appear inside a thread-divergent conditional"
+;;
+;; Endeavour 225, step 3 (D9).  fft! holds barriers; under a branch on the local id, threads
+;; 2..7 never arrive and threads 0..1 wait forever.  The existing barrier rule refuses it.
+;; Positive control: the same kernel with the fft! outside the when (11's shape).
+
+(def-kernel e05 (zs &out ws)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ zs i))
+    (when (< i 2ul)
+      (fft! tile))
+    (set! (~ ws i) (~ tile i))))

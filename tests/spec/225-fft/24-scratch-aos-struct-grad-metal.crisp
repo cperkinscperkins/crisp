@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 3 4 5 6
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=3.0
+;;
+;; Endeavour 225, found in step 1 (BUG 203).  A|D of a member access on an AoS scratch tile -- a
+;; make-scratch-vector of a struct.  Before: "Function W~ is not differentiable".  The same kernel
+;; on a make-scratch-soa-vector tile differentiates (222/13, 223's per-member split); fft!'s
+;; gradients need the AoS tile too (D8: the operand is AoS or SoA).
+;; out[i] = x[3-i] + w[i] with x = a and w = 2a, so out[i] = a[3-i] + 2 a[i]: with the host's
+;; a = 0 1 2 3, out = 3 4 5 6, and d sum(out) / d a[k] = 1 + 2 = 3 (222/13's kernel).
+
+(def-struct sample (x float) (w float))
+
+(def-kernel scratch_aos_struct_grad (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector sample 4))
+        (i (get-local-id 0)))
+    (set! (x~ tile i) (~ a i))
+    (set! (w~ tile i) (* 2.0 (~ a i)))
+    (sync-workgroup)
+    (set! (~ out i) (+ (x~ tile (- 3ul i)) (w~ tile i)))))

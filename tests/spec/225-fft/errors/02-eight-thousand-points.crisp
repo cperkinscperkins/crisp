@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be a power of two from 2 to 4096"
+;;
+;; Endeavour 225, step 3.  An 8192-point tile: above the largest supported N (4096).
+;; Positive control: 13-fft-roundtrip-n1024-metal.
+
+(def-kernel e02 (zs &out ws)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 8192))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ zs i))
+    (fft! tile)
+    (set! (~ ws i) (~ tile i))))

@@ -1,0 +1,38 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3 (D8).  The same check as 12 on a PLANAR tile: the input is a
+;; soa-vector of (complex float), copied member by member into a make-scratch-soa-vector tile,
+;; and fft! runs on that.  N = 64, 32 threads.  The tolerance (0.5) is a relative 1e-4 of |X|.
+
+(def-kernel fft_soa_tile (zs &out bad)
+  (declare #'((soa-vector (complex float) :address-space :global :align :compact)
+              &out (cell uint :address-space :global))
+           (global-size :set-to 32)
+           (local-size :set-to 32))
+  (let ((tile (make-scratch-soa-vector (complex float) 64))
+        (base (* (get-workgroup-id 0) 64ul))
+        (t0 (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul))))
+        (set! (real~ tile i) (real~ zs (+ base i)))
+        (set! (imag~ tile i) (imag~ zs (+ base i)))))
+    (fft! tile)
+    ;; A naive DFT of this workgroup's 64 points, one bin per thread per round.  The angle index
+    ;; (j*k mod 64) is reduced in integers first, so the angle itself is accurate.
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 32ul)))
+            (re 0.0)
+            (im 0.0))
+        (dotimes (j 64)
+          (let ((jj (to-ulong j))
+                (angle (* -6.2831855 (/ (to-float (logand (* jj k) 63ul)) 64.0)))
+                (c (cos angle))
+                (s (sin angle))
+                (xr (real~ zs (+ base jj)))
+                (xi (imag~ zs (+ base jj))))
+            (set! re (+ re (- (* xr c) (* xi s))))
+            (set! im (+ im (+ (* xr s) (* xi c))))))
+        (when (> (+ (abs (- re (real~ tile k))) (abs (- im (imag~ tile k)))) 0.5)
+          (atomic-add! (~ bad) 1u))))))
