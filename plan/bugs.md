@@ -5390,3 +5390,18 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Still open: a TEMPLATE function with a struct parameter is pre-registered with one delta per
         parameter (BUG 190's mechanism), so the count is short; 224 inlines templates under
         --differentiate (the scalarizer), which sidesteps it for complex.
+
+[ ] 201 ON PTX A FUNCTION RETURNING A STRUCT IS NEVER DEFINED -- THE PTX CANNOT LINK.
+        Found 2026-12-16 (224, checking that complex costs nothing).  generate-function-prototype
+        (src/codegen.lisp, since 12516c86, 2026-01-17) returns early on PTX when the return type is a
+        :struct or :record: "Skipping generation of function ~a on PTX due to struct return value
+        (unsupported)", a log:warn.  The CALL is still emitted, so the module declares the function and
+        never defines it; the compile exits 0.  ptxas: "fatal: Unresolved extern function
+        'complex_mul_complex_float_complex_float'".  So on NVIDIA every kernel calling one is unloadable:
+        pt-swap (#'(pt => pt)), make-S wrappers, and in 224 conjugate, complex-add/-sub/-mul/-div/-neg,
+        the -scalar operators, complex-exp/-log/-sqrt/-sin/-cos -- every 224 operator spec (09, 13-19,
+        21).  Unnoticed: no PTX spec ran such a kernel on a driver, and 224's CUDA check compiled only
+        the host C++.  PROBE (put_temp_files_here/224/free/noskip.lisp, the skip removed): p_plain,
+        a_op, 224/14, 224/21 all define their functions and pass ptxas -arch=sm_90a (CUDA 12.8); the
+        a_op entry inlines complex-mul to 29 instructions, the hand-written interleaved-float kernel's
+        count.  Not yet run on an NVIDIA GPU.

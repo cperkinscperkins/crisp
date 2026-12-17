@@ -281,9 +281,11 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
   wrapper DEFINITIONS added where the module only declared them (009/07, 009/09, 009/11, 010/10,
   010/13, 010/15, 015, 035/31, 060/12, 060/13, 064) -- BUG 199, those modules called an undefined
   function; (b) an unused companion mf_decode_code_grad added in nine 206 -ad jobs, kernels
-  byte-identical -- the operator dispatch re-analyzes the operands of an operation that failed
-  inside an outer fallback, and under --differentiate that registers the callee for a companion;
-  dead code, accepted; (c) 064 gains an unused POINT_INT_ADJ shadow; (d) the refusals 031/13,
+  byte-identical -- CORRECTED 2026-12-16: not the operator dispatch (an A/B with dispatch off
+  still has it, and no operator fails into the dispatch wrapper in 206/09).  A bisect reverting
+  one 224 change at a time pins it on the BUG 197 fix: mf-decode-code ends (- mag) on the sign
+  bit, the old unary-minus rule minted a phantom nil_adj, and the companion was dropped; now it is
+  valid and defined, uncalled because its argument is a uchar code.  Dead code, accepted; (c) 064 gains an unused POINT_INT_ADJ shadow; (d) the refusals 031/13,
   052/19, 052/21.  182/04 -ad failed in the corpus run with an llc temp-file error and is identical
   rerun alone (the known Windows flake).  Hoist: the T(size_t) constructor lines only.
 - Suites (build r12): unit 392/392, negative 528/528, E2E 1949/1949.  Then 21 (dual numbers) and 22
@@ -300,6 +302,27 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
   {real, imag}, layout-compatible with std::complex / cuFloatComplex; nothing more done.
 - A cell of a struct under A|D (BUG 194), a rank-N tensor's (m~ t i j), a struct-returning PLAIN
   def-function under A|D -- refused with messages.
+
+## 2026-12-16 -- the review follow-ups (Chris back; order agreed: #1 dispatch, #4 is it free, #2 DoD, #3 docs)
+
+- **#1, dispatch failure-first vs check-first: NO CHANGE.**  The case for flipping was the dead
+  mf_decode_code_grad; it is not the dispatch (see the corrected corpus note above -- BUG 197's fix).
+  No operator fails into the wrapper in 206/09.  Check-first would analyze operands twice per level
+  (exponential in nesting depth) for no measured gain.
+- **#4, is complex free?**  Three PTX kernels (put_temp_files_here/224/free/): A `(* z w)` on
+  (vector (complex float)), B the same by hand with real~/imag~ member accessors, C interleaved
+  (vector float).  Findings:
+  1. **BUG 201 (pre-existing, Jan 2026):** on PTX a struct-returning function is never defined, so A
+     -- and every 224 operator / math spec -- is unloadable PTX (ptxas: unresolved extern).  With the
+     skip removed (probe noskip.lisp) A's entry is 29 instructions, complex-mul inlined: identical
+     to C's but for C's ld.global.nc.  SPIR-V never had the skip: O3 inlines complex-mul to 4 loads,
+     4 fmul, fsub, fadd, 2 stores.  So the language is free; the PTX skip is the cost.
+  2. **AoS member accessors cost index math:** B's entry is 46 instructions -- 3 extra 64-bit
+     multiplies and 9 handle loads (vs 3): (m~ v i) goes through the strided member view, whose
+     stride comes from the kernel's runtime handle fields, so O3 cannot fold it.  `(~ v i)` then a
+     member is free.  Not fixed.
+  3. **No ld.global.nc for a vector of structs:** C's float inputs get the read-only cache path; A's
+     struct inputs do not.  Not investigated.
 
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
