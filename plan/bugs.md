@@ -5418,7 +5418,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         ON METAL: NVIDIA RTX A4000 (sm_86, PTX JIT), the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT
         (put_temp_files_here/224/metal/).  Folded into src/ 2026-12-16.
 
-[ ] 202 VERIFY-AUTODIFF CANNOT DRIVE A 16-BIT FLOAT STRUCT MEMBER IN AN OUTPUT OR A BY-VALUE STRUCT.
+[x] 202 FIXED (endeavour 225, step 0, 2026-12-17) -- VERIFY-AUTODIFF CANNOT DRIVE A 16-BIT FLOAT STRUCT MEMBER IN AN OUTPUT OR A BY-VALUE STRUCT.
         Found in 225 step 0 (2026-12-17).  Test harness (tests/verify-autodiff-runner.lisp), not the
         compiler.  Two gaps:
         (a) %vad-output-soa-info refuses a :half / :bfloat16 member of an output-soa / output-aos
@@ -5428,3 +5428,9 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
             a 4-byte float, so the kernel reads h = 0 (225/03: analytical s.x = 0, and FD s.h =
             1.17e7).  The gradient bytes the kernel wrote are right (h_ADJ = 3.0).
         The f16 / bf16 encoders already exist in the runner (BUG 191).
+        FIXED: (a) 16-bit output members are summed decoded (:sum-types), each member array at its own
+        step (:sum-steps -- a soa-vector half array is 2 bytes apart, which was 225/06's last failure).
+        (b) the spec runner reads the by-value struct's members from the backward metacrisp
+        (%vad-read-struct-members); %vad-finalize-struct-desc packs each field at its real offset and
+        type, and reads its gradient by member index.  Specs: 225/02, 03, 06 pass on L0; the regression
+        (056, 103, 223, 224, 225 under --differentiate) is all green.

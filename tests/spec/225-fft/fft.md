@@ -236,7 +236,31 @@ binary16 round trip.  223/14 and 223/15 gained `TEST-HOIST[L0]` and print `out: 
 ### Under --differentiate (VERIFY-AUTODIFF on L0)
 - **01 and 04 pass.**  They needed `h=0.25`: the default FD step is below binary16's spacing
   near 2.5, which is why 223/14 sets it.
-- **02, 03 and 06 fail in the VERIFY-AUTODIFF runner, not the compiler (BUG 202).**
+- **02, 03 and 06 failed in the VERIFY-AUTODIFF runner, not the compiler (BUG 202, fixed below).**
   - 02 and 06: the runner refuses a 16-bit member in an output-aos / output-soa.
   - 03: the runner's struct-by-value binder writes the half member as a 4-byte float.  The
     kernel saw h = 0, but the gradient bytes it wrote are right (h_ADJ = 3.0).
+
+### BUG 202 fixed (the VERIFY-AUTODIFF runner), same day
+Test harness only: tests/verify-autodiff-runner.lisp and tests/run-specs.lisp.
+- **By-value structs** are packed at their REAL layout.  The spec runner reads the members from the
+  backward metacrisp (`%vad-read-struct-members`); `%vad-finalize-struct-desc` gives each field its
+  type, offset and shadow-gradient index.  Before, the runner assumed 4 bytes per field and guessed
+  the type from the directive value.  The binders (OpenCL, L0, CUDA) write 16-bit fields encoded.
+  Finite differences now cover 16-bit fields too.
+- **AoS and soa-vector outputs** sum their 16-bit members decoded.  Each member array is walked at
+  its own step: a soa-vector half array's elements are 2 bytes apart, which was 06's last failure.
+- **02, 03 and 06** needed `h=0.25`, as 01 and 04 did.
+- **DECISION: spec 05 lost its `SKIP-WITH[--differentiate]`.**  The skip claimed A|D of a
+  `(complex half)` vector was a gap; it is not.  The gradient check passes on L0 (real 2.0,
+  imag -0.5, equal to finite differences).
+- **docs/tests.md:** the `output-soa` row now allows 16-bit members, and there is a new
+  `struct=` row.
+
+### Results
+- **225 under `--differentiate`:** 6/6 on L0.
+- **The runner change's regression**, every dir whose VERIFY-AUTODIFF uses struct= / output-soa /
+  output-aos, under `--differentiate`: 056 12/12, 103 2/2, 223 16/16, 224 24/24, 225 6/6.
+  Also 225 forward 6/6.
+
+**Step 0 is done.**  BUG 192 and BUG 202 are fixed; nothing is committed.

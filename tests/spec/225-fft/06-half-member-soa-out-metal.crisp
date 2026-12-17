@@ -2,7 +2,7 @@
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; HOIST-EXPECT: BUFFER ws.x: 0 2 4 6
 ;; HOIST-EXPECT: BUFFER ws.h: 0 0.5 1 1.5
-;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-soa=ws:4 group=4 atol=1e-2 expect.a=2.5
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=2 output-soa=ws:4 group=4 h=0.25 atol=1e-2 expect.a=2.5
 ;;
 ;; Endeavour 225, step 0 (BUG 192).  A SOA-VECTOR of a struct with a HALF member, as OUTPUT.  The
 ;; host prints each member array; a 16-bit member must print DECODED, or ws.h reads as bit

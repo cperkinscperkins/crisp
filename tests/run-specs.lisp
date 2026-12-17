@@ -1617,6 +1617,46 @@
                 collect (cons s (list :fwd (plan-of s)
                                       :bwd (plan-of (format nil "~a_grad" s))))))))))
 
+(defun %vad-read-struct-members (file kernel-name structs)
+  "Endeavour 225 (BUG 202): for each by-value struct parameter name in STRUCTS (the directive's
+   struct=), its members ((MEMBER-NAME . TYPE) ...) in declaration order, read from FILE's backward
+   kernel .metacrisp: the parameter's :type in the :declared-signature, then that struct's def-struct
+   in the (:structs ...) section.  A template instance type (COMPLEX FLOAT) is looked up as
+   COMPLEX_FLOAT, the name the metacrisp gives it.  Returns an alist NAME -> MEMBERS.  A struct whose
+   metacrisp or definition cannot be found is left out, and the runner keeps its old 4-bytes-per-field
+   packing for it -- correct for every float / int struct, which is all that worked before."
+  (when structs
+    (let ((meta-path (%vad-metacrisp-path file kernel-name :grad t)))
+      (when (probe-file meta-path)
+        (let* ((forms (with-open-file (s meta-path :direction :input)
+                        (loop for f = (read s nil :eof) until (eq f :eof) collect f)))
+               (bwd-name (format nil "~a_grad" kernel-name))
+               (struct-defs (loop for form in forms
+                                  when (and (consp form) (eq (first form) :structs))
+                                    append (rest form)))
+               (sig (block find-sig
+                      (dolist (form forms nil)
+                        (when (and (consp form) (eq (first form) :kernels))
+                          (dolist (kern (rest form))
+                            (when (and (eq (first kern) :name)
+                                       (string-equal (second kern) bwd-name))
+                              (return-from find-sig (getf kern :declared-signature)))))))))
+          (flet ((type-name (ty)
+                   (cond ((symbolp ty) (symbol-name ty))
+                         ((and (consp ty) (every #'symbolp ty))
+                          (format nil "~{~a~^_~}" (mapcar #'symbol-name ty)))
+                         (t nil))))
+            (loop for sname in structs
+                  for entry = (find sname sig :key (lambda (e) (getf e :name)) :test #'string-equal)
+                  for tname = (and entry (type-name (getf entry :type)))
+                  for def = (and tname (find tname struct-defs
+                                             :key (lambda (d) (and (consp d) (symbolp (second d))
+                                                                   (symbol-name (second d))))
+                                             :test #'string-equal))
+                  when def
+                    collect (cons sname (loop for m in (cddr def)
+                                              collect (cons (string (first m)) (second m)))))))))))
+
 (defun %vad-find-simd-width (forms)
   "The :SIMD-WIDTH recorded anywhere in the metacrisp FORMS (the hardware-profile section), or NIL."
   (labels ((walk (x)
@@ -1986,6 +2026,8 @@
                                  :inputs coerced-inputs
                                  :at-points at-points
                                  :structs structs
+                                 ;; Endeavour 225 (BUG 202): by-value structs' real member types.
+                                 :struct-members (%vad-read-struct-members file kernel-name structs)
                                  ;; Endeavour 223: soa-vector inputs and their layout plans.
                                  :soas soas
                                  :output-soa output-soa
