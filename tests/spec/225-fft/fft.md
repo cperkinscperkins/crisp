@@ -49,17 +49,39 @@ It gets rewritten, not finished.
   radix-R butterfly are (+-i for radix 4, the 8th roots for radix 8), and those become
   immediates.  The rest come from a table of N/2 entries emitted as constant data at compile
   time (16 KB for N=4096 float), computed on the host in double.  That keeps runtime sin/cos (and
-  libdevice on PTX) out of the kernel.  Whether Crisp can emit compiler-owned constant-address-
-  space data today is unverified (open question below).
+  libdevice on PTX) out of the kernel.
+  *Checked 2026-12-17:* nothing in src emits an initialized constant table today.  Every
+  module-level global gets a zero or undef initializer.  The bindings have `LLVMConstReal` but
+  no `LLVMConstArray2` and no `LLVMSetGlobalConstant`.  The only constant memory is host-filled
+  (a `:constant` kernel parameter).  The user-facing `def-const-vec` / `(declare (use +x+))` is
+  post-1.0 (docs/future-directions.md) and is NOT built here.  Instead we build the internal piece
+  it would later sit on: a compiler-owned emitter that takes a name, an element type and a list
+  of values, and emits an initialized global constant in the target's constant address space.
+  - PTX: `.const` with an initializer (NVPTX addrspace 4; 64 KB cap).  The largest table,
+    N=4096 double, is 32 KB.
+  - SPIR-V: `UniformConstant` with an initializer (addrspace 2), loaded with the program by
+    Level Zero.
+  To check: Crisp maps `:constant` -> 2, the SPIR-V number.  The PTX side may never have needed
+  4 before now.
 - **D6. Algorithm: data in registers, shared memory only for exchange.**  *Revised.*  As
   cuFFTDx and VkFFT do: each thread holds its radix-R values in registers.  A stage computes, then
   every thread reads its values, barriers, writes them to their new positions, and barriers.
   That needs ONE buffer, and since `fft!` is in place it is the user's own tile, so no extra
   shared memory.  A Stockham ping-pong would need two buffers, which does not fit at large N.
   The cost is two barriers per exchange instead of one.  This makes Stockham vs Cooley-Tukey
-  mostly moot.  Radix 2 first, then radix 4/8.  The maximum N per element type comes from the
-  shared-memory budget (4096 `(complex double)` is 64 KB in one tile).  A too-large N is a clear
-  compile-time error.
+  mostly moot.  Radix 2 first, then radix 4/8.
+  *The size limit needs no new machinery.*  `fft!` adds no shared memory of its own, so the
+  budget is just the user's tile, and scratch tiles are already counted.
+  `%hp-check-shared-memory` (src/hardware-profile.lisp) refuses a kernel over the profile's
+  `:max-shared-memory-per-block`: bmg is 128 KB, h100 227 KB (the opt-in cap, not the 48 KB
+  default).  4096 `(complex double)` (64 KB) passes on both.  With no `--hardware-profile` the
+  check is skipped, as for every other kernel.  So a profile is NOT made required.  Where the
+  question could come back:
+  - registers: N/threads values per thread (4096 points over 256 threads is 16 complex values,
+    32 registers).  A small workgroup with a big N could spill, which would be a performance
+    warning, not a refusal;
+  - bank-conflict padding, if a benchmark demands it (the tile would need over-allocating);
+  - `:batch` > 1, if it ever needs extra scratch.
 - **D7. `(complex half)`: storage in 16 bits, compute in fp32** (224 D3 widening).  FFT is
   memory-bound, so half storage roughly halves the traffic.  Computing in fp16 is ruled out: the
   error grows with N, and outputs grow up to N times the input against fp16's 65504 maximum.
@@ -110,11 +132,13 @@ It gets rewritten, not finished.
    workgroup using only existing features (local memory, `sync-workgroup`, unrolled loops,
    `(complex float)` operators), run on metal against a numpy reference.  This step is a probe:
    it shows what is missing or awkward before we design the built-in, and gives the built-in a
-   reference to match.  Findings go here.
+   reference to match.  Findings go here.  Also a constant-table probe, to de-risk D5 early: emit
+   a 4-entry table, read it back on L0, and check that the PTX passes ptxas.
    *Done when:* `bit-reverse` has specs on both backends, the hand-written FFT matches numpy on
-   L0 (HOIST-EXPECT), and the gaps it hit are listed.
-3. **Built-in `fft!` / `ifft!`, forward and backward.**  The form, its analysis and lowering
-   (Stockham, radix-2 then higher radix), then the semantic VJP.
+   L0 (HOIST-EXPECT), the probe reads its table back, and the gaps it all hit are listed.
+3. **Built-in `fft!` / `ifft!`, forward and backward.**  First the constant-table emitter (D5:
+   bindings plus a per-target address space), then the form, its analysis and lowering (D6,
+   radix-2 then higher radix), then the semantic VJP.
    *Done when:* forward matches numpy on metal for each supported N (`(complex float)` and
    `(complex double)`), and VERIFY-AUTODIFF passes against the hand-computed gradient for both
    forms on L0 (CUDA on a pod at the end).
@@ -143,8 +167,9 @@ Gemini's comments plus our discussion settled these:
 Gemini's 2x-shared-memory concern about Stockham was right as written.  D6 now avoids it.
 
 ### Still open
-- **Compiler-owned constant data.**  Can Crisp emit a compile-time table into the constant
-  address space today, on both backends?  D5 depends on it.  If not, it is a sub-step of step 3.
-- **Maximum N per element type, per target.**  It comes from the shared-memory budget (D6), and
-  the numbers need to be set.
-- **Step 0's branch.**  A small branch of its own, or the first commit of 225 (Chris's call).
+- Constant data -> answered in D5: not built yet; an internal emitter is a sub-step of step 3,
+  probed in step 2.
+- Maximum N -> answered in D6: the existing profile check covers it, and no profile is required.
+- Step 0's branch -> Chris cut branch `fft`; step 0 is done there.
+
+Nothing open right now; the remaining design calls happen in step 1.
