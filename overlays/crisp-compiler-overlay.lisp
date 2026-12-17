@@ -2817,3 +2817,57 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
        (%224-sc-scal (%224-sc-inline fn (rest form) env) env)))
     (t (cons (car form) (mapcar (lambda (f) (%224-sc-scal f env)) (rest form))))))
 
+
+;;; ---- Endeavour 224 (BUG 201): on PTX a struct-returning function is generated ----
+;;; generate-function-prototype returned early on PTX for a :struct / :record return type, so every
+;;; call to one linked against nothing (complex-mul, conjugate, make-S wrappers, pt-swap ..).
+
+;; src/codegen.lisp
+(defun generate-function-prototype (semantic-function module di-builder di-compile-unit location-map)
+  "Generates the LLVM function prototype and debug info.
+   For PTX entry points, threads IS-ENTRY-POINT and FN-NAME into
+   CREATE-LLVM-FUNCTION-TYPE so shared/local pointer params get demoted
+   to i64 at the kernel boundary, and the post-demotion verifier can
+   error with the kernel name (see header comment).
+   Endeavour 193: a non-entry function that may die gets the trailing die-flag parameter."
+  (let* ((return-types (semantic-function-return-type semantic-function))
+         (crisp-return-type (first return-types))
+         (base-name (semantic-function-name semantic-function))
+         (is-entry-point (semantic-function-is-entry-point semantic-function))
+
+         (mangled-name (if is-entry-point
+                           (string-downcase (symbol-name base-name))
+                           (let ((param-type-specs (mapcar #'semantic-param-type (semantic-function-param-list semantic-function))))
+                             (format nil "~a~{_~a~}" base-name (mapcar #'mangle-type-spec param-type-specs)))))
+
+         (fn-name (substitute #\_ #\~ (substitute #\_ #\- (string-downcase mangled-name))))
+         (fn-loc (semantic-function-source-location semantic-function))
+         (param-nodes (semantic-function-param-list semantic-function))
+         (fn-type (create-llvm-function-type module return-types param-nodes is-entry-point fn-name)))
+
+    (when (and (not is-entry-point) (%193-may-die-p base-name))
+      (log:info "193: ~a may die -- adding the die-flag parameter" fn-name)
+      (setf fn-type (%193-append-flag-param fn-type)))
+
+    (log:info "llvm-add-function: ~a Module: ~a" fn-name module)
+
+    (setf *cached-int32-type* (llvm-int32-type))
+    (setf *cached-int64-type* (llvm-int64-type))
+    (log:debug "Cached INT32 (Global): ~a" *cached-int32-type*)
+
+    ;; BUG 201 (endeavour 224): a struct / record return on PTX is GENERATED.  It used to return early
+    ;; here ("unsupported", 2026-01-17) while the call was still emitted -- the module declared the
+    ;; function and never defined it, and ptxas refused it (unresolved extern).  LLVM 21 NVPTX
+    ;; returns an aggregate through .param retval (checked with ptxas, sm_90a).
+    (when (eq *target-backend* :ptx)
+          (let ((type-obj (gethash crisp-return-type *crisp-types*)))
+            (when (and type-obj (member (crisp-type-category type-obj) '(:struct :record)))
+                  (log:debug "201: ~a returns a ~(~a~) on PTX -- generated" fn-name (crisp-type-category type-obj)))))
+
+    (let ((existing (llvm-get-named-function module fn-name)))
+      (if (and existing (not (cffi:null-pointer-p existing)))
+          (%check-existing-function existing fn-name di-builder di-compile-unit
+                                    (llvm-add-function module fn-name fn-type)
+                                    crisp-return-type param-nodes location-map fn-loc module fn-type)
+          (%create-new-function fn-name fn-type module di-builder di-compile-unit
+                                crisp-return-type param-nodes location-map fn-loc)))))

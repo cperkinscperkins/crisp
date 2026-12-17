@@ -5391,7 +5391,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         parameter (BUG 190's mechanism), so the count is short; 224 inlines templates under
         --differentiate (the scalarizer), which sidesteps it for complex.
 
-[ ] 201 ON PTX A FUNCTION RETURNING A STRUCT IS NEVER DEFINED -- THE PTX CANNOT LINK.
+[x] 201 ON PTX A FUNCTION RETURNING A STRUCT IS NEVER DEFINED -- THE PTX CANNOT LINK.
         Found 2026-12-16 (224, checking that complex costs nothing).  generate-function-prototype
         (src/codegen.lisp, since 12516c86, 2026-01-17) returns early on PTX when the return type is a
         :struct or :record: "Skipping generation of function ~a on PTX due to struct return value
@@ -5404,4 +5404,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         the host C++.  PROBE (put_temp_files_here/224/free/noskip.lisp, the skip removed): p_plain,
         a_op, 224/14, 224/21 all define their functions and pass ptxas -arch=sm_90a (CUDA 12.8); the
         a_op entry inlines complex-mul to 29 instructions, the hand-written interleaved-float kernel's
-        count.  Not yet run on an NVIDIA GPU.
+        count.
+        FIX (224, overlay, 2026-12-16): generate-function-prototype no longer returns early; the PTX
+        check stays as a log:debug.  Records too (010/05's simple-sky, record-returning, was dropped
+        before; now defined, ptxas OK).  All 24 224 PTX modules pass ptxas sm_90a (the transcendental
+        ones need libdevice now that their bodies are generated).  IR corpus r12 -> r14: no output
+        changed (no corpus PTX job calls a struct-returning function -- why this lived 11 months).
+        ON METAL: NVIDIA RTX A4000 (sm_86, PTX JIT), the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT
+        (put_temp_files_here/224/metal/).  Pending the fold.

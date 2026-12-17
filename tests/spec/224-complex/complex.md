@@ -323,6 +323,13 @@ codegen bugs surfaced and were fixed: unary math (sin cos exp log log2 tan asin 
      member is free.  Not fixed.
   3. **No ld.global.nc for a vector of structs:** C's float inputs get the read-only cache path; A's
      struct inputs do not.  Not investigated.
+- **BUG 201 FIXED (overlay, build r14):** the PTX skip removed (records too -- 010/05 checked).
+  r14: unit 392/392, negative 528/528, E2E 1951/1951 (a first E2E run, alongside the corpus,
+  segfaulted SBCL in 126/09; 126 alone 22/22, no GPU reset logged, full rerun alone clean); IR corpus
+  vs r12: no output changed.  ON METAL (pod, RTX
+  A4000, ~2 min, about $0.01): the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT -- the first time
+  complex has run on NVIDIA.  Batch: put_temp_files_here/224/metal/ (build.sh, run-batch.sh,
+  on-pod.sh).  The 224 transcendental specs now need libdevice on PTX (as any exp/sin kernel does).
 
 ## Steps
 1. **Templated structs in soa-vector and A|D** (general; specs with `complex` itself as the struct).
