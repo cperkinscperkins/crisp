@@ -2963,3 +2963,99 @@
                      arr)))
     (llvm-build-call2 builder fn-type fn args 3 "")
     (values nil nil)))
+
+
+;; ======================================================================
+;; BUG 210 (full fix, Clang's model): every function a GPU module DEFINES, every collective
+;; it DECLARES, and every inline-asm call site carries `convergent`.  Clang does the same for
+;; OpenCL / CUDA (all functions convergent, inline asm convergent); LLVM's FunctionAttrs
+;; (O1 and up) strips the attribute from definitions that make no convergent call, so plain
+;; code keeps its optimizations.  Without it SimplifyCFG threaded a branch past
+;; __spirv_ControlBarrier and duplicated the barrier onto divergent paths (BUG 210).
+;; ======================================================================
+
+;; src/compiler.lisp  (BUG 210)
+(defparameter *convergent-declaration-prefixes*
+  '("__spirv_ControlBarrier"            ; incl. ...ArriveINTEL / ...WaitINTEL
+    "__spirv_Group"                     ; GroupNonUniform* (shuffle, ballot, any, all ...)
+    "__spirv_Subgroup"                  ; shuffles, 2D block load / store / prefetch, matrix MMA
+    "__spirv_CooperativeMatrix"         ; KHR coop-matrix load / store / muladd / length
+    "__spirv_CompositeConstruct"        ; coop-matrix construction (one per subgroup)
+    "_Z21async_work_group_copy"         ; OpenCL work-group async copy
+    "_Z29async_work_group_strided_copy"
+    "_Z17wait_group_events")
+  "BUG 210: name prefixes of the collective builtins a Crisp module may DECLARE (SPIR-V and
+   OpenCL work-group / subgroup functions).  Every work-item of the group or subgroup must
+   reach the same call, so the declaration is marked convergent.  NVVM's intrinsics carry
+   convergent themselves.")
+
+;; src/compiler.lisp  (BUG 210)
+(defun %convergent-declaration-name-p (name)
+  "T if NAME (a declared function's name) starts with one of
+   *convergent-declaration-prefixes* -- a collective builtin.  BUG 210."
+  (and name
+       (some (lambda (p) (and (>= (length name) (length p))
+                              (string= p name :end2 (length p))))
+             *convergent-declaration-prefixes*)))
+
+;; src/compiler.lisp  (BUG 210)
+(defun %mark-module-convergent (module)
+  "BUG 210: give MODULE Clang's convergence model before it is written out.  Marks
+   convergent: every function with a body (a helper that contains a barrier must stay as
+   protected as the barrier until it is inlined), every declaration named by
+   *convergent-declaration-prefixes*, and every inline-asm call site (PTX's .sync.aligned
+   wgmma / tcgen05 / stmatrix / bar.warp.sync are collectives).  Returns the three counts."
+  (let* ((ctx  (llvm-get-module-context module))
+         (kind (crisp.llvm-bindings::llvm-get-enum-attribute-kind-for-name "convergent" 10))
+         (attr (crisp.llvm-bindings::llvm-create-enum-attribute ctx kind 0))
+         (n-def 0) (n-decl 0) (n-asm 0))
+    (loop for fn = (crisp.llvm-bindings::llvm-get-first-function module)
+                 then (crisp.llvm-bindings::llvm-get-next-function fn)
+          until (cffi:null-pointer-p fn)
+          do (cond
+               ((zerop (crisp.llvm-bindings::llvm-is-declaration fn))
+                (llvm-add-attribute-at-index fn +llvm-attribute-function-index+ attr)
+                (incf n-def)
+                (loop for bb = (crisp.llvm-bindings::llvm-get-first-basic-block fn)
+                             then (crisp.llvm-bindings::llvm-get-next-basic-block bb)
+                      until (cffi:null-pointer-p bb)
+                      do (loop for inst = (crisp.llvm-bindings::llvm-get-first-instruction bb)
+                                       then (crisp.llvm-bindings::llvm-get-next-instruction inst)
+                               until (cffi:null-pointer-p inst)
+                               do (when (and (not (cffi:null-pointer-p
+                                                   (crisp.llvm-bindings::llvm-is-a-call-inst inst)))
+                                             (not (cffi:null-pointer-p
+                                                   (crisp.llvm-bindings::llvm-is-a-inline-asm
+                                                    (crisp.llvm-bindings::llvm-get-called-value inst)))))
+                                    (crisp.llvm-bindings::llvm-add-call-site-attribute
+                                     inst +llvm-attribute-function-index+ attr)
+                                    (incf n-asm)))))
+               ((%convergent-declaration-name-p (crisp.llvm-bindings::llvm-get-value-name fn))
+                (llvm-add-attribute-at-index fn +llvm-attribute-function-index+ attr)
+                (incf n-decl))))
+    (log:debug "BUG 210: convergent -- ~a definitions, ~a collective declarations, ~a inline-asm calls"
+               n-def n-decl n-asm)
+    (values n-def n-decl n-asm)))
+
+;; src/compiler.lisp  (BUG 210: at the top of compile-to-spirv, before the module is printed --
+;; when folding, this wrapper becomes one call `(%mark-module-convergent module)`)
+(defvar *bug210-compile-to-spirv* (fdefinition 'compile-to-spirv)
+  "BUG 210 overlay wrapper: the compile-to-spirv that runs after %mark-module-convergent.")
+
+;; src/compiler.lisp  (BUG 210)
+(defun compile-to-spirv (module output-path &rest keys)
+  "BUG 210 overlay wrapper: %mark-module-convergent, then the real compile-to-spirv
+   (*bug210-compile-to-spirv*) with the same arguments."
+  (%mark-module-convergent module)
+  (apply *bug210-compile-to-spirv* module output-path keys))
+
+;; src/compiler.lisp  (BUG 210: at the top of compile-to-ptx -- one call when folded)
+(defvar *bug210-compile-to-ptx* (fdefinition 'compile-to-ptx)
+  "BUG 210 overlay wrapper: the compile-to-ptx that runs after %mark-module-convergent.")
+
+;; src/compiler.lisp  (BUG 210)
+(defun compile-to-ptx (module output-path &rest keys)
+  "BUG 210 overlay wrapper: %mark-module-convergent, then the real compile-to-ptx
+   (*bug210-compile-to-ptx*) with the same arguments."
+  (%mark-module-convergent module)
+  (apply *bug210-compile-to-ptx* module output-path keys))
