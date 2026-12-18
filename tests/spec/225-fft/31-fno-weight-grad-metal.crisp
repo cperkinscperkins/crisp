@@ -1,0 +1,38 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: aos=zs,ws zs.real=[1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0] zs.imag=[0.5 1.5 2.5 3.5 4.5 5.5 6.5 7.5] ws.real=[1.0 0.5 -0.5 2.0] ws.imag=[0.25 -1.0 0.75 0.5] at.ws=1 output-vec=8 group=8 h=0.25 atol=5e-2 expect.ws.real=27.3137 expect.ws.imag=-54.6274
+;;
+;; Endeavour 225, step 5: the gradient of a Fourier Neural Operator spectral layer with respect to
+;; its LEARNED weights -- the gradient training needs.  N = 8: fft!, keep modes 0, 1 (weights 0, 1)
+;; and 6, 7 (weights 2, 3), multiply each by its complex weight, zero the rest, ifft!.  The loss is
+;; sum |y|^2.  By Parseval with :norm :backward, sum_j |y_j|^2 = (1/N) sum_kept |w_m|^2 |X_k|^2, so
+;; d/d w_1 = (2/N) w_1 |X_1|^2: 27.3137 (re), -54.6274 (im) for these inputs (checked against a
+;; central difference in double).  Quadratic in w, so h = 0.25 is exact up to rounding.
+
+(def-kernel fno_weight_grad (zs ws &out p)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              (vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (k (get-local-id 0)))
+    ;; Member by member: under --differentiate a whole struct element is not copied (224).
+    (set! (real~ tile k) (real~ zs k))
+    (set! (imag~ tile k) (imag~ zs k))
+    (fft! tile)
+    ;; the spectral multiply: each thread owns mode k
+    (let ((xr (real~ tile k))
+          (xi (imag~ tile k))
+          (keep (or (< k 2ul) (>= k 6ul))))
+      (when keep
+        (let ((m (if (< k 2ul) k (- k 4ul)))
+              (wr (real~ ws m))
+              (wi (imag~ ws m)))
+          (set! (real~ tile k) (- (* wr xr) (* wi xi)))
+          (set! (imag~ tile k) (+ (* wr xi) (* wi xr)))))
+      (unless keep
+        (set! (real~ tile k) 0.0)
+        (set! (imag~ tile k) 0.0)))
+    (ifft! tile)
+    (set! (~ p k) (+ (* (real~ tile k) (real~ tile k))
+                     (* (imag~ tile k) (imag~ tile k))))))

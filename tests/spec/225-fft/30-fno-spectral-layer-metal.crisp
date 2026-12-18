@@ -1,0 +1,75 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 5: a Fourier Neural Operator spectral layer, fused in one kernel -- fft!, a
+;; learned complex weight per kept mode, ifft! -- one 256-point signal per workgroup, 4 workgroups
+;; (the batch).  Keeps the 8 lowest and 8 highest modes (k < 8 -> weight k, k >= 248 -> weight
+;; k - 240), zeroes the rest.  Inputs are synthesized (the harness gives 4-element vectors):
+;; x[n] = (n + b) + (n/2 - b)i in batch b, weight w[m] = (1 + m/4) + (1/2 - m/8)i.  Checked against
+;; the same layer done naively in the kernel: y[j] = (1/N) sum_kept w X[k] e^(+2 pi i jk/N) with
+;; X[k] = sum_n x[n] e^(-2 pi i nk/N).  bad counts outputs off by more than 0.25 + 2e-3 (|re| + |im|).
+
+(def-kernel fno_spectral_layer (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 512)
+           (local-size :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (b (to-float (get-workgroup-id 0)))
+        (t0 (get-local-id 0)))
+    ;; x
+    (dotimes (r 2)
+      (let ((n (+ t0 (* (to-ulong r) 128ul)))
+            (g (to-float n)))
+        (set! (real~ tile n) (+ g b))
+        (set! (imag~ tile n) (- (* 0.5 g) b))))
+    (fft! tile)
+    ;; the spectral multiply
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul)))
+            (xr (real~ tile k))
+            (xi (imag~ tile k))
+            (keep (or (< k 8ul) (>= k 248ul))))
+        (when keep
+          (let ((m (to-float (if (< k 8ul) k (- k 240ul))))
+                (wr (+ 1.0 (* 0.25 m)))
+                (wi (- 0.5 (* 0.125 m))))
+            (set! (real~ tile k) (- (* wr xr) (* wi xi)))
+            (set! (imag~ tile k) (+ (* wr xi) (* wi xr)))))
+        (unless keep
+          (set! (real~ tile k) 0.0)
+          (set! (imag~ tile k) 0.0))))
+    (ifft! tile)
+    ;; the naive reference
+    (dotimes (r 2)
+      (let ((j (+ t0 (* (to-ulong r) 128ul)))
+            (yr 0.0)
+            (yi 0.0))
+        (dotimes (mm 16)
+          (let ((mu (to-ulong mm))
+                (k (if (< mu 8ul) mu (+ mu 240ul)))
+                (m (to-float mu))
+                (wr (+ 1.0 (* 0.25 m)))
+                (wi (- 0.5 (* 0.125 m)))
+                (xr 0.0)
+                (xi 0.0))
+            (dotimes (nn 256)
+              (let ((n (to-ulong nn))
+                    (g (to-float n))
+                    (ar (+ g b))
+                    (ai (- (* 0.5 g) b))
+                    (angle (* -6.2831855 (/ (to-float (logand (* n k) 255ul)) 256.0)))
+                    (c (cos angle))
+                    (s (sin angle)))
+                (set! xr (+ xr (- (* ar c) (* ai s))))
+                (set! xi (+ xi (+ (* ar s) (* ai c))))))
+            (let ((zr (- (* wr xr) (* wi xi)))
+                  (zi (+ (* wr xi) (* wi xr)))
+                  (angle (* 6.2831855 (/ (to-float (logand (* j k) 255ul)) 256.0)))
+                  (c (cos angle))
+                  (s (sin angle)))
+              (set! yr (+ yr (/ (- (* zr c) (* zi s)) 256.0)))
+              (set! yi (+ yi (/ (+ (* zr s) (* zi c)) 256.0))))))
+        (when (> (+ (abs (- yr (real~ tile j))) (abs (- yi (imag~ tile j))))
+                 (+ 0.25 (* 2e-3 (+ (abs yr) (abs yi)))))
+          (atomic-add! (~ bad) 1u))))))
