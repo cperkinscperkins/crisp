@@ -2963,6 +2963,7 @@
                      arr)))
     (llvm-build-call2 builder fn-type fn args 3 "")
     (values nil nil)))
+<<<<<<< HEAD
 
 
 ;; ======================================================================
@@ -3392,3 +3393,5 @@
                                (lambda (i) (list tilde re i))
                                (lambda (i) (list tilde im i)))
        env context location))))
+=======
+>>>>>>> parent of dd0b03fb (BUG 210: full fix (Clang convergence model) on top of the narrow one)
