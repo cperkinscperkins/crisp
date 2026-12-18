@@ -3296,3 +3296,11 @@
                                (lambda (i) (list tilde re i))
                                (lambda (i) (list tilde im i)))
        env context location))))
+
+;; src/analysis/ops.lisp  (REPLACES *225-fft-max-radix* -- the LIVE value: 8.  BUG 210 is fixed: the barrier
+;; is convergent, and radix 4 / 8 pass every 225 spec on the BMG and on CUDA)
+(defparameter *225-fft-max-radix* 8
+  "Endeavour 225: the largest radix fft! fuses its radix-2 stages into (8, 4 or 2).  A radix-2^r group
+   keeps 2^r elements per thread in registers through r stages with one barrier, where radix 2 takes r
+   barriers.  Was 2 while BUG 210 (a non-convergent barrier, duplicated by SimplifyCFG) made fused
+   stages miscompute on the BMG.")
