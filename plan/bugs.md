@@ -5530,7 +5530,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
         225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
 
-[ ] 210 ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
+[x] 210 FIXED-PENDING-FOLD (225) -- ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
         Found in 225 step 3 (2026-12-17).  fft! fuses radix-2 stages in registers (%225-fft-expansion):
         a radix-8 group loads 8 elements base + 8m, runs 3 stages, writes them back.  N = 64 is two
         radix-8 stages.  With (local-size :set-to 256) or 128, bins 0..15 are right and 16..63 wrong --
@@ -5587,4 +5587,38 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         - SIDE FINDING: __crisp_const_table_* names hash LLVM constant ADDRESSES, so they differ
           from run to run (two compiles of 28 named the same table differently).  Harmless for
           dedupe, but not reproducible output; hash the values instead.
+        FIXED 2026-12-18 (Chris: benchmark the narrow fix and Clang's model on the BMG; keep the full one
+        unless it costs).  THE NARROW FIX IS LIVE: %gen-spirv-control-barrier / %gen-spirv-warp-barrier
+        declare __spirv_ControlBarrier convergent (%mark-function-convergent).
+        - Benchmarks (BMG, Docker, all matmul chapters + the reduction suite, three runs; put_temp_files_here/
+          210-bench/findings.md, cmp-all.txt).  Code identity first (optdiff.lisp: O3 of every Intel
+          benchmark kernel with and without the attribute): narrow changes 4 of 82 kernels, the SLM-tree
+          reductions -- which had BUG 210 too (8 barriers duplicated to 15).  Timing: Crisp geomean 1.005
+          vs peers 1.002 (noise); step1_slm_tree 7-10% FASTER; every matmul kernel byte-identical.
+        - Clang's model (every definition, every collective declaration -- __spirv_Group* / Subgroup* /
+          CooperativeMatrix* / ControlBarrier* / OpenCL work-group copies -- and every inline-asm call
+          convergent): changes 30 of 82 SPIR-V kernels.  bf16 / fp16 top kernels 3-15% faster, but int8
+          top 6-49% SLOWER and its variants 1.07-2.4x slower.  REJECTED (reverted).  On PTX it changed
+          NOTHING: 36 NVIDIA benchmark kernels byte-identical (one fresh process per compile).
+        - Spec 225/29 (no fft!): two branches on the same condition around a barrier.  Fails on the BMG
+          with the fix switched off (bad 159), passes with it.  28 likewise (2765 -> 0).
+        - Corpus vs after-225s3b: 288 jobs changed, all but 32 only by the attribute group; the 32 are 225
+          (intended) and 111 / 113 / 158 SPIR-V kernels that LOST duplicated barriers (158 grad: 10 -> 2).
+          Unit 392/392, negative 536/536, E2E 111 113 158 037 087 222 223 224 225 pass, 111 113 158 225
+          under --differentiate too.
+        - Radix 8 is live again (*225-fft-max-radix*).
+        - STILL OPEN (not done): the other SPIR-V collectives (subgroup shuffles, ballots, 2D block I/O,
+          DPAS) are still not convergent.  Marking them is what slowed int8 -- LLVM is exploiting the
+          freedom.  A kernel whose subgroup collective sits under a duplicated branch would break the same
+          way; none is known.  Revisit with a spec that shows one, then mark only that builtin.
+        - The constant-table names now hash the VALUES (FNV-1a), deterministic across compiles.
+
+[ ] 211 TWO COMPILES IN ONE PROCESS GIVE DIFFERENT CODE.
+        Found 2026-12-18 (225, BUG 210's PTX check).  Compiling the same NVIDIA benchmark kernel twice in one
+        SBCL process (crisp.main::compile-files, initialize-compiler before each) gives different PTX: the
+        first compile of chap0_naive's K loop is unrolled (10 global loads), the second is not (2).  In fresh
+        processes the two are byte-identical.  So some compiler state survives initialize-compiler and
+        changes codegen -- the in-process spec runner and the compile API (endeavour 184-208) both compile
+        many kernels per process.  Not investigated: which state (a loop-unroll hint table? a cache?).
+        Probe: put_temp_files_here/210-bench/ptxdiff.lisp (two compiles per process vs one per process).
 

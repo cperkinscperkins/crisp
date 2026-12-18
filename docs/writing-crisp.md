@@ -762,4 +762,51 @@ a kernel uses it, and it goes wherever a struct goes: by value, in a vector or t
   compiler (`$CUDA_HOME/nvvm/libdevice/`).
 - `--differentiate` works through all of it; the gradient of a complex is `(dL/dreal, dL/dimag)` (PyTorch's
   convention for a real loss).  `tests/spec/224-complex/` has a `VERIFY-AUTODIFF` check for each function.
-- Not yet: 16-bit complex (BUG 192); a type constraint on `T` (`(complex int)` instantiates, uselessly).
+- `(complex half)` / `(complex bfloat16)` are storage types (endeavour 225): host buffers and `fft!` tiles
+  hold 16 bits, the transform computes in fp32 (§18).
+- Not yet: a type constraint on `T` (`(complex int)` instantiates, uselessly).
+
+## 18. FFT
+
+`fft!` / `ifft!` (endeavour 225) transform a workgroup scratch tile of N `(complex T)` in place -- the
+cuFFTDx model: the FFT is a statement inside YOUR kernel, so it fuses with whatever you do before and after
+it.  Design doc: the *Fast Fourier Transform* chapter.
+
+```lisp
+(def-kernel lowpass_256 (xs &out ys)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 512)
+           (local-size  :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (base (* (get-workgroup-id 0) 256ul))
+        (t0   (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ tile i) (~ xs (+ base i)))))
+    (fft! tile)
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul))))
+        (when (and (> k 32ul) (< k 224ul))
+          (set! (~ tile k) (make-complex :real 0.0 :imag 0.0)))))
+    (ifft! tile)
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ ys (+ base i)) (~ tile i))))))
+```
+
+- The tile: `(make-scratch-vector (complex T) N)` (AoS) or `(make-scratch-soa-vector (complex T) N)` (SoA),
+  N a power of two from 2 to 4096, T `float`, `double`, `half` or `bfloat16`.  Natural-order output.
+- The workgroup size must be a literal `(local-size :set-to W)`, W a power of two; every thread of the
+  workgroup must reach the `fft!` (it holds barriers).  One transform per workgroup: batch over the grid.
+- `:norm` is `:backward` (default: `ifft!` divides by N, numpy's), `:ortho`, `:forward` or `:none`.
+- Half / bfloat16 tiles round ONCE: the stages exchange through a compiler-owned fp32 buffer (N x 8 bytes
+  of shared memory).
+- `--differentiate` works (a semantic VJP: the gradient of `fft!` is an `ifft!`-shaped transform).  Copy
+  into and out of the tile member by member -- `(set! (real~ tile i) (real~ xs i))` -- because under
+  `--differentiate` a whole complex element is not copied (224).  `tests/spec/225-fft/31` checks the
+  gradient of an FNO layer with respect to its weights on metal.
+- The prelude has the pieces for your own variants: `cis`, `twiddle`, `fft-butterfly`, `reverse-index`
+  and `op-bit-reverse`.
+- Speed (BMG, batched 2^22 points): within 1% of oneMKL at N = 64 .. 1024, 90% at 4096.  Fused into an FNO
+  spectral layer it is 2.45x faster than oneMKL's three passes (forward, multiply, inverse).

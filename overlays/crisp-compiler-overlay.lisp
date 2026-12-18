@@ -2734,159 +2734,6 @@
    though the arithmetic is radix 2's regrouped -- BUG 210.  The fused lowering is kept, and is compared
    on CUDA; radix 2 is right everywhere.")
 
-;; PROBE (temporary) -- BUG 210 O1 bisect.  NOT for src; remove after the bisect.
-(defvar *210-bisect-armed* nil
-  "PROBE: T once -opt-bisect-limit was handed to libLLVM in this process.")
-
-;; PROBE (temporary) -- BUG 210
-(defun %run-opt-pipeline (input-ll-file output-ll-file passes-string)
-  "PROBE copy (BUG 210 bisect).  As the src version, but env CRISP_SPV_PASSES
-   replaces PASSES-STRING and env CRISP_OPT_BISECT_LIMIT is handed once to libLLVM
-   as -opt-bisect-limit (passes beyond it are skipped; each is printed to stderr)."
-  (let ((env-passes (uiop:getenv "CRISP_SPV_PASSES"))
-        (env-limit  (uiop:getenv "CRISP_OPT_BISECT_LIMIT")))
-    (when (and env-passes (plusp (length env-passes)))
-      (log:warn "BUG 210 PROBE: SPV passes ~a (was ~a)" env-passes passes-string)
-      (setf passes-string env-passes))
-    (when (and env-limit (plusp (length env-limit)) (not *210-bisect-armed*))
-      (setf *210-bisect-armed* t)
-      (log:warn "BUG 210 PROBE: -opt-bisect-limit=~a" env-limit)
-      (let* ((args (list "crisp" (format nil "-opt-bisect-limit=~a" env-limit)))
-             (n (length args))
-             (argv (cffi:foreign-alloc :pointer :count n)))
-        (loop for a in args for i from 0
-              do (setf (cffi:mem-aref argv :pointer i) (cffi:foreign-string-alloc a)))
-        (cffi:foreign-funcall "LLVMParseCommandLineOptions"
-                              :int n :pointer argv :string "crisp" :void)))
-    (let ((ok (%run-passes-in-process input-ll-file output-ll-file passes-string)))
-      (cond
-        ((not ok) nil)
-        ((%ll-has-spirv-illegal-int-p output-ll-file)
-         (log:warn "SPV opt produced a SPIR-V-illegal integer width; using unoptimized IR for this kernel")
-         nil)
-        (t t)))))
-
-;; PROBE (temporary) -- BUG 210 (keeps the .ll pair when CRISP_SPV_KEEP_DIR is set)
-(defvar *210-orig-run-opt-pipeline* (fdefinition '%run-opt-pipeline)
-  "PROBE: the bisect copy of %run-opt-pipeline, wrapped below.")
-
-;; PROBE (temporary) -- BUG 210
-(defun %run-opt-pipeline (input-ll-file output-ll-file passes-string)
-  "PROBE wrapper (BUG 210).  Runs the bisect copy, then when env CRISP_SPV_KEEP_DIR
-   is set copies the unoptimized and optimized .ll there as in.ll / out.ll."
-  (let ((ok (funcall *210-orig-run-opt-pipeline* input-ll-file output-ll-file passes-string))
-        (dir (uiop:getenv "CRISP_SPV_KEEP_DIR")))
-    (when (and dir (plusp (length dir)))
-      (let ((d (uiop:ensure-directory-pathname dir)))
-        (ensure-directories-exist d)
-        (uiop:copy-file input-ll-file (merge-pathnames "in.ll" d))
-        (when (probe-file output-ll-file)
-          (uiop:copy-file output-ll-file (merge-pathnames "out.ll" d)))
-        (log:warn "BUG 210 PROBE: kept .ll pair in ~a (opt ok ~a)" d ok)))
-    ok))
-
-;; PROBE (temporary) -- BUG 210 convergent experiment
-(defvar *210-keep-run-opt-pipeline* (fdefinition '%run-opt-pipeline)
-  "PROBE: the keep-dir wrapper of %run-opt-pipeline, wrapped below.")
-
-;; PROBE (temporary) -- BUG 210
-(defun %210-add-fn-attr-after-params (text start)
-  "PROBE: TEXT with \" convergent\" inserted after the parameter list whose '('
-   is at START (paren depth scan)."
-  (let ((depth 0))
-    (loop for i from start below (length text)
-          for c = (char text i)
-          do (cond ((char= c #\() (incf depth))
-                   ((char= c #\))
-                    (decf depth)
-                    (when (zerop depth)
-                      (return-from %210-add-fn-attr-after-params
-                        (concatenate 'string (subseq text 0 (1+ i)) " convergent"
-                                     (subseq text (1+ i))))))))
-    text))
-
-;; PROBE (temporary) -- BUG 210
-(defun %210-mark-convergent (ll-file mode)
-  "PROBE: rewrite LL-FILE so __spirv_ControlBarrier is declared convergent (MODE \"1\"),
-   or so every declared/defined function is convergent (MODE \"2\").  Returns the count."
-  (let* ((text (uiop:read-file-string ll-file))
-         (count 0)
-         (starts '()))
-    (cl-ppcre:do-matches (s e "(?m)^(declare|define)[^\\n]*?@[-A-Za-z0-9_.$]+\\(" text)
-      (let ((line (subseq text s e)))
-        (when (or (string= mode "2") (search "@__spirv_ControlBarrier(" line))
-          (push (1- e) starts))))
-    ;; insert from the end so earlier offsets stay valid
-    (dolist (p starts)
-      (setf text (%210-add-fn-attr-after-params text p))
-      (incf count))
-    (with-open-file (o ll-file :direction :output :if-exists :supersede)
-      (write-string text o))
-    count))
-
-;; PROBE (temporary) -- BUG 210
-(defun %run-opt-pipeline (input-ll-file output-ll-file passes-string)
-  "PROBE wrapper (BUG 210).  When env CRISP_SPV_CONVERGENT is \"1\" or \"2\", marks
-   the barrier (1) or every function (2) convergent in INPUT-LL-FILE first."
-  (let ((mode (uiop:getenv "CRISP_SPV_CONVERGENT")))
-    (when (and mode (plusp (length mode)))
-      (log:warn "BUG 210 PROBE: convergent mode ~a marked ~a functions"
-                mode (%210-mark-convergent input-ll-file mode))))
-  (funcall *210-keep-run-opt-pipeline* input-ll-file output-ll-file passes-string))
-
-;; PROBE (temporary) -- BUG 210
-(defvar *210-orig-stage-plan* (fdefinition '%225-fft-stage-plan)
-  "PROBE: the live %225-fft-stage-plan, wrapped below.")
-
-;; PROBE (temporary) -- BUG 210
-(defun %225-fft-stage-plan (&rest args)
-  "PROBE wrapper (BUG 210): env CRISP_FFT_MAX_RADIX rebinds *225-fft-max-radix*."
-  (let* ((env (uiop:getenv "CRISP_FFT_MAX_RADIX"))
-         (*225-fft-max-radix* (if (and env (plusp (length env)))
-                                  (parse-integer env)
-                                  *225-fft-max-radix*)))
-    (apply *210-orig-stage-plan* args)))
-
-;; PROBE (temporary) -- BUG 210 (fixed copy: cl:char, crisp.compiler shadows CHAR)
-(defun %210-add-fn-attr-after-params (text start)
-  "PROBE: TEXT with \" convergent\" inserted after the parameter list whose '('
-   is at START (paren depth scan)."
-  (let ((depth 0))
-    (loop for i from start below (length text)
-          for c = (cl:char text i)
-          do (cond ((char= c #\() (incf depth))
-                   ((char= c #\))
-                    (decf depth)
-                    (when (zerop depth)
-                      (return-from %210-add-fn-attr-after-params
-                        (concatenate 'string (subseq text 0 (1+ i)) " convergent"
-                                     (subseq text (1+ i))))))))
-    text))
-
-;; PROBE (temporary) -- BUG 210 (radix env hook on the expansion, which reads the var)
-(defvar *210-orig-fft-expansion* (fdefinition '%225-fft-expansion)
-  "PROBE: the live %225-fft-expansion, wrapped below.")
-
-;; PROBE (temporary) -- BUG 210
-(defun %225-fft-expansion (&rest args)
-  "PROBE wrapper (BUG 210): env CRISP_FFT_MAX_RADIX rebinds *225-fft-max-radix*."
-  (let* ((env (uiop:getenv "CRISP_FFT_MAX_RADIX"))
-         (*225-fft-max-radix* (if (and env (plusp (length env)))
-                                  (parse-integer env)
-                                  *225-fft-max-radix*)))
-    (apply *210-orig-fft-expansion* args)))
-
-;; PROBE (temporary) -- BUG 210 (fixed: the marking ran only inside log:warn's args)
-(defun %run-opt-pipeline (input-ll-file output-ll-file passes-string)
-  "PROBE wrapper (BUG 210).  When env CRISP_SPV_CONVERGENT is \"1\" or \"2\", marks
-   the barrier (1) or every function (2) convergent in INPUT-LL-FILE first."
-  (let ((mode (uiop:getenv "CRISP_SPV_CONVERGENT")))
-    (when (and mode (plusp (length mode)))
-      (let ((n (%210-mark-convergent input-ll-file mode)))
-        (log:warn "BUG 210 PROBE: convergent mode ~a marked ~a functions" mode n))))
-  (funcall *210-keep-run-opt-pipeline* input-ll-file output-ll-file passes-string))
-
-
 ;; ======================================================================
 ;; BUG 210 (narrow fix): the SPIR-V ControlBarrier is declared convergent.
 ;; Without it SimplifyCFG may thread a branch past the barrier and duplicate it onto
@@ -3352,6 +3199,45 @@
          (elem (llvm-type-of (first consts)))
          (arr-ty (crisp.llvm-bindings:llvm-array-type elem n))
          (as (if (eq *target-backend* :ptx) 4 2))
+         (name (%225-const-table-name consts))
+         (existing (crisp.llvm-bindings:llvm-get-named-global module name))
+         (g (if (and existing (not (cffi:null-pointer-p existing)))
+                existing
+                (let ((g (crisp.llvm-bindings:llvm-add-global-in-addrspace module arr-ty name as)))
+                  (cffi:with-foreign-object (vals :pointer n)
+                    (loop for c in consts for k from 0 do (setf (cffi:mem-aref vals :pointer k) c))
+                    (crisp.llvm-bindings:llvm-set-initializer
+                     g (crisp.llvm-bindings::llvm-const-array2 elem vals n)))
+                  (crisp.llvm-bindings::llvm-set-global-constant g 1)
+                  (crisp.llvm-bindings:llvm-set-linkage g 8)              ; internal
+                  (crisp.llvm-bindings::llvm-set-alignment g 16)
+                  (log:debug "225: made constant table ~a: [~d x T] in addrspace ~d" name n as)
+                  g))))
+    (cffi:with-foreign-object (ix :pointer 2)
+      (setf (cffi:mem-aref ix :pointer 0) (llvm-const-int (llvm-int64-type) 0 nil)
+            (cffi:mem-aref ix :pointer 1) idx)
+      (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
+        (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))
+
+;; src/codegen.lisp  (REPLACES %hw-lower %225-const-table-ref -- PTX tables in GLOBAL memory, not .const)
+(defmethod %hw-lower ((op (eql '%225-const-table-ref)) builder module arg-vals arg-types result-type)
+  "Endeavour 225: a load of element ARG-VALS[0] (a ulong) from an internal, constant, initialized global
+   [N x T] holding the constants ARG-VALS[1..] -- in address space 1 on PTX (global, read through the
+   cache: lanes read different entries, which .const would serialize) and 2 on SPIR-V (UniformConstant).  Read-only, broadcast-friendly, and needs no
+   kernel argument: the table travels with the module.
+   ONE global per table per module: the table is found by name in MODULE before it is made.  A
+   table's name is derived from its constants' VALUES (%225-const-table-name), so it is the same in
+   every compile and two different tables never share a global."
+  (declare (ignore arg-types result-type))
+  (let* ((idx (first arg-vals))
+         (consts (rest arg-vals))
+         (n (length consts))
+         (elem (llvm-type-of (first consts)))
+         (arr-ty (crisp.llvm-bindings:llvm-array-type elem n))
+         ;; PTX: GLOBAL memory (1), not .const (4).  The constant cache serializes when a warp's lanes read
+         ;; different addresses -- every butterfly does -- which made fft! 3-19x slower than cuFFT on the
+         ;; H100 (225 step 5).  SPIR-V keeps UniformConstant (2): the BMG matched oneMKL with it.
+         (as (if (eq *target-backend* :ptx) 1 2))
          (name (%225-const-table-name consts))
          (existing (crisp.llvm-bindings:llvm-get-named-global module name))
          (g (if (and existing (not (cffi:null-pointer-p existing)))

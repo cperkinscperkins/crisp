@@ -1,4 +1,4 @@
-# Limits and refusals 📝
+# Limits and refusals ✅
 
 
 Each of these is a compile error that says what to do:

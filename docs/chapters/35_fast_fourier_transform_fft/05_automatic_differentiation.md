@@ -1,4 +1,4 @@
-# Automatic differentiation 📝
+# Automatic differentiation ✅
 
 
 `fft!` and `ifft!` carry their own gradient (a semantic VJP), so `--differentiate` does not trace

@@ -1,4 +1,4 @@
-# The tile: AoS or SoA 📝
+# The tile: AoS or SoA ✅
 
 
 Use the shape your data already has.  An interleaved global array (`(vector (complex float))`,

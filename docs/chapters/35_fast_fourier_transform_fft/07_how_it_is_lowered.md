@@ -1,4 +1,4 @@
-# How it is lowered 📝
+# How it is lowered ✅
 
 
 - **Data in registers, shared memory only for exchange.**  Each thread holds its radix-R values in
@@ -7,8 +7,10 @@
   the next stage.  Only one buffer is needed, and it is the user's own tile.  (A textbook Stockham
   ping-pong would need two.)  A 16-bit tile is the exception: its exchanges go through a
   compiler-owned fp32 buffer, so the only rounding to 16 bits is the final store (see *Precision*).
-- **Radix 2 first, then radix 4 and 8**: fewer stages, so fewer exchanges and barriers.  The radix-4
-  and radix-8 internal twiddles (+-i, the 8th roots of unity) are immediates.
+- **Radix 8, then 4, fused from radix-2 stages**: a thread loads the 8 (or 4) elements of a group
+  into registers, runs 3 (or 2) radix-2 stages on them there, and writes them back -- one exchange
+  and one barrier where plain radix 2 takes three.  log2 N stages are grouped 8, 8, ..., then a 4
+  for the remainder (a lone radix 2 only at N = 2).  The arithmetic is exactly radix 2's.
 - **The rest of the twiddles come from a table** of N/2 entries, computed at compile time and emitted
   as constant data with the kernel (PTX `.const`, SPIR-V `UniformConstant`): 16 KB at N = 4096 in
   float.  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.

@@ -1,4 +1,4 @@
-# Conventions 📝
+# Conventions ✅
 
 
 Crisp follows numpy, PyTorch and cuFFT.  For N points, with w = e^(-2*pi*i/N):

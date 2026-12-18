@@ -332,15 +332,15 @@ Arithmetic,330,implemented
 Containers,331,implemented
 Automatic differentiation,332,implemented
 soa-vector and complex,333,implemented
-Fast Fourier Transform (FFT),334,not implemented
-`fft!` and `ifft!`,335,not implemented
-Conventions,336,not implemented
-Precision and element types,337,not implemented
-The tile: AoS or SoA,338,not implemented
-Automatic differentiation,339,not implemented
+Fast Fourier Transform (FFT),334,implemented
+`fft!` and `ifft!`,335,implemented
+Conventions,336,implemented
+Precision and element types,337,implemented
+The tile: AoS or SoA,338,implemented
+Automatic differentiation,339,implemented
 Building blocks (the prelude),340,implemented
-How it is lowered,341,not implemented
-Limits and refusals,342,not implemented
+How it is lowered,341,implemented
+Limits and refusals,342,implemented
 Fused Softmax,343,not implemented
 Builtin GPU Functions,344,implemented
 NEEDS DOCUMENTATION - MOVE,345,implemented
@@ -452,4 +452,4 @@ max-pool,450,not implemented
 Average Pool,451,not implemented
 ReLU,452,not implemented
 Acknowledgements,453,implemented
-SUMMARY (Total: 453),Impl: 362 (79.9%),Not Impl: 80 (17.7%) | Part: 11 (2.4%)
+SUMMARY (Total: 453),Impl: 370 (81.7%),Not Impl: 72 (15.9%) | Part: 11 (2.4%)

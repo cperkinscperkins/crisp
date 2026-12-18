@@ -1,4 +1,4 @@
-# Fast Fourier Transform (FFT) 📝
+# Fast Fourier Transform (FFT) ✅
 
 
 Crisp's FFT is one you call **inside your own kernel**.  `(fft! tile)` transforms a workgroup's

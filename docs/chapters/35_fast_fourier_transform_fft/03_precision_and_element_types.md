@@ -1,4 +1,4 @@
-# Precision and element types 📝
+# Precision and element types ✅
 
 
 - **`(complex float)`** is the workhorse; **`(complex double)`** is supported for precision work

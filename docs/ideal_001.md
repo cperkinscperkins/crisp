@@ -9169,7 +9169,7 @@ in another, which is what split-complex FFT kernels want.  `(real~ zs i)` reads 
 reads a vector of complex.
 
 
-## Fast Fourier Transform (FFT) 📝
+## Fast Fourier Transform (FFT) ✅
 
 Crisp's FFT is one you call **inside your own kernel**.  `(fft! tile)` transforms a workgroup's
 scratch tile of `(complex T)` in place; `(ifft! tile)` transforms it back.  Because the transform
@@ -9215,7 +9215,7 @@ No `sync-workgroup` is needed around `fft!`: it synchronizes the workgroup when 
 thread's writes to the tile are in) and when it ends (so every thread can read any element of the
 result).
 
-### `fft!` and `ifft!` 📝
+### `fft!` and `ifft!` ✅
 
 ```
 (fft!  tile &key (norm :backward) (batch 1))
@@ -9249,7 +9249,7 @@ The workgroup:
 - **Batching is over the grid**: each workgroup transforms its own tile, so 1000 signals are 1000
   workgroups (or fewer workgroups that loop over signals, with a workgroup-uniform loop).
 
-### Conventions 📝
+### Conventions ✅
 
 Crisp follows numpy, PyTorch and cuFFT.  For N points, with w = e^(-2*pi*i/N):
 
@@ -9267,7 +9267,7 @@ Crisp follows numpy, PyTorch and cuFFT.  For N points, with w = e^(-2*pi*i/N):
 layer the 1/N can live in the learned weights.  Pair the same `:norm` on both sides of a round
 trip.
 
-### Precision and element types 📝
+### Precision and element types ✅
 
 - **`(complex float)`** is the workhorse; **`(complex double)`** is supported for precision work
   (fast on H100 / B200, slow on consumer GPUs).
@@ -9284,7 +9284,7 @@ trip.
   rounding error, so an FFT of small integers at N = 4 is exact.  The error of the whole transform
   grows like O(eps * log N).
 
-### The tile: AoS or SoA 📝
+### The tile: AoS or SoA ✅
 
 Use the shape your data already has.  An interleaved global array (`(vector (complex float))`,
 the layout numpy, `torch.complex64` and cuFFT use) copies into a `make-scratch-vector` tile element
@@ -9292,7 +9292,7 @@ by element; a planar one (`(soa-vector (complex float))`) copies into a `make-sc
 tile member by member.  `fft!` works on both through the member views (`real~` / `imag~`); the
 copy is never a transpose.
 
-### Automatic differentiation 📝
+### Automatic differentiation ✅
 
 `fft!` and `ifft!` carry their own gradient (a semantic VJP), so `--differentiate` does not trace
 through their internal shuffles and barriers.  The FFT is linear: a transform `y = s * F x` (F the
@@ -9351,7 +9351,7 @@ complete hand-written 64-point FFT built from them, checked on metal against a n
 Unlike `fft!`, a hand-written FFT that exchanges values between threads through scratch is
 cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you need gradients.
 
-### How it is lowered 📝
+### How it is lowered ✅
 
 - **Data in registers, shared memory only for exchange.**  Each thread holds its radix-R values in
   registers.  A stage computes its butterflies in registers; then every thread writes its values to
@@ -9359,14 +9359,16 @@ cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you
   the next stage.  Only one buffer is needed, and it is the user's own tile.  (A textbook Stockham
   ping-pong would need two.)  A 16-bit tile is the exception: its exchanges go through a
   compiler-owned fp32 buffer, so the only rounding to 16 bits is the final store (see *Precision*).
-- **Radix 2 first, then radix 4 and 8**: fewer stages, so fewer exchanges and barriers.  The radix-4
-  and radix-8 internal twiddles (+-i, the 8th roots of unity) are immediates.
+- **Radix 8, then 4, fused from radix-2 stages**: a thread loads the 8 (or 4) elements of a group
+  into registers, runs 3 (or 2) radix-2 stages on them there, and writes them back -- one exchange
+  and one barrier where plain radix 2 takes three.  log2 N stages are grouped 8, 8, ..., then a 4
+  for the remainder (a lone radix 2 only at N = 2).  The arithmetic is exactly radix 2's.
 - **The rest of the twiddles come from a table** of N/2 entries, computed at compile time and emitted
   as constant data with the kernel (PTX `.const`, SPIR-V `UniformConstant`): 16 KB at N = 4096 in
   float.  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.
 - **The stage loop is unrolled**: N, and so log2 N, is known at compile time.
 
-### Limits and refusals 📝
+### Limits and refusals ✅
 
 Each of these is a compile error that says what to do:
 
