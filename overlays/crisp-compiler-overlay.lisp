@@ -2567,3 +2567,169 @@
     (when keyed
       (log:debug "225 (BUG 209): splicing ~d top-level fill statement(s) into the primal replay" (length keyed)))
     (%225-assemble-primal-replay-core bindings all body)))
+
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225, step 3 -- radix 4 / 8 by FUSING radix-2 stages in registers.  A fused stage loads
+;;;; 2^r elements per thread, runs r radix-2 DIT stages on them in registers, and writes them back:
+;;;; one barrier where radix 2 had r.  The arithmetic is exactly radix 2's (same twiddles, same
+;;;; order), so it stays as correct, with the same bit-reversed input and natural-order output.
+;;;; ----------------------------------------------------------------------
+
+;; src/analysis/ops.lisp
+(defparameter *225-fft-max-radix* 8
+  "Endeavour 225: the largest radix fft! fuses its stages into -- 8 (three radix-2 stages per barrier),
+   4, or 2 (the plain radix-2 lowering, kept reachable for A/B comparison).")
+
+;; src/analysis/ops.lisp
+(defun %225-fft-stage-plan (log2n max-r)
+  "Endeavour 225: how the LOG2N radix-2 stages are grouped into fused stages, as a list of stage
+   counts (each 1 .. MAX-R, MAX-R = log2 of *225-fft-max-radix*).  As many groups of MAX-R as fit; a
+   remainder of 1 borrows from the last full group so no fused stage is a lone radix-2 unless N = 2
+   or MAX-R is 1: 10 stages at radix 8 are 3 3 2 2, not 3 3 3 1."
+  (cond ((<= log2n max-r) (list log2n))
+        ((= max-r 1) (make-list log2n :initial-element 1))
+        (t (multiple-value-bind (q rem) (floor log2n max-r)
+             (cond ((zerop rem) (make-list q :initial-element max-r))
+                   ((and (= rem 1) (>= max-r 3))
+                    (append (make-list (1- q) :initial-element max-r) (list (1- max-r) 2)))
+                   (t (append (make-list q :initial-element max-r) (list rem))))))))
+
+;; src/analysis/ops.lisp  (REPLACES %225-fft-expansion -- the LIVE copy: fused radix-2^r stages)
+(defun %225-fft-expansion (tile n w type inverse scale re-acc im-acc)
+  "Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads
+   (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of
+   the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the
+   place (the planar form's (~ re-tile i)).  Natural-order output.
+     sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at
+     radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is
+     the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),
+     loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of
+     m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.
+   The groups of one fused stage are disjoint, so a thread reads and writes its own group with no
+   barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The
+   twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer
+   makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan)."
+  (let* ((id (incf *225-fft-counter*))
+         (log2n (1- (integer-length n)))
+         (max-r (1- (integer-length (max 2 *225-fft-max-radix*))))
+         (plan (%225-fft-stage-plan log2n max-r))
+         (lid (%225-cl (format nil "%FFT~D-LID" id)))
+         (tname (format nil "~(~a~)_~d~:[~;_inv~]" type n inverse))
+         (tkey (if (eq type 'double) :double :float)))
+    (log:debug "225: fft expansion N = ~d, W = ~d, ~(~a~), fused stages ~s" n w type plan)
+    (multiple-value-bind (tre tim) (%225-twiddle-tables n inverse)
+      (labels ((s (name) (%225-cl (format nil "%FFT~D-~A" id name)))
+               (op (name) (%225-cl name))
+               (re (i) (if (functionp re-acc) (funcall re-acc i) (list re-acc tile i)))
+               (im (i) (if (functionp im-acc) (funcall im-acc i) (list im-acc tile i)))
+               (lit (x) (%225-real-literal x type))
+               (over-threads (count var body-fn)
+                 ;; VAR runs over 0 .. COUNT-1, W at a time, with a guard when W does not divide it.
+                 (let ((rounds (ceiling count w)))
+                   (if (= rounds 1)
+                       `(,(op "LET") ((,var ,lid))
+                         ,(if (< count w)
+                              `(,(op "WHEN") (,(op "<") ,var ,(%225-ul count)) ,(funcall body-fn))
+                              (funcall body-fn)))
+                       (let ((j (s "J")))
+                         `(,(op "DOTIMES") (,j ,rounds)
+                           (,(op "LET") ((,var (,(op "+") ,lid
+                                                (,(op "*") (,(op "TO-ULONG") ,j) ,(%225-ul w)))))
+                            ,(funcall body-fn)))))))
+               (table (k name values)
+                 `(,(op "%225-CONST-TABLE-REF") ,k ,tkey ,(format nil "__crisp_fft_~a_~a" name tname)
+                   ,@values))
+               (fused-stage (s0 r last)
+                 ;; r radix-2 stages starting at stage s0, fused in registers
+                 (let* ((half (expt 2 s0))
+                        (m-count (expt 2 r))
+                        (b (s (format nil "B~D" s0)))
+                        (pos (s (format nil "POS~D" s0)))
+                        (base (s (format nil "BASE~D" s0)))
+                        (vr (loop for m below m-count collect (s (format nil "S~D-VR~D" s0 m))))
+                        (vi (loop for m below m-count collect (s (format nil "S~D-VI~D" s0 m))))
+                        (idx (lambda (m) `(,(op "+") ,base ,(%225-ul (* m half))))))
+                   (over-threads
+                    (floor n m-count) b
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,pos (,(op "LOGAND") ,b ,(%225-ul (1- half))))
+                         (,base (,(op "+") (,(op "*") (,(op "SHIFT-RIGHT") ,b ,(%225-ul s0))
+                                             ,(%225-ul (* m-count half)))
+                                 ,pos))
+                         ,@(loop for m below m-count
+                                 append (list (list (nth m vr) (re (funcall idx m)))
+                                              (list (nth m vi) (im (funcall idx m))))))
+                        ;; the r radix-2 stages, in registers
+                        ,@(loop for tt below r
+                                append
+                                (loop for m below m-count
+                                      when (not (logbitp tt m))
+                                        append
+                                        (let* ((m2 (+ m (expt 2 tt)))
+                                               (stride (floor n (expt 2 (+ s0 tt 1))))
+                                               (k (s (format nil "S~D-T~D-K~D" s0 tt m)))
+                                               (wr (s (format nil "S~D-T~D-WR~D" s0 tt m)))
+                                               (wi (s (format nil "S~D-T~D-WI~D" s0 tt m)))
+                                               (tr (s (format nil "S~D-T~D-TR~D" s0 tt m)))
+                                               (ti (s (format nil "S~D-T~D-TI~D" s0 tt m)))
+                                               (ar (nth m vr)) (ai (nth m vi))
+                                               (br (nth m2 vr)) (bi (nth m2 vi)))
+                                          (list
+                                           `(,(op "LET")
+                                             ((,k (,(op "*") (,(op "+") ,pos ,(%225-ul (* (mod m (expt 2 tt)) half)))
+                                                   ,(%225-ul stride)))
+                                              (,wr ,(table k "re" tre))
+                                              (,wi ,(table k "im" tim))
+                                              (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                              (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br))))
+                                             ;; the m2 half first: it needs the OLD a
+                                             (,(op "SET!") ,br (,(op "-") ,ar ,tr))
+                                             (,(op "SET!") ,bi (,(op "-") ,ai ,ti))
+                                             (,(op "SET!") ,ar (,(op "+") ,ar ,tr))
+                                             (,(op "SET!") ,ai (,(op "+") ,ai ,ti)))))))
+                        ;; write back (scaled after the last fused stage)
+                        ,@(loop for m below m-count
+                                append (flet ((out (x) (if (and last (/= scale 1d0))
+                                                           `(,(op "*") ,(lit scale) ,x)
+                                                           x)))
+                                         (list `(,(op "SET!") ,(re (funcall idx m)) ,(out (nth m vr)))
+                                               `(,(op "SET!") ,(im (funcall idx m)) ,(out (nth m vi)))))))))))
+               (swap-pass ()
+                 (let ((e (s "E")) (r (s "R")) (xr (s "XR")) (xi (s "XI")) (yr (s "YR")) (yi (s "YI")))
+                   (over-threads
+                    n e
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,r (,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n)))))
+                        (,(op "WHEN") (,(op "<") ,e ,r)
+                         (,(op "LET") ((,xr ,(re e)) (,xi ,(im e)) (,yr ,(re r)) (,yi ,(im r)))
+                          (,(op "SET!") ,(re e) ,yr) (,(op "SET!") ,(im e) ,yi)
+                          (,(op "SET!") ,(re r) ,xr) (,(op "SET!") ,(im r) ,xi)))))))))
+        (let ((sync `(,(op "SYNC-WORKGROUP"))))
+          `(,(op "LET") ((,lid (,(op "GET-LOCAL-ID") 0)))
+            ,sync
+            ,(swap-pass)
+            ,sync
+            ,@(loop with s0 = 0
+                    for (r . more) on plan
+                    append (list (fused-stage s0 r (null more)) sync)
+                    do (incf s0 r))))))))
+
+
+;; src/analysis/ops.lisp  (REPLACES *225-fft-max-radix* -- the LIVE value: 4, BUG 210)
+(defparameter *225-fft-max-radix* 4
+  "Endeavour 225: the largest radix fft! fuses its stages into -- 8 (three radix-2 stages per barrier),
+   4, or 2 (the plain radix-2 lowering, kept reachable for A/B comparison).  4 for now: radix 8 gives
+   wrong bins on the BMG for N = 64 with W of 128 or 256 (right with W = 64, at N = 512 / 2048, and at
+   radix 4) -- the same expansion, so it points below Crisp (BUG 210); to be compared on CUDA.")
+
+
+;; src/analysis/ops.lisp  (REPLACES *225-fft-max-radix* -- the LIVE value: 2, BUG 210)
+(defparameter *225-fft-max-radix* 2
+  "Endeavour 225: the largest radix fft! fuses its stages into -- 8 (three radix-2 stages per barrier),
+   4, or 2 (the plain radix-2 lowering).  2 for now: on the BMG, fused radix 4 / 8 give wrong bins for
+   some N with a large workgroup (radix 4: N = 32, radix 8: N = 64, at W = 128 / 256; right at W = 64)
+   though the arithmetic is radix 2's regrouped -- BUG 210.  The fused lowering is kept, and is compared
+   on CUDA; radix 2 is right everywhere.")

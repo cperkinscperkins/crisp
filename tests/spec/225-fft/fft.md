@@ -534,3 +534,27 @@ Left as a question.
 - **Left in step 3:**
   - radix-4 / radix-8 (fewer stages, so fewer barriers);
   - the CUDA run on a pod, at the end.
+
+### Radix 4 / 8, and the CUDA run
+- **Fused radix-2^r stages** (`%225-fft-expansion`, live copy): a fused stage loads 2^r elements
+  per thread, runs r radix-2 stages in registers, and writes back, with one barrier where radix 2
+  had r.  The arithmetic is exactly radix 2's.
+  - `%225-fft-stage-plan` groups the stages (no lone radix-2 unless N = 2).
+  - `*225-fft-max-radix*` selects 8 / 4 / 2.
+  - The PTX confirms it: N = 64 has 8 barriers at radix 2 and 4 at radix 8.
+- **Spec 28** checks every stage plan against a naive DFT: N = 2 .. 2048, eight tiles in one
+  kernel, 256 threads.
+- **On the BMG, wrong bins (BUG 210):**
+  - radix 8 at N = 64 and radix 4 at N = 32, each at W = 128 / 256 and right at W = 64;
+  - 28 at ANY radix, radix 2 included (2765 / 2810), though each tile is right alone.
+- **CUDA pod run** (RTX A4000, sm_86, driver 595.91.07; about 2.5 min, about $0.01; pod confirmed
+  gone): **37 / 37 PASS.**  That is every 225 GPU spec at radix 2, the step-0 half specs (their
+  first CUDA run), the per-size and 4-tile probes, and the radix-4 / radix-8 variants of every BMG
+  failure.  **The expansion is correct.**
+- **The BMG trigger is LLVM's optimization of the SPIR-V IR:** 28 is right on the BMG with
+  `+spv-opt-pipeline+` = `default<O0>`, wrong with O1, O2 and O3.  A pass already in O1 produces IR
+  the BMG runs wrong; CUDA runs its optimized code right.  BUG 120 / 207 family.
+- **Live state:** `*225-fft-max-radix*` = 2.  Spec 28 fails on L0.  **Decision for Chris**: see the
+  report.
+- **Not run on CUDA:** VERIFY-AUTODIFF (it needs the compiler on the pod).  The gradients are
+  verified on the BMG.

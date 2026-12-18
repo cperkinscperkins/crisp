@@ -5530,3 +5530,28 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
         225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
 
+[ ] 210 ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.
+        Found in 225 step 3 (2026-12-17).  fft! fuses radix-2 stages in registers (%225-fft-expansion):
+        a radix-8 group loads 8 elements base + 8m, runs 3 stages, writes them back.  N = 64 is two
+        radix-8 stages.  With (local-size :set-to 256) or 128, bins 0..15 are right and 16..63 wrong --
+        exactly the m = 0, 1 slots of the last stage right and m = 2..7 wrong, a pattern WITHIN a
+        thread's register group.  Deterministic.  The SAME expansion is right with W = 64, right
+        for N = 512 / 2048 at W = 256 (more groups, more active threads), and right at radix 4.
+        225/14 (N = 64, W = 32, three tiles, fft! / ifft! pairs) fails the same way.  Only W changes
+        between a right and a wrong run, which points below Crisp (IGC register allocation / spills
+        at a larger SIMD width?) -- the BUG 207 family.  Not proven.
+        WORKAROUND: *225-fft-max-radix* = 4 (all specs pass).  NEXT: the same PTX on CUDA (225's pod
+        run) at radix 8; the A/B switch is *225-fft-max-radix*.  Probe kernels:
+        put_temp_files_here/225/sz/zz-sz-0064.crisp (the bit-map variant is in s3-bits).
+        UPDATE (same day, more measurements):
+        - NOT radix-specific.  At radix 4, N = 32 fails instead (W = 256); and 225/28 -- eight tiles,
+          N = 2 .. 2048, one kernel -- fails even at RADIX 2 (2765 of 2810 bins), though each of its
+          tiles alone is right at radix 2.  Bisect: 3 tiles right, 4 wrong (only the N = 32 tile).
+        - CUDA (RTX A4000, sm_86): 37 / 37 right -- the radix-2 batch, the radix-4 and radix-8
+          variants of every BMG failure, and 225/28.  THE EXPANSION IS CORRECT.
+        - LLVM optimization level of the SPIR-V path: 225/28 is RIGHT with default<O0>, wrong with O1,
+          O2 and O3 (+spv-opt-pipeline+).  So a pass already in O1 produces IR the BMG then runs wrong
+          (CUDA runs its optimized PTX right).  Same family as BUG 120 / 207: right IR, wrong on the
+          BMG.  Which O1 pass is not yet known.
+        - The live default is radix 2 (*225-fft-max-radix*), which does not by itself avoid it (28).
+
