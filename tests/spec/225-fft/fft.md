@@ -554,6 +554,12 @@ Left as a question.
 - **The BMG trigger is LLVM's optimization of the SPIR-V IR:** 28 is right on the BMG with
   `+spv-opt-pipeline+` = `default<O0>`, wrong with O1, O2 and O3.  A pass already in O1 produces IR
   the BMG runs wrong; CUDA runs its optimized code right.  BUG 120 / 207 family.
+- **BUG 210 root cause (2026-12-18): our barrier is not `convergent`.**  Bisected with LLVM's
+  `-opt-bisect-limit`: the first bad pass is a SimplifyCFG on the kernel.  It sees
+  `if (tid < k) {A}; barrier; if (tid < k) {B}` and threads A into B, duplicating the barrier onto
+  the other path, so lanes reach two different barriers.  SPIR-V makes that undefined; NVIDIA's
+  `bar.sync` tolerates it.  Declaring `__spirv_ControlBarrier` convergent stops it: 28 passes at O3,
+  and radix 4 / 8 pass everything but 22.  Not an IGC bug.  **Fix: for Chris** (see the report).
 - **Live state:** `*225-fft-max-radix*` = 2.  Spec 28 fails on L0.  **Decision for Chris**: see the
   report.
 - **Not run on CUDA:** VERIFY-AUTODIFF (it needs the compiler on the pod).  The gradients are

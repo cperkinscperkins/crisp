@@ -5530,7 +5530,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
         225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
 
-[ ] 210 ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.
+[ ] 210 ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
         Found in 225 step 3 (2026-12-17).  fft! fuses radix-2 stages in registers (%225-fft-expansion):
         a radix-8 group loads 8 elements base + 8m, runs 3 stages, writes them back.  N = 64 is two
         radix-8 stages.  With (local-size :set-to 256) or 128, bins 0..15 are right and 16..63 wrong --
@@ -5554,4 +5554,37 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
           (CUDA runs its optimized PTX right).  Same family as BUG 120 / 207: right IR, wrong on the
           BMG.  Which O1 pass is not yet known.
         - The live default is radix 2 (*225-fft-max-radix*), which does not by itself avoid it (28).
+        UPDATE 2026-12-18 -- ROOT CAUSE FOUND.  IT IS OURS, NOT IGC'S: __spirv_ControlBarrier IS
+        DECLARED WITHOUT THE convergent ATTRIBUTE.
+        - Bisect (LLVM -opt-bisect-limit, handed to libLLVM in-process via LLVMParseCommandLineOptions
+          by an env-gated overlay probe): of O1's 2948 pass runs, 225/28 is right through 308 and
+          wrong from 309 = SimplifyCFGPass on the kernel fft_sizes.
+        - What 309 does: a tile with fewer butterflies than threads expands to
+              if (tid < 4) {A};  barrier;  if (tid < 4) {B};  barrier
+          SimplifyCFG sees the second branch test the same value and threads A straight into B,
+          DUPLICATING the barrier onto the other path (block ifcont6961.critedge).  Lanes tid < 4
+          now pass one barrier, the others a different one.  SPIR-V: a Workgroup ControlBarrier is
+          undefined unless every invocation executes the same dynamic instance.  NVIDIA's bar.sync
+          counts arrivals per barrier id, so CUDA runs it right.  The kernel's barrier count goes
+          62 -> 73 after pass 309, 62 -> 90 after full O3.
+        - LLVM may do this only because the call is not convergent (NVPTX's llvm.nvvm.barrier0 is
+          convergent as an intrinsic).  The declaration is built in src/codegen.lisp
+          %gen-spirv-control-barrier / %gen-spirv-warp-barrier with no attributes; nothing in the
+          compiler emits convergent anywhere.
+        - PROOF: the probe adds convergent to the declaration in the pre-opt .ll (mode 1), or to
+          every function (mode 2).  Either way, full O3: barrier count 62 -> 62, and 225/28 bad 0.
+          Radix 4: 34/36 -> 35/36; radix 8: 33/36 -> 35/36 (the one left is 22, step 4).  Controls
+          without it reproduce 28 (and 14 at radix 8).
+        - Reach: any SPIR-V kernel whose barriers sit between two branches on the same condition,
+          and any other collective (subgroup shuffles / ballots, cooperative-matrix ops, split
+          barriers) is equally unprotected.  On PTX the intrinsics are safe but the .sync.aligned
+          inline asm (wgmma, tcgen05.ld, stmatrix, bar.warp.sync) carries no convergent either.
+          BUGs 120 / 146 / 207 have no barriers -- not explained by this.
+        - FIX: proposed, not applied (see 225 fft.md).  Probes (env-gated, inert without the env
+          vars): CRISP_SPV_PASSES, CRISP_OPT_BISECT_LIMIT, CRISP_SPV_KEEP_DIR, CRISP_SPV_CONVERGENT,
+          CRISP_FFT_MAX_RADIX; the last 'PROBE (temporary) -- BUG 210' blocks of the compiler overlay.
+          Bisect logs: put_temp_files_here/225/bisect/.
+        - SIDE FINDING: __crisp_const_table_* names hash LLVM constant ADDRESSES, so they differ
+          from run to run (two compiles of 28 named the same table differently).  Harmless for
+          dedupe, but not reproducible output; hash the values instead.
 
