@@ -2885,3 +2885,81 @@
       (let ((n (%210-mark-convergent input-ll-file mode)))
         (log:warn "BUG 210 PROBE: convergent mode ~a marked ~a functions" mode n))))
   (funcall *210-keep-run-opt-pipeline* input-ll-file output-ll-file passes-string))
+
+
+;; ======================================================================
+;; BUG 210 (narrow fix): the SPIR-V ControlBarrier is declared convergent.
+;; Without it SimplifyCFG may thread a branch past the barrier and duplicate it onto
+;; divergent paths (lanes then wait at different barriers -- undefined in SPIR-V;
+;; the BMG computes wrong results).  NVPTX's llvm.nvvm.barrier0 is convergent already.
+;; ======================================================================
+
+;; src/codegen.lisp  (BUG 210)
+(defun %mark-function-convergent (fn module)
+  "Adds the `convergent` function attribute to FN (a function of MODULE) and returns FN.
+   BUG 210: a call to a convergent function may not be made control-dependent on more values
+   by the optimizer, so a barrier or other collective can't be duplicated onto divergent
+   paths.  Adding it twice is harmless."
+  (llvm-add-attribute-at-index
+   fn +llvm-attribute-function-index+
+   (crisp.llvm-bindings::llvm-create-enum-attribute
+    (llvm-get-module-context module)
+    (crisp.llvm-bindings::llvm-get-enum-attribute-kind-for-name "convergent" 10)
+    0))
+  fn)
+
+;; src/codegen.lisp  (BUG 210: the declaration is convergent)
+(defun %gen-spirv-warp-barrier (builder module)
+  "Emits @__spirv_ControlBarrier(i32 3, i32 3, i32 264).
+   Scope=Subgroup(3) MemScope=Subgroup(3) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+   BUG 210: the declaration is convergent (%mark-function-convergent)."
+  (let* ((i32-type (llvm-int32-type))
+         (fn-name  "__spirv_ControlBarrier")
+         (param-types (let ((arr (cffi:foreign-alloc 'llvm-type-ref :count 3)))
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 0) i32-type)
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 1) i32-type)
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 2) i32-type)
+                        arr))
+         (fn-type  (llvm-function-type (llvm-void-type) param-types 3 nil))
+         (fn       (let ((ex (llvm-get-named-function module fn-name)))
+                     (if (cffi:null-pointer-p ex)
+                         (progn
+                           (log:debug "BUG 210: declaring ~a convergent" fn-name)
+                           (%mark-function-convergent (llvm-add-function module fn-name fn-type) module))
+                         ex)))
+         (args     (let ((arr (cffi:foreign-alloc 'llvm-value-ref :count 3)))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 0) (llvm-const-int i32-type 3 nil))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 1) (llvm-const-int i32-type 3 nil))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 2) (llvm-const-int i32-type 264 nil))
+                     arr)))
+    (llvm-build-call2 builder fn-type fn args 3 "")
+    (cffi:foreign-free args)
+    (cffi:foreign-free param-types)
+    (values nil nil)))
+
+;; src/codegen.lisp  (BUG 210: the declaration is convergent)
+(defun %gen-spirv-control-barrier (builder module)
+  "Emits @__spirv_ControlBarrier(i32 2, i32 2, i32 264).
+   Scope=Workgroup(2) MemScope=Workgroup(2) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+   BUG 210: the declaration is convergent (%mark-function-convergent)."
+  (let* ((i32-type (llvm-int32-type))
+         (fn-name  "__spirv_ControlBarrier")
+         (param-types (let ((arr (cffi:foreign-alloc 'llvm-type-ref :count 3)))
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 0) i32-type)
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 1) i32-type)
+                        (setf (cffi:mem-aref arr 'llvm-type-ref 2) i32-type)
+                        arr))
+         (fn-type  (llvm-function-type (llvm-void-type) param-types 3 nil))
+         (fn       (let ((ex (llvm-get-named-function module fn-name)))
+                     (if (cffi:null-pointer-p ex)
+                         (progn
+                           (log:debug "BUG 210: declaring ~a convergent" fn-name)
+                           (%mark-function-convergent (llvm-add-function module fn-name fn-type) module))
+                         ex)))
+         (args     (let ((arr (cffi:foreign-alloc 'llvm-value-ref :count 3)))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 0) (llvm-const-int i32-type 2 nil))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 1) (llvm-const-int i32-type 2 nil))
+                     (setf (cffi:mem-aref arr 'llvm-value-ref 2) (llvm-const-int i32-type 264 nil))
+                     arr)))
+    (llvm-build-call2 builder fn-type fn args 3 "")
+    (values nil nil)))
