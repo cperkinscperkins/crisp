@@ -1,6 +1,7 @@
 site_name: Crisp - High Performance GPU Programming
 site_description: for GPU kernel development.
 site_author: Chris Perkins
+site_url: [https://crisp-gpu.org/](https://crisp-gpu.org/)
 
 theme:
   name: material
