@@ -3304,3 +3304,70 @@
    keeps 2^r elements per thread in registers through r stages with one barrier, where radix 2 takes r
    barriers.  Was 2 while BUG 210 (a non-convergent barrier, duplicated by SimplifyCFG) made fused
    stages miscompute on the BMG.")
+
+;; src/codegen.lisp  (endeavour 225: deterministic constant-table names)
+(defvar *225-const-table-names* (make-hash-table :test #'equal)
+  "Endeavour 225: (module-address . constant-addresses) -> the table's name, so a table's name is
+   computed once per module.  LLVM uniques constants within a context, so the addresses identify the
+   content inside one compile; the NAME comes from the printed values (%225-const-table-name).")
+
+;; src/codegen.lisp  (endeavour 225)
+(defun %225-fnv1a-64 (string)
+  "Endeavour 225: the 64-bit FNV-1a hash of STRING's character codes -- deterministic across processes
+   and Lisp images, and over the WHOLE string (sxhash of a list only looks at a prefix)."
+  (let ((h #xcbf29ce484222325))
+    (loop for ch across string
+          do (setf h (ldb (byte 64 0) (* (logxor h (char-code ch)) #x100000001b3))))
+    h))
+
+;; src/codegen.lisp  (endeavour 225)
+(defun %225-const-table-name (consts)
+  "Endeavour 225: the global name of the constant table holding the LLVM constants CONSTS:
+   __crisp_const_table_<n>_<FNV-1a of the printed constants>.  Was a hash of the constants' ADDRESSES
+   (different in every compile, and sxhash only saw a prefix of the list).  Cached per module."
+  (let* ((key (cons (and *compiler-session* (compiler-session-module *compiler-session*)
+                         (cffi:pointer-address (compiler-session-module *compiler-session*)))
+                    (mapcar #'cffi:pointer-address consts))))
+    (or (gethash key *225-const-table-names*)
+        (setf (gethash key *225-const-table-names*)
+              (let ((text (with-output-to-string (o)
+                            (dolist (c consts)
+                              (write-string (crisp.llvm-bindings:llvm-print-value-to-string c) o)
+                              (write-char #\, o)))))
+                (format nil "__crisp_const_table_~d_~16,'0x" (length consts) (%225-fnv1a-64 text)))))))
+
+;; src/codegen.lisp  (REPLACES %hw-lower %225-const-table-ref -- deterministic table names)
+(defmethod %hw-lower ((op (eql '%225-const-table-ref)) builder module arg-vals arg-types result-type)
+  "Endeavour 225: a load of element ARG-VALS[0] (a ulong) from an internal, constant, initialized global
+   [N x T] holding the constants ARG-VALS[1..] -- in address space 4 on PTX (.const) and 2 on SPIR-V
+   (UniformConstant), the targets' constant memory.  Read-only, broadcast-friendly, and needs no
+   kernel argument: the table travels with the module.
+   ONE global per table per module: the table is found by name in MODULE before it is made.  A
+   table's name is derived from its constants' VALUES (%225-const-table-name), so it is the same in
+   every compile and two different tables never share a global."
+  (declare (ignore arg-types result-type))
+  (let* ((idx (first arg-vals))
+         (consts (rest arg-vals))
+         (n (length consts))
+         (elem (llvm-type-of (first consts)))
+         (arr-ty (crisp.llvm-bindings:llvm-array-type elem n))
+         (as (if (eq *target-backend* :ptx) 4 2))
+         (name (%225-const-table-name consts))
+         (existing (crisp.llvm-bindings:llvm-get-named-global module name))
+         (g (if (and existing (not (cffi:null-pointer-p existing)))
+                existing
+                (let ((g (crisp.llvm-bindings:llvm-add-global-in-addrspace module arr-ty name as)))
+                  (cffi:with-foreign-object (vals :pointer n)
+                    (loop for c in consts for k from 0 do (setf (cffi:mem-aref vals :pointer k) c))
+                    (crisp.llvm-bindings:llvm-set-initializer
+                     g (crisp.llvm-bindings::llvm-const-array2 elem vals n)))
+                  (crisp.llvm-bindings::llvm-set-global-constant g 1)
+                  (crisp.llvm-bindings:llvm-set-linkage g 8)              ; internal
+                  (crisp.llvm-bindings::llvm-set-alignment g 16)
+                  (log:debug "225: made constant table ~a: [~d x T] in addrspace ~d" name n as)
+                  g))))
+    (cffi:with-foreign-object (ix :pointer 2)
+      (setf (cffi:mem-aref ix :pointer 0) (llvm-const-int (llvm-int64-type) 0 nil)
+            (cffi:mem-aref ix :pointer 1) idx)
+      (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
+        (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))
