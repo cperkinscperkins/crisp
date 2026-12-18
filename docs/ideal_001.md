@@ -9364,8 +9364,9 @@ cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you
   and one barrier where plain radix 2 takes three.  log2 N stages are grouped 8, 8, ..., then a 4
   for the remainder (a lone radix 2 only at N = 2).  The arithmetic is exactly radix 2's.
 - **The rest of the twiddles come from a table** of N/2 entries, computed at compile time and emitted
-  as constant data with the kernel (PTX `.const`, SPIR-V `UniformConstant`): 16 KB at N = 4096 in
-  float.  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.
+  as read-only data with the kernel (PTX: a constant global read through the cache, `ld.global.nc`;
+  SPIR-V: `UniformConstant`): 16 KB at N = 4096 in float.  Not PTX `.const`: the lanes of a warp read
+  different twiddles, which the constant cache serializes (4x slower at N = 4096 on an H100).  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.
 - **The stage loop is unrolled**: N, and so log2 N, is known at compile time.
 
 ### Limits and refusals ✅

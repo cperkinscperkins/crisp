@@ -564,3 +564,83 @@ Left as a question.
   report.
 - **Not run on CUDA:** VERIFY-AUTODIFF (it needs the compiler on the pod).  The gradients are
   verified on the BMG.
+
+## 2026-12-18 -- BUG 210 fixed; steps 3, 4 and 5 done
+
+### BUG 210: the narrow fix (Chris: benchmark both, keep the full one unless it costs)
+- Three BMG benchmark runs (Docker; every matmul chapter + the reduction suite, `--scratch`): base, narrow
+  (`__spirv_ControlBarrier` declared convergent), full (Clang's model: every definition, every collective
+  declaration, every inline-asm call).  Files: `put_temp_files_here/210-bench/` (`findings.md`,
+  `cmp-all.txt`).
+- Code identity settled most of it: narrow changes 4 of 82 Intel kernels (the SLM-tree reductions, which had
+  BUG 210 too: 8 barriers duplicated to 15).  Timing: no change except `step1_slm_tree`, 7-10% faster.
+- Full: bf16 / fp16 top kernels 3-15% faster, int8 top 6-49% slower (its variants up to 2.4x).  **Kept the
+  narrow fix.**  On PTX the full model changed nothing (36 kernels byte-identical).
+- Spec 29 (no `fft!`, two branches on one condition around a barrier) fails with the fix off (bad 159),
+  passes with it.  Radix 8 is live again; all of 225 passes on the BMG at radix 8.
+- Side findings: constant-table names now hash the values (they hashed addresses: different in every
+  compile); BUG 211 (two compiles in one process give different code).
+
+### Step 4: `(complex half)` -- done
+- A 16-bit tile gets a compiler-owned fp32 exchange buffer, `<TILE>-FFT-EXCHANGE` (2N floats), registered
+  in Pass 1 (`scan-operator :before` on `fft!` / `ifft!` / `%225-fft-planar!`) and bound around the
+  expansion, so both passes build the same implicit name.  The bit reversal becomes an out-of-place permute
+  into it (converting up), every stage works in it, and the last stage writes the tile through `to-half`.
+- **C9 verified** by `fft-half-exchange.unit.lisp` (N = 8, pre-opt IR): no half store and no fptrunc before
+  the last stage, float stores in the intermediate stages, 4 fptrunc + 4 half stores in the last.
+- Specs: 22 (N = 4, exact) and 32 (N = 64, AoS through `fft!` and SoA through `ifft!`, within half's
+  spacing) pass on the BMG and on CUDA; 22 passes under `--differentiate` (the planar VJP on half vectors
+  gets its own buffer).
+
+### Step 5: FNO and benchmarks -- done
+- Spec 30: an FNO spectral layer fused in one kernel (N = 256, 16 + 16 modes, 4 workgroups) against a
+  naive in-kernel reference -- BMG and CUDA.  Spec 31: VERIFY-AUTODIFF of the layer with respect to its
+  WEIGHTS: analytical 27.313715 / -54.627422, expected 27.3137 / -54.6274 (L0).
+- Benchmarks: batched C2C forward, 2^22 points per launch, one transform per workgroup; own fixtures
+  (`put_temp_files_here/225/fftbench/`), median of 100 after 20 warm-up, 3 repeats; every row verified
+  against a double DFT (max relative error 1e-7 everywhere).
+
+**BMG (Docker, oneMKL 2025):**
+
+| N | W | Crisp us | oneMKL us | Crisp / oneMKL |
+|---|---|---|---|---|
+| 64 | 32 | 171.0 | 170.1 | 0.99 |
+| 256 | 32 | 174.5 | 172.6 | 0.99 |
+| 1024 | 128 | 176.8 | 174.7 | 0.99 |
+| 4096 | 512 | 194.0 | 175.1 | 0.90 |
+
+FNO layer (N = 256): Crisp fused 183 us; oneMKL forward + multiply kernel + inverse 450 us -- **2.45x**.
+(oneMKL aborts in the driver if the descriptor is committed after the buffers are allocated; committing
+first works.)
+
+**H100 NVL (two rentals, ~2.5 and ~3.5 min, both pods confirmed gone):**
+
+| N | Crisp us | cuFFT us | cuFFTDx us | Crisp / cuFFTDx |
+|---|---|---|---|---|
+| 64 | 81.7 | 25.7 | 24.2 | 3.4x slower |
+| 256 | 95.6 | 25.5 | 24.2 | 4.0x slower |
+| 1024 | 122.9 | 25.6 | 32.1 | 3.8x slower |
+| 4096 | 138.9 | 30.1 | 28.1 | 4.9x slower |
+
+FNO layer (N = 256): Crisp fused 179 us, cuFFT three passes 61.6 us, cuFFTDx fused 32.8 us.
+- The first rental found the twiddle table in PTX `.const`: a warp's lanes read different entries, which
+  the constant cache serializes -- 556 us at N = 4096.  **Call I made (D5 amended): PTX tables live in
+  global memory** (`ld.global.nc`); SPIR-V keeps UniformConstant.  4x at N = 4096, 1.5x at 1024, nothing
+  at 64.  26/26 225 metal specs pass on CUDA with it.
+- What is left on the H100 is not the twiddles.  Likely (NOT measured): one transform per workgroup (at
+  N = 64 the 32 threads have 8 radix-8 groups to do; cuFFTDx runs 32 transforms per block), and
+  shared-memory bank conflicts in the first fused stage (thread b reads 8 consecutive complex values:
+  a 16-way conflict) and the bit-reversal swap.  `:batch` (D11, reserved) is the obvious next lever.
+
+### Calls I made while Chris was away
+- Kept the narrow BUG 210 fix (his rule; the numbers are above).
+- Radix 8 back to the default.
+- PTX twiddle tables in global memory (D5 amended).
+- The benchmark is my own fixtures, not a new `scripts/crisp_bench` suite -- a suite is worth building only
+  once `:batch` exists and the numbers are worth publishing.
+- Two H100 NVL rentals ($3.19/hr): together about 6 minutes.
+
+### Still open
+- The H100 gap (above).  BUG 207, 208, 211.  VERIFY-AUTODIFF on CUDA (needs the compiler on a pod).
+- The other SPIR-V collectives are still not convergent (BUG 210's note).
+- The fold of the overlay into src.
