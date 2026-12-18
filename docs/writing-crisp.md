@@ -809,7 +809,7 @@ it.  Design doc: the *Fast Fourier Transform* chapter.
 - The prelude has the pieces for your own variants: `cis`, `twiddle`, `fft-butterfly`, `reverse-index`
   and `op-bit-reverse`.
 - Speed, batched 2^22 points, one transform per workgroup.  BMG: within 1% of oneMKL at N = 64 .. 1024, 90%
-  at 4096; an FNO spectral layer fused with it is 2.45x faster than oneMKL's three passes.  H100: 3.4-4.6x
+  at 4096; an FNO spectral layer fused with it is 2.45x faster than oneMKL's three passes.  H100: 3.2-4.9x
   slower than cuFFT / cuFFTDx (memory-bound at ~2.7 TB/s, which `fft!` does not reach yet), and the fused
   FNO layer is 5.5x slower than cuFFTDx's.  The likely causes (not yet measured) are one transform per workgroup (small N
   leaves most threads idle) and shared-memory bank conflicts in the first stages.
