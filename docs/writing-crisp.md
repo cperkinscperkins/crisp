@@ -762,6 +762,10 @@ a kernel uses it, and it goes wherever a struct goes: by value, in a vector or t
   compiler (`$CUDA_HOME/nvvm/libdevice/`).
 - `--differentiate` works through all of it; the gradient of a complex is `(dL/dreal, dL/dimag)` (PyTorch's
   convention for a real loss).  `tests/spec/224-complex/` has a `VERIFY-AUTODIFF` check for each function.
+  That holds whether the complex values come in as parameters or are built in the kernel (`make-complex`,
+  `cis`, `twiddle`; BUG 208, `tests/spec/225-fft/33`).  One gap: a template function of YOUR OWN whose
+  body names `T` (`(as T 0.5)`), called on a complex local built from variables, is not differentiable --
+  nothing at that point says what `T` is.  Write the constant as a plain `0.5`, which takes its operand's type.
 - `(complex half)` / `(complex bfloat16)` are storage types (endeavour 225): host buffers and `fft!` tiles
   hold 16 bits, the transform computes in fp32 (§18).
 - Not yet: a type constraint on `T` (`(complex int)` instantiates, uselessly).

@@ -412,10 +412,11 @@ for now only because `fft!` does not exist; their messages are checked once it d
 - **BUG 207 (open, worked around):** on the BMG, a function returning a `make-complex` chosen by
   a nested `if` gave wrong values with a runtime argument.  The IR is correct; the suspect is
   llvm-spirv or IGC.  `twiddle` chooses its members as scalars instead.
-- **BUG 208 (open):** under --differentiate, a kernel with no `(complex T)` parameter cannot
-  call the prelude's complex templates: the 224 scalarizer takes its family from the parameters.
-  - 09 and 10 skip --differentiate for this reason, naming the bug.
-  - It does not block `fft!`: every `fft!` gradient spec takes a complex parameter.
+- **BUG 208 (FIXED 2026-12-18, see below):** under --differentiate, a kernel with no `(complex T)`
+  parameter could not call the prelude's complex templates: the 224 scalarizer took its family from
+  the parameters.
+  - 09 and 10 skipped --differentiate naming the bug; both skips are gone (10's was stale).
+  - It did not block `fft!`: every `fft!` gradient spec takes a complex parameter.
 - **The hoist harness gives a global vector 4 elements** (memory note).  So the big-N specs
   (12-17) now MAKE their input in the kernel, `x[g] = g + (g/2)i`, which is the fused case anyway.
   Global copying stays covered at N = 4 (11, 22).
@@ -641,6 +642,41 @@ FNO layer (N = 256): Crisp fused 179 us, cuFFT three passes 61.6 us, cuFFTDx fus
 - Two H100 NVL rentals ($3.19/hr): together about 6 minutes.
 
 ### Still open
-- The H100 gap (above).  BUG 207, 208, 211.  VERIFY-AUTODIFF on CUDA (needs the compiler on a pod).
+- The H100 gap (above).  BUG 207, 211.  VERIFY-AUTODIFF on CUDA (needs the compiler on a pod).
 - The other SPIR-V collectives are still not convergent (BUG 210's note).
 - The fold of the overlay into src.
+
+## 2026-12-18 (evening) -- BUG 208 fixed
+
+Under --differentiate, a kernel whose complex values are all LOCAL (no `(complex T)` parameter) died with
+"Function TWIDDLE is not differentiable".  Theories, each checked with a probe that compiles under
+--differentiate with the 224 scalarizer's give-ups printed (put_temp_files_here/208/probe*.lisp):
+1. **The scalarizer only ran for a kernel with a struct PARAMETER** -- confirmed: no "scalarized" or
+   "gives up" line at all for 09.
+2. **A multiple-value binding of structs** -- confirmed: with the gate lifted, `(hi lo (fft-butterfly ..))`
+   gave up as "a struct is passed to (HI ..)" -- the binding was scalarized as a CALL to HI.
+3. **No family for an operand of unknown instance** -- confirmed: `(* a b)` on two `make-complex` locals
+   gave up; the family (COMPLEX) came only from the parameters.
+4. **T for a body that names it** -- confirmed on 33: `complex-sqrt`'s `(as T 0.5)`, "cannot tell T".
+
+The fix (overlay, src/autodiff.lisp): the scalarizer also runs when the body builds struct values, takes
+their family from the body, projects a multiple-value binding value by value (and member by member), and
+reads T from literal arguments as the forward pass does (`(twiddle 0.25)`: float), carrying it on the
+result's instance.  For 4, the prelude's `(as T 0.5)` / `(as T 0.0)` (complex sqrt, sin, cos) became plain
+`0.5` / `0.0`: exact in every float type, and a plain literal already takes its operand's type.
+
+Checked:
+- IR corpus, base vs fix: 2644 jobs, every forward kernel byte-identical (so the prelude edit is inert
+  forward).  Changed: only 224/17-19's backward kernels (sqrt, sin, cos), IDENTICAL after default<O3>
+  apart from value-name numbering; 33's backward kernel is new.
+- New spec 33 (all complex values local: fft-butterfly, cis, twiddle, complex multiply, complex sqrt):
+  VERIFY-AUTODIFF on the BMG, analytical -1.9498253, by hand -1.949825, finite differences -1.949787.
+- 225: 41/41 forward and 41/41 --differentiate (09 and 10 without their skips).  224: 24/24 both ways.
+  Unit 392/392, negative 536/536.
+- 10's skip was stale: it compiles under --differentiate with the scalarizer OFF too (its one output is a
+  uint, so no derivative reaches a template call).  The scalarizer still gives up on 10: it writes a
+  whole complex into a scratch tile, which 224 does member-wise only.
+
+Left: a user's own template whose body names T, called on a complex local built from variables, still
+gives up (nothing says what T is) and the error still names the function as "not differentiable".
+writing-crisp section 17 says so, with the workaround.

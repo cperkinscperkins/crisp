@@ -3257,3 +3257,367 @@
             (cffi:mem-aref ix :pointer 1) idx)
       (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
         (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))
+
+;;;; ==========================================================================================
+;;;; Endeavour 225 / BUG 208: the 224 scalarizer, for a kernel whose complex values are all LOCAL.
+;;;;
+;;;; Three gaps, each confirmed with a probe (put_temp_files_here/208/probe.lisp):
+;;;;   1. the scalarizer ran only when a PARAMETER was a struct instance -- now also when the body
+;;;;      builds a struct value (a make-S, or a call to a template function returning one);
+;;;;   2. an operator on struct values whose instance is unknown (make-complex of a template) found
+;;;;      no S-<word> function: the family came only from the parameters -- now from the body too;
+;;;;   3. a multiple-value binding (hi lo (fft-butterfly a b w)) was scalarized as a CALL to HI --
+;;;;      now each value is projected: (hi.real (value 0, member real)) ...
+;;;; T, for an inlined body that mentions it, is also taken from literal arguments ((twiddle 0.25):
+;;;; T = float, as the forward pass instantiates it) and carried on the result's instance.
+;;;; ==========================================================================================
+
+;; src/autodiff.lisp
+(defun %208-sc-literal-type (e)
+  "BUG 208 scalarizer: the Crisp type of literal E -- an unsuffixed float FLOAT, an integer INT, a
+   suffixed literal (1.0d, 5ul ..) its suffix's type -- or NIL when E is not a literal."
+  (cl:cond
+    ((floatp e) 'float)
+    ((integerp e) 'int)
+    ((and e (symbolp e) (not (keywordp e)) (digit-char-p (cl:char (symbol-name e) 0)))
+     (let ((lit (ignore-errors (%try-parse-typed-literal e nil))))
+       (and lit (semantic-literal-p lit) (semantic-literal-value-type lit))))
+    ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "-") (= (length e) 2))
+     (%208-sc-literal-type (second e)))
+    (t nil)))
+
+;; src/autodiff.lisp
+(defun %208-sc-fn-return-types (td)
+  "BUG 208 scalarizer: every return type of def-function template TD, from its
+   (declare #'(types.. => r1 r2 ..)); NIL when it declares none."
+  (let* ((body (cdddr (template-data-body td)))
+         (d (find-if (lambda (f) (and (consp f) (%224-sc-name= (car f) "DECLARE"))) body))
+         (spec (and d (second d)))
+         (inner (and (consp spec) (member (car spec) '(function cl:function)) (second spec)))
+         (arrow (and (listp inner) (position-if (lambda (x) (%224-sc-name= x "=>")) inner))))
+    (and arrow (subseq inner (1+ arrow)))))
+
+;; src/autodiff.lisp
+(defun %208-sc-bind-tparams (td args env)
+  "BUG 208 scalarizer: an alist template parameter -> type for a call of def-function template TD
+   on ARGS.  A struct argument of known instance decides the parameters of its declared type
+   ((complex T) against COMPLEX_FLOAT: T = float).  A parameter no such argument decides is taken
+   from literal arguments when EVERY argument whose declared type mentions it is a literal of one
+   type -- (twiddle 0.25): T = float, the instance the forward pass builds.  A non-literal operand
+   would decide it in the forward pass (a literal takes the type of the operand it meets), so then
+   it stays unbound."
+  (let ((tparams (template-data-parameters td))
+        (tbind nil))
+    (multiple-value-bind (ptypes) (%224-sc-fn-signature td)
+      (loop for pt in ptypes
+            for a in args
+            do (multiple-value-bind (m inst) (%224-sc-kind a env)
+                 (when (and m inst (consp pt))
+                   (let ((u (ignore-errors (unmangle-template-struct-name inst))))
+                     (when (consp u)
+                       (loop for p in (rest pt) for v in (rest u)
+                             when (and (symbolp p) (member p tparams) (not (assoc p tbind)))
+                               do (push (cons p v) tbind)))))))
+      (dolist (tp tparams)
+        (unless (assoc tp tbind)
+          (let* ((uses (loop for pt in ptypes for a in args
+                             when (%223-tree-mentions-p tp pt) collect (cons pt a)))
+                 (lits (mapcar (lambda (u) (and (eq (car u) tp) (%208-sc-literal-type (cdr u)))) uses)))
+            (when (and uses (every #'identity lits) (null (cdr (remove-duplicates lits))))
+              (push (cons tp (first lits)) tbind))))))
+    (log:debug "208 scalarizer: template parameters of ~a from ~s: ~s" (template-data-name td) args tbind)
+    tbind))
+
+;; src/autodiff.lisp
+(defun %208-sc-instance (type tbind)
+  "BUG 208 scalarizer: the struct instance symbol of declared TYPE ((complex T)) once TBIND binds
+   its template parameters (COMPLEX_FLOAT), instantiated on demand; NIL when TYPE is not a struct
+   template instance or a parameter is unbound."
+  (when (and (consp type) (symbolp (first type)) (%224-struct-template-p (first type))
+             ;; every parameter bound: an unbound T must not instantiate COMPLEX_T
+             (every (lambda (p) (assoc p tbind)) (rest type)))
+    (let* ((concrete (sublis tbind type))
+           (inst (ignore-errors (%224-canonicalize-instance-types concrete))))
+      (and inst (symbolp inst) (%crisp-struct-type-p inst) inst))))
+
+;; src/autodiff.lisp
+(defun %208-sc-make-instance (s e)
+  "BUG 208 scalarizer: the instance of (make-S :m v ..) E for a ONE-parameter struct template S when
+   every member value is a literal of one type ((make-complex :real 1.0 :imag 2.0): COMPLEX_FLOAT);
+   else NIL (a non-literal member decides T in the forward pass)."
+  (let* ((tds (gethash s *template-registry*))
+         (td (find-if (lambda (td) (let ((b (template-data-body td)))
+                                     (and (consp b) (%224-sc-name= (car b) "DEF-STRUCT"))))
+                      tds))
+         (vals (loop for (k v) on (rest e) by #'cddr when (keywordp k) collect v))
+         (types (mapcar #'%208-sc-literal-type vals)))
+    (when (and td (= (length (template-data-parameters td)) 1) vals
+               (every #'identity types) (null (cdr (remove-duplicates types))))
+      (%208-sc-instance (list s (first (template-data-parameters td)))
+                        (list (cons (first (template-data-parameters td)) (first types)))))))
+
+;; src/autodiff.lisp
+(defun %224-sc-kind (e env)
+  "Endeavour 224 scalarizer: when expression E is struct-valued, (values MEMBERS INSTANCE) --
+   INSTANCE the struct instance symbol when known (it decides T when inlining); else NIL.
+   ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE).
+   (BUG 208: a make-S of a template with literal members, and a template call whose T its
+   arguments decide, now give their instance -- %208-sc-make-instance, %208-sc-bind-tparams.)"
+  (cl:cond
+    ((and e (symbolp e))
+     (let ((b (cdr (assoc e env))))
+       (when b (values (if (eq (first b) :members) (mapcar #'car (cddr b)) (%224-sc-members (second b)))
+                       (second b)))))
+    ((atom e) nil)
+    ((not (symbolp (car e))) nil)
+    ;; (~ av i) of an AoS parameter
+    ((and (%224-sc-name= (car e) "~") (= (length e) 3) (symbolp (second e)) (assoc (second e) *224-sc-aos*))
+     (let ((s (cdr (assoc (second e) *224-sc-aos*)))) (values (%224-sc-members s) s)))
+    ;; (make-S :m v ..)
+    ((and (> (length (symbol-name (car e))) 5) (string-equal "MAKE-" (subseq (symbol-name (car e)) 0 5)))
+     (let* ((sname (subseq (symbol-name (car e)) 5))
+            (s (or (find-symbol sname (symbol-package (car e))) (find-symbol sname :crisp-language))))
+       (when (and s (or (%224-struct-template-p s) (%crisp-struct-type-p s)))
+         (values (%224-sc-members s)
+                 (if (%224-struct-template-p s) (%208-sc-make-instance s e) s)))))
+    ((%224-sc-name= (car e) "IF")
+     (multiple-value-bind (m s) (%224-sc-kind (third e) env)
+       (if m (values m s) (%224-sc-kind (fourth e) env))))
+    ((%224-sc-name= (car e) "LET")
+     (%224-sc-kind (car (last e)) (%224-sc-let-env (second e) env)))
+    ((not (eq (%224-sc-fold e) e)) (%224-sc-kind (%224-sc-fold e) env))
+    (t
+     ;; an operator on a struct, or a template function returning one
+     (let* ((args (rest e))
+            (kinds (mapcar (lambda (a) (multiple-value-list (%224-sc-kind a env))) args))
+            (fams (mapcar (lambda (k) (and (first k) (or (and (second k) (%224-sc-family (second k))) :struct)))
+                          kinds))
+            (opfn (and (assoc (symbol-name (car e)) *224-struct-operator-words* :test #'string=)
+                       (some #'identity fams)
+                       (car e)))
+            (fn (if opfn (%224-sc-operator-fn-for e kinds) (car e)))
+            (td (and fn (%224-sc-template-fn fn))))
+       (when td
+         (multiple-value-bind (ptypes ret) (%224-sc-fn-signature td)
+           (declare (ignore ptypes))
+           (multiple-value-bind (fam members) (%224-sc-type-struct ret)
+             (declare (ignore fam))
+             (when members
+               (values members
+                       (or (second (find-if #'first kinds))
+                           (%208-sc-instance ret (%208-sc-bind-tparams td args env))))))))))))
+
+;; src/autodiff.lisp
+(defun %208-sc-value-kinds (e env)
+  "BUG 208 scalarizer: for a call E of a template function (or struct operator) returning SEVERAL
+   values, one entry per value -- (MEMBERS INSTANCE) for a struct value, NIL for a scalar; NIL when E
+   is not such a call."
+  (when (and (consp e) (symbolp (car e)))
+    (let* ((kinds (mapcar (lambda (a) (multiple-value-list (%224-sc-kind a env))) (rest e)))
+           (fn (if (and (assoc (symbol-name (car e)) *224-struct-operator-words* :test #'string=)
+                        (some #'first kinds))
+                   (%224-sc-operator-fn-for e kinds)
+                   (car e)))
+           (td (and fn (%224-sc-template-fn fn)))
+           (rets (and td (%208-sc-fn-return-types td))))
+      (when (cdr rets)
+        (let ((tbind (%208-sc-bind-tparams td (rest e) env)))
+          (mapcar (lambda (r)
+                    (multiple-value-bind (fam members) (%224-sc-type-struct r)
+                      (declare (ignore fam))
+                      (and members (list members (%208-sc-instance r tbind)))))
+                  rets))))))
+
+;; src/autodiff.lisp
+(defun %208-sc-multi-binding-p (b)
+  "BUG 208 scalarizer: T when LET binding B binds several names to one expression (n1 .. nk e)."
+  (and (consp b) (consp (cdr b)) (consp (cddr b))
+       (every #'symbolp (butlast b))))
+
+;; src/autodiff.lisp
+(defun %224-sc-let-env (bindings env)
+  "Endeavour 224 scalarizer: ENV extended by LET BINDINGS -- each struct-valued 2-element binding
+   as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct).
+   (BUG 208: a multiple-value binding (n1 .. nk e) of a call returning struct values gives each
+   struct name its own entry, %208-sc-value-kinds; its scalar names shadow.)"
+  (dolist (b bindings env)
+    (cl:cond
+      ((and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
+       (multiple-value-bind (members inst) (%224-sc-kind (second b) env)
+         (setf env (acons (first b)
+                          (and members (list* :members inst
+                                              (mapcar (lambda (m) (cons m (%224-sc-fresh (format nil "~a.~a" (first b) m))))
+                                                      members)))
+                          env))))
+      ((%208-sc-multi-binding-p b)
+       (let ((vk (%208-sc-value-kinds (car (last b)) env)))
+         (loop for name in (butlast b)
+               for k from 0
+               for kind = (nth k vk)
+               do (setf env (acons name
+                                   (and kind (list* :members (second kind)
+                                                    (mapcar (lambda (m) (cons m (%224-sc-fresh (format nil "~a.~a" name m))))
+                                                            (first kind))))
+                                   env))))))))
+
+;; src/autodiff.lisp
+(defun %208-sc-proj-nth (e k m env)
+  "BUG 208 scalarizer: a scalar expression for value K of multiple-value expression E -- member M of
+   it when M is non-NIL (a struct value), the value itself when M is NIL.  E is a (return ..), a LET
+   or IF around one, or a template function / struct operator call, inlined."
+  (cl:cond
+    ((and (consp e) (%224-sc-name= (car e) "RETURN"))
+     (let ((v (nth (1+ k) e)))
+       (unless (cdr e) (%224-sc-give-up "(return) has no value ~d" k))
+       (if m (%224-sc-proj v m env) (%224-sc-scal v env))))
+    ((and (consp e) (%224-sc-name= (car e) "LET"))
+     (let ((env2 (%224-sc-let-env (second e) env)))
+       `(,(car e) ,(%224-sc-bindings (second e) env env2)
+         ,@(mapcar (lambda (f) (%224-sc-scal f env2)) (butlast (cddr e)))
+         ,(%208-sc-proj-nth (car (last e)) k m env2))))
+    ((and (consp e) (%224-sc-name= (car e) "IF"))
+     `(,(car e) ,(%224-sc-scal (second e) env) ,(%208-sc-proj-nth (third e) k m env)
+       ,(%208-sc-proj-nth (fourth e) k m env)))
+    ((and (consp e) (symbolp (car e)))
+     (let* ((kinds (mapcar (lambda (a) (multiple-value-list (%224-sc-kind a env))) (rest e)))
+            (fn (if (and (assoc (symbol-name (car e)) *224-struct-operator-words* :test #'string=)
+                         (some #'first kinds))
+                    (%224-sc-operator-fn-for e kinds)
+                    (car e))))
+       (unless (and fn (%224-sc-template-fn fn))
+         (%224-sc-give-up "cannot inline (~a ..) for its value ~d" (car e) k))
+       (%208-sc-proj-nth (%224-sc-inline fn (rest e) env) k m env)))
+    (t (%224-sc-give-up "value ~d of ~s" k e))))
+
+;; src/autodiff.lisp
+(defun %224-sc-bindings (bindings env env2)
+  "Endeavour 224 scalarizer: LET BINDINGS rewritten -- a struct-valued (v e) becomes one binding per
+   member, (v.m (proj e m)), in member order; the rest are scalarized.  ENV is before the LET, ENV2
+   after (%224-sc-let-env, whose fresh member names are used).  Crisp's LET is sequential, so each
+   binding sees the ones before it: the projection of binding k uses the env up to k.
+   (BUG 208: a multiple-value binding (n1 .. nk e) whose E returns a struct value, or takes one,
+   becomes one binding per value -- per member for a struct value -- each projecting E
+   (%208-sc-proj-nth); E is inlined once per binding.  Before, the whole binding was scalarized as
+   if it were a call to n1.)"
+  (let ((out nil) (cur env))
+    (dolist (b bindings (nreverse out))
+      (cl:cond
+        ((and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
+         (let ((entry (assoc (first b) env2)))
+           (if (and entry (eq (second entry) :members))
+               (dolist (ms (cdddr entry))
+                 (push (list (cdr ms) (%224-sc-proj (second b) (car ms) cur)) out))
+               (push (list (first b) (%224-sc-scal (second b) cur)) out))
+           (setf cur (cons entry cur))))
+        ((%208-sc-multi-binding-p b)
+         (let* ((names (butlast b))
+                (e (car (last b)))
+                (entries (mapcar (lambda (n) (assoc n env2)) names)))
+           (if (or (some (lambda (en) (eq (second en) :members)) entries)
+                   (and (consp e) (some (lambda (a) (%224-sc-kind a cur)) (rest e))))
+               (progn
+                 (log:debug "208 scalarizer: multiple-value binding ~s projected per value" names)
+                 (loop for n in names
+                       for en in entries
+                       for k from 0
+                       do (if (and en (eq (second en) :members))
+                              (dolist (ms (cdddr en))
+                                (push (list (cdr ms) (%208-sc-proj-nth e k (car ms) cur)) out))
+                              (push (list n (%208-sc-proj-nth e k nil cur)) out))))
+               (push (append names (list (%224-sc-scal e cur))) out))
+           (dolist (en entries) (setf cur (cons en cur)))))
+        (t (push (%224-sc-scal b cur) out))))))
+
+;; src/autodiff.lisp
+(defun %224-sc-inline (f args env)
+  "Endeavour 224 scalarizer: (f args..) with F a def-function template, as a LET binding fresh
+   parameters to ARGS around F's body -- template params T bound to the struct arguments' element
+   type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is.
+   (BUG 208: T is decided by %208-sc-bind-tparams, which also reads literal arguments.)"
+  (let* ((td (%224-sc-template-fn f))
+         (form (template-data-body td))
+         (params (third form))
+         (body (remove-if (lambda (x) (and (consp x) (%224-sc-name= (car x) "DECLARE"))) (cdddr form)))
+         (tparams (template-data-parameters td))
+         (tbind nil))
+    (unless (= (length params) (length args))
+      (%224-sc-give-up "~a takes ~d arguments, called with ~d" f (length params) (length args)))
+    (setf tbind (%208-sc-bind-tparams td args env))
+    (dolist (tp tparams)
+      (unless (assoc tp tbind)
+        (let ((d *224-sc-default-t*))
+          (if d (push (cons tp d) tbind)
+              (when (%223-tree-mentions-p tp body)
+                (%224-sc-give-up "cannot tell ~a's ~a" f tp))))))
+    (let* ((fresh (mapcar #'%224-sc-fresh params))
+           (renamed (sublis (append (mapcar #'cons params fresh) tbind) body)))
+      (log:debug "224 scalarizer: inline (~a ..) T=~s" f tbind)
+      `(let ,(mapcar #'list fresh args) ,@renamed))))
+
+;; src/autodiff.lisp
+(defun %208-sc-body-families (body)
+  "BUG 208 scalarizer: the struct families BODY builds values of -- S for each (make-S ..) of a
+   struct or struct template, and the family of every struct a called def-function template
+   returns.  The scalarizer runs when this is non-empty, and an operand of unknown instance takes
+   the family when there is exactly one."
+  (let ((fams nil))
+    (labels ((walk (x)
+               (when (and (consp x) (symbolp (car x)))
+                 (let ((n (symbol-name (car x))))
+                   (cl:cond
+                     ((member n '("QUOTE" "DECLARE" "FUNCTION") :test #'string-equal)
+                      (return-from walk nil))
+                     ((and (> (length n) 5) (string-equal "MAKE-" (subseq n 0 5)))
+                      (let ((s (or (find-symbol (subseq n 5) (symbol-package (car x)))
+                                   (find-symbol (subseq n 5) :crisp-language))))
+                        (when (and s (or (%224-struct-template-p s) (%crisp-struct-type-p s)))
+                          (pushnew s fams))))
+                     (t
+                      (let ((td (%224-sc-template-fn (car x))))
+                        (when td
+                          (dolist (r (%208-sc-fn-return-types td))
+                            (let ((f (%224-sc-type-struct r)))
+                              (when f (pushnew (if (consp r) (first r) f) fams))))))))))
+               (when (consp x)
+                 (loop for y on x while (consp y) do (walk (car y))))))
+      (walk body))
+    fams))
+
+;; src/autodiff.lisp
+(defun %224-scalarize-struct-values (body params types)
+  "Endeavour 224 (D5): the backward pass's BODY with every struct value scalarized (see the section
+   comment), or BODY unchanged when nothing in it is a struct value or something cannot be
+   scalarized.  PARAMS / TYPES: the kernel's parameters and their (canonicalized) types; a by-value
+   struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z).
+   (BUG 208: it also runs when no parameter is a struct but the body builds struct values --
+   make-complex, (twiddle f) -- and their families join the parameters' for an operand of unknown
+   instance, %208-sc-body-families.)"
+  (let* ((*224-sc-aos* (loop for p in params for ty in types
+                             for parts = (and p (symbolp p) (%224-aos-parts ty))
+                             when parts collect (cons p (first parts))))
+         (struct-params (loop for p in params for ty in types
+                              when (and p (symbolp p) (symbolp ty) (%crisp-struct-type-p ty))
+                                collect (cons p (list :param ty))))
+         (instances (append (mapcar #'cdr *224-sc-aos*) (mapcar #'third struct-params)))
+         (ts (remove-duplicates
+              (loop for inst in instances
+                    for u = (ignore-errors (unmangle-template-struct-name inst))
+                    when (and (consp u) (%224-struct-template-p (first u)) (second u))
+                      collect (second u))))
+         (*224-sc-default-t* (and (= (length ts) 1) (first ts)))
+         (body-families (%208-sc-body-families body))
+         (families (remove-duplicates (append (mapcar #'%224-sc-family instances) body-families)))
+         (*224-sc-unknown-family* (if (= (length families) 1) (first families) :unknown))
+         (*224-sc-counter* 0))
+    (when body-families
+      (log:debug "208 scalarizer: body builds ~s; families ~s" body-families families))
+    (if (and (null instances) (null body-families))
+        body
+        (let ((result (catch '%224-sc-give-up
+                        (list (mapcar (lambda (f) (%224-sc-scal f struct-params)) body)))))
+          (if result
+              (progn (log:info "224: struct values scalarized for the backward pass") (first result))
+              (progn
+                (when (null instances)
+                  (log:info "208: the body's struct values ~s could not be scalarized (debug log: why)" body-families))
+                body))))))

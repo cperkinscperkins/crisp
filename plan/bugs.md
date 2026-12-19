@@ -5498,7 +5498,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         after that CFG; not investigated further.  Workaround in src/prelude/fft.crisp (scalar
         selects).  Probe kernels: put_temp_files_here/225/step2/tpl/ (twv.crisp, its .opt.ll).
 
-[ ] 208 UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
+[x] 208 FIXED-PENDING-FOLD (225, 2026-12-18) -- UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
         Found in 225 step 2 (2026-12-17).  The 224 scalarizer (%224-scalarize-struct-values) takes
         its struct family and T from the kernel's PARAMETERS and runs only when one is a struct
         instance.  A kernel whose complex values are all local -- (twiddle f), (cis x),
@@ -5507,6 +5507,17 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         differentiable".  Member accesses on a complex scratch tile alone are fine (225/25).  Every
         fft! gradient spec takes a (complex float) parameter, so this does not block fft!.  Spec:
         225-fft/09 (SKIP-WITH[--differentiate] names this bug).
+        FIX (overlay, src/autodiff.lisp; tests/spec/225-fft/fft.md "2026-12-18 (evening)"): four gaps, each confirmed by
+        a probe.  (1) The scalarizer ran only with a struct PARAMETER -- now also when the body builds struct
+        values (%208-sc-body-families).  (2) (hi lo (fft-butterfly ..)) was scalarized as a call to HI -- now
+        projected value by value (%208-sc-proj-nth).  (3) An operator on make-complex locals found no family --
+        the body's families join the parameters'.  (4) T: read from literal arguments ((twiddle 0.25): float,
+        %208-sc-bind-tparams) and carried on the result's instance; the prelude's (as T 0.5) / (as T 0.0) in
+        complex sqrt / sin / cos became plain literals (exact; corpus: forward byte-identical, the 224/17-19
+        backward kernels identical after O3).  New spec 225/33: VERIFY-AUTODIFF -1.9498253 vs -1.949825 by
+        hand.  09's skip is gone; 10's was stale (it compiles with the scalarizer off -- uint output).
+        STILL OPEN: a USER template whose body names T, on a complex local built from variables, gives up,
+        and the error still says "Function X is not differentiable" (writing-crisp section 17).
 
 [ ] 209 FIXED-PENDING-FOLD (endeavour 225, step 3) -- A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
         Found in 225 step 3 (2026-12-17).  Pre-existing, not FFT-specific:

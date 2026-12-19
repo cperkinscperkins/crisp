@@ -1,7 +1,6 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; HOIST-EXPECT: BUFFER bad: 0
-;; SKIP-WITH[--differentiate]: "BUG 208: with no (complex T) parameter, the 224 scalarizer does not run, so the prelude's template calls reach the backward walk unscalarized"
 ;;
 ;; Endeavour 225, step 2: an FFT written by hand with TODAY's Crisp -- the probe that shows what is
 ;; missing or awkward before fft! is built, and a reference for it.  A 64-point radix-2
@@ -14,6 +13,9 @@
 ;;   3. check every bin against a naive DFT, as 12 does (bad counts misses).
 ;; The input is made in the kernel (the hoist harness gives a global vector 4 elements):
 ;; x[g] = g + (g/2)i.  Uses the prelude (twiddle, fft-butterfly, reverse-index) and op-bit-reverse.
+;; It used to skip --differentiate naming BUG 208, but it compiles with the scalarizer off too (checked
+;; 2026-12-18): its one output is a uint count, so no derivative reaches a template call.  The scalarizer
+;; gives up on it anyway -- (set! (~ tile i0) hi) writes a whole complex element (224: member-wise).
 
 (def-kernel hand_fft_64 (&out bad)
   (declare #'(&out (cell uint :address-space :global))

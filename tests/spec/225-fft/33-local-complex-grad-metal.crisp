@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; VERIFY-AUTODIFF: a=[0.5 1.0 1.5 2.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=-1.949825
+;;
+;; Endeavour 225, BUG 208.  A|D of a kernel whose complex values are all LOCAL -- no (complex T)
+;; parameter -- through the prelude's template functions.  Before the fix: "Function TWIDDLE is not
+;; differentiable" (the 224 scalarizer ran only for a kernel with a struct parameter; it also could not
+;; split the multiple-value binding of fft-butterfly, nor tell T for complex-sqrt).
+;; With x = a[i], z = x + i x^2, b = cis x, w = (twiddle 0.25) = -i, so w b = sin x - i cos x:
+;;   hi = z + w b = (x + sin x) + i (x^2 - cos x),   lo = z - w b = (x - sin x) + i (x^2 + cos x)
+;;   out[i] = re(hi lo) + im(lo) + re(sqrt z)
+;;          = 2x^2 - x^4 + cos 2x + cos x + sqrt((|z| + x) / 2)
+;; and d sum(out) / d a[1] = f'(1) = -1.949825 (f' at x = 1: 4 - 4 - 2 sin 2 - sin 1 = -2.660066, plus
+;; 0.710241 from the square root).  The finite-difference gradient comes from forward runs, so the
+;; check covers the forward complex arithmetic too.
+
+(def-kernel local_complex_grad (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (x (~ a i))
+        (z (make-complex :real x :imag (* x x)))
+        (hi lo (fft-butterfly z (cis x) (twiddle 0.25)))
+        (p (* hi lo))
+        (r (sqrt z)))
+    (set! (~ out i) (+ (real~ p) (imag~ lo) (real~ r)))))
