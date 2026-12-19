@@ -3262,9 +3262,15 @@ in single-pass mode."
                (when (and (> (length name) slen)
                           (string= name suffix :start1 (- (length name) slen)))
                  (let* ((num-str (subseq name 0 (- (length name) slen)))
+                        ;; Endeavour 225 (BUG 205): the digits of a D literal are read as a
+                        ;; DOUBLE.  Read with the default format (single-float), 2*pi became
+                        ;; 0d401921FB60000000 -- float precision widened -- for every 1.5d.
                         (val (ignore-errors
-                               (let ((v (with-input-from-string (in num-str)
-                                          (read in nil nil))))
+                               (let ((v (let ((*read-default-float-format*
+                                                (if (eq type 'double) 'double-float
+                                                    *read-default-float-format*)))
+                                          (with-input-from-string (in num-str)
+                                            (read in nil nil)))))
                                  (when (realp v) v)))))
                    (when val
                      (log:debug "%try-parse-typed-literal: ~a -> (~a ~a)" name type val)

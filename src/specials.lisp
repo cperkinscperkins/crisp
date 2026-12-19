@@ -71,6 +71,13 @@
           *224-SC-DEFAULT-T*
           *224-SC-UNKNOWN-FAMILY*
           *224-STRUCT-OPERATOR-WORDS*
+          *225-CONST-TABLE-NAMES*
+          *225-FFT-COUNTER*
+          *225-FFT-MAX-RADIX*
+          *225-FFT-PRELUDE-FORMS*
+          *225-SCAN-SOA-TILES*
+          *225-SCRATCH-TILES*
+          *225-TOP-LEVEL-REPLAY*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*

@@ -5435,7 +5435,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         type, and reads its gradient by member index.  Specs: 225/02, 03, 06 pass on L0; the regression
         (056, 103, 223, 224, 225 under --differentiate) is all green.
 
-[ ] 203 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
+[x] 203 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
         Found in 225 step 1 (2026-12-17).  (make-scratch-vector sample 4) with (x~ tile i) / (w~ tile i):
         under --differentiate "Function W~ is not differentiable".  The forward is fine.  The same
         kernel on a make-scratch-soa-vector tile differentiates (223's per-member split,
@@ -5449,7 +5449,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         params' element types), and the VERIFY-AUTODIFF runner sizes such a tile from it
         (%vad-struct-bytes-from-forms).  24 passes on L0: analytical 3.0, numerical 2.9993.
 
-[ ] 204 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
+[x] 204 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
         Found in 225 step 1 (2026-12-17).  (make-scratch-soa-vector (complex float) 4):
         (a) the forward compiles, but the hoist / metadata stops with "soa-vector layout: no struct
             named (complex float)" -- the layout is looked up by a struct NAME and a template
@@ -5462,7 +5462,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (%225-scratch-struct-name), so the per-member split applies.  25 passes on L0: analytical 3.0,
         numerical 2.9993.
 
-[ ] 205 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A DOUBLE LITERAL CARRIED FLOAT PRECISION.
+[x] 205 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A DOUBLE LITERAL CARRIED FLOAT PRECISION.
         Found in 225 step 2 (2026-12-17).  `6.283185307179586d` compiled to 0d401921FB60000000 (2 pi
         rounded to float, widened), `0.1d` to 0d3FB99999A0000000.  %try-parse-typed-literal strips
         the D and READs the digits with *read-default-float-format* = single-float.  Every Crisp
@@ -5471,7 +5471,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         no suffix is still read as a float (writing-crisp: 1.0 is float), so it carries float
         precision even where it meets a double operand.
 
-[ ] 206 FIXED-PENDING-FOLD (endeavour 225, step 2) -- A TEMPLATE STRUCT'S FIRST USE, OTHER THAN AS A PARAMETER TYPE, FAILS.
+[x] 206 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A TEMPLATE STRUCT'S FIRST USE, OTHER THAN AS A PARAMETER TYPE, FAILS.
         Found in 225 step 2 (2026-12-17).  Pre-existing since 224: every 224 spec had a (complex float)
         parameter, which instantiates the template first.  Without one:
         (a) (make-complex :real a :imag b) -> "Unsupported form 'MAKE-COMPLEX%DISPATCH'": the
@@ -5498,7 +5498,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         after that CFG; not investigated further.  Workaround in src/prelude/fft.crisp (scalar
         selects).  Probe kernels: put_temp_files_here/225/step2/tpl/ (twv.crisp, its .opt.ll).
 
-[x] 208 FIXED-PENDING-FOLD (225, 2026-12-18) -- UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
+[x] 208 FIXED (225, 2026-12-18; folded 2026-12-19) -- UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
         Found in 225 step 2 (2026-12-17).  The 224 scalarizer (%224-scalarize-struct-values) takes
         its struct family and T from the kernel's PARAMETERS and runs only when one is a struct
         instance.  A kernel whose complex values are all local -- (twiddle f), (cis x),
@@ -5519,7 +5519,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         STILL OPEN: a USER template whose body names T, on a complex local built from variables, gives up,
         and the error still says "Function X is not differentiable" (writing-crisp section 17).
 
-[ ] 209 FIXED-PENDING-FOLD (endeavour 225, step 3) -- A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
+[x] 209 FIXED (endeavour 225, step 3; folded 2026-12-19) -- A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
         Found in 225 step 3 (2026-12-17).  Pre-existing, not FFT-specific:
             (set! (~ tile i) (~ a i)) (sync-workgroup) (set! (~ out i) (* (~ tile (- 3ul i)) (~ tile i)))
         VERIFY-AUTODIFF: analytical 0.0, numerical 6.0005 (put_temp_files_here/225/zz-nl.crisp).  The
@@ -5541,7 +5541,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
         225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
 
-[x] 210 FIXED-PENDING-FOLD (225) -- ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
+[x] 210 FIXED (225; folded 2026-12-19) -- ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
         Found in 225 step 3 (2026-12-17).  fft! fuses radix-2 stages in registers (%225-fft-expansion):
         a radix-8 group loads 8 elements base + 8m, runs 3 stages, writes them back.  N = 64 is two
         radix-8 stages.  With (local-size :set-to 256) or 128, bins 0..15 are right and 16..63 wrong --

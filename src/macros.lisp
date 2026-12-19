@@ -1142,25 +1142,43 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
                   (push form out)))))
     (values (nreverse out) (nreverse stmts))))
 
+;; Endeavour 225 (BUG 209): set by %gbw-assemble-backward (autodiff.lisp), read and
+;; cleared by %ad-assemble-primal-replay below.  Defined HERE because macros.lisp
+;; loads before autodiff.lisp.
+(defvar *225-top-level-replay* nil
+  "Endeavour 225 (BUG 209): the top-level fill statements the kernel's primal replay must re-run, an
+   alist ((PRECEDING-BINDING-SYM ...) . STATEMENT) in forward order -- the binding symbols nearest
+   first.  Set by %gbw-assemble-backward (%225-plan-top-level-replay), consumed by
+   %ad-assemble-primal-replay.")
+
 (defun %ad-assemble-primal-replay (bindings stmts body)
   "BUG 100.  The backward's primal replay around BODY: a LET of BINDINGS, SPLIT after each version
    symbol's binding so the reduction in STMTS (VERSION-SYM . STATEMENT) re-runs exactly there --
        (let (b1 .. (V%V1 V)) (reduce-warp #'+ V%V1 0.0) (let (..rest..) BODY))
    A statement whose version binding was dropped from the replay (an unreplayable dependency) cannot
-   run and is skipped -- every later binding reading it was dropped with it."
-  (if (null stmts)
-      `(let (,@bindings) ,body)
-      (let* ((nv (car (first stmts)))
-             (pos (position nv bindings :key (lambda (b) (and (consp b) (first b))))))
-        (if pos
-            (progn
-              (log:debug "BUG 100: replaying ~a after binding ~a" (cdr (first stmts)) nv)
-              `(let (,@(subseq bindings 0 (1+ pos)))
-                 ,(cdr (first stmts))
-                 ,(%ad-assemble-primal-replay (nthcdr (1+ pos) bindings) (rest stmts) body)))
-            (progn
-              (log:warn "BUG 100: version ~a is not in the primal replay; its reduction is not replayed" nv)
-              (%ad-assemble-primal-replay bindings (rest stmts) body))))))
+   run and is skipped -- every later binding reading it was dropped with it.
+   Endeavour 225 (BUG 209): the top-level tile fills planned in *225-top-level-replay* are merged in,
+   each keyed to the nearest preceding binding that IS in the replay, and every statement is placed
+   by its key's position (a stable sort keeps forward order).  A fill none of whose preceding
+   bindings is replayed is refused: dropping it would bring the silent wrong gradient back."
+  (let* ((plan *225-top-level-replay*)
+         (keyed (loop for (syms . stmt) in plan
+                      for key = (find-if (lambda (s) (find s bindings :key (lambda (b) (and (consp b) (first b)))))
+                                         syms)
+                      do (unless key
+                           (error 'crisp-compiler-error
+                                  :message (format nil "cannot differentiate: the backward must re-run ~s to rebuild a scratch tile it reads, but none of the bindings before it is in the primal replay (BUG 209)" stmt)
+                                  :source-location nil))
+                      collect (cons key stmt)))
+         (all (stable-sort (append stmts keyed) #'<
+                           :key (lambda (e) (or (position (car e) bindings :key (lambda (b) (and (consp b) (first b))))
+                                               ;; a BUG 100 version not in the replay: last, where
+                                               ;; the core warns and skips it, as before
+                                               most-positive-fixnum)))))
+    (setf *225-top-level-replay* nil)
+    (when keyed
+      (log:debug "225 (BUG 209): splicing ~d top-level fill statement(s) into the primal replay" (length keyed)))
+    (%225-assemble-primal-replay-core bindings all body)))
 
 ;;; %generate-backward-kernel-ast, decomposed (refactor-oct, 2026-10-16) -- each helper is a piece MOVED
 ;;; from its body, called where that piece used to run.
@@ -2853,3 +2871,30 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
                  struct-type nn address-space footprint words)
       `(%soa-over-scratch ,struct-type ,address-space ,nn
                           (,mvs ,ulong-sym ,words :address-space ,address-space)))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %225-assemble-primal-replay-core (bindings stmts body)
+  "BUG 100's %ad-assemble-primal-replay, with one change (endeavour 225): the statements keyed to ONE
+   binding are a GROUP, all emitted right after it -- a tile fill is several statements in a row,
+   and the original looked each later one up among the bindings AFTER the split, found nothing and
+   dropped it.  One statement per binding gives exactly the original shape:
+       (let (b1 .. bK) STMT .. (let (..rest..) BODY))"
+  (if (null stmts)
+      `(let (,@bindings) ,body)
+      (let* ((key (car (first stmts)))
+             (group (loop for s in stmts while (eq (car s) key) collect (cdr s)))
+             (rest (nthcdr (length group) stmts))
+             (pos (position key bindings :key (lambda (b) (and (consp b) (first b))))))
+        (if pos
+            (progn
+              (log:debug "BUG 100 / 225: replaying ~d statement(s) after binding ~a" (length group) key)
+              `(let (,@(subseq bindings 0 (1+ pos)))
+                 ,@group
+                 ,(%225-assemble-primal-replay-core (nthcdr (1+ pos) bindings) rest body)))
+            (progn
+              (log:warn "BUG 100: version ~a is not in the primal replay; its reduction is not replayed" key)
+              (%225-assemble-primal-replay-core bindings rest body))))))

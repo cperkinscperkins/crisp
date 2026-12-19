@@ -4695,7 +4695,8 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
 
 (defun %gen-spirv-warp-barrier (builder module)
   "Emits @__spirv_ControlBarrier(i32 3, i32 3, i32 264).
-   Scope=Subgroup(3) MemScope=Subgroup(3) Semantics=AcquireRelease(8)|WorkgroupMemory(256)."
+   Scope=Subgroup(3) MemScope=Subgroup(3) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+   BUG 210: the declaration is convergent (%mark-function-convergent)."
   (let* ((i32-type (llvm-int32-type))
          (fn-name  "__spirv_ControlBarrier")
          (param-types (let ((arr (cffi:foreign-alloc 'llvm-type-ref :count 3)))
@@ -4706,7 +4707,9 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
          (fn-type  (llvm-function-type (llvm-void-type) param-types 3 nil))
          (fn       (let ((ex (llvm-get-named-function module fn-name)))
                      (if (cffi:null-pointer-p ex)
-                         (llvm-add-function module fn-name fn-type)
+                         (progn
+                           (log:debug "BUG 210: declaring ~a convergent" fn-name)
+                           (%mark-function-convergent (llvm-add-function module fn-name fn-type) module))
                          ex)))
          (args     (let ((arr (cffi:foreign-alloc 'llvm-value-ref :count 3)))
                      (setf (cffi:mem-aref arr 'llvm-value-ref 0) (llvm-const-int i32-type 3 nil))
@@ -4720,7 +4723,8 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
 
 (defun %gen-spirv-control-barrier (builder module)
   "Emits @__spirv_ControlBarrier(i32 2, i32 2, i32 264).
-   Scope=Workgroup(2) MemScope=Workgroup(2) Semantics=AcquireRelease(8)|WorkgroupMemory(256)."
+   Scope=Workgroup(2) MemScope=Workgroup(2) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+   BUG 210: the declaration is convergent (%mark-function-convergent)."
   (let* ((i32-type (llvm-int32-type))
          (fn-name  "__spirv_ControlBarrier")
          (param-types (let ((arr (cffi:foreign-alloc 'llvm-type-ref :count 3)))
@@ -4731,7 +4735,9 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
          (fn-type  (llvm-function-type (llvm-void-type) param-types 3 nil))
          (fn       (let ((ex (llvm-get-named-function module fn-name)))
                      (if (cffi:null-pointer-p ex)
-                         (llvm-add-function module fn-name fn-type)
+                         (progn
+                           (log:debug "BUG 210: declaring ~a convergent" fn-name)
+                           (%mark-function-convergent (llvm-add-function module fn-name fn-type) module))
                          ex)))
          (args     (let ((arr (cffi:foreign-alloc 'llvm-value-ref :count 3)))
                      (setf (cffi:mem-aref arr 'llvm-value-ref 0) (llvm-const-int i32-type 2 nil))
@@ -9407,3 +9413,99 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
              nil))
       (let ((r (ignore-errors (resolve-type-alias name))))
         (and r (not (eq r name)) (symbolp r) (gethash r *crisp-types*)))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defvar *225-const-table-names* (make-hash-table :test #'equal)
+  "Endeavour 225: (module-address . constant-addresses) -> the table's name, so a table's name is
+   computed once per module.  LLVM uniques constants within a context, so the addresses identify the
+   content inside one compile; the NAME comes from the printed values (%225-const-table-name).")
+
+(defmethod %hw-lower ((op (eql '%225-bit-reverse)) builder module arg-vals arg-types result-type)
+  "op-bit-reverse (endeavour 225): llvm.bitreverse.iN.  Behind the same helper as popcount
+   (%185-helper-call): noinline on SPIR-V, where inline integer bodies gave the BMG wrong lanes
+   (BUG 120 family); inlined on PTX."
+  (declare (ignore result-type))
+  (multiple-value-bind (cat bits lanes) (%hw-type-parts (first arg-types))
+    (let ((ity (%hw-int-llvm-type bits lanes))
+          (iname (format nil "llvm.bitreverse.~a" (%hw-intrinsic-suffix cat bits lanes nil))))
+      (log:debug "225: lowering op-bit-reverse to ~a" iname)
+      (%185-helper-call builder module (format nil "__crisp_bitreverse_~(~a~)" (first arg-types)) ity arg-vals
+                        (lambda (b params) (%hw-call b module iname ity params "bitreverse"))))))
+
+(defun %mark-function-convergent (fn module)
+  "Adds the `convergent` function attribute to FN (a function of MODULE) and returns FN.
+   BUG 210: a call to a convergent function may not be made control-dependent on more values
+   by the optimizer, so a barrier or other collective can't be duplicated onto divergent
+   paths.  Adding it twice is harmless."
+  (llvm-add-attribute-at-index
+   fn +llvm-attribute-function-index+
+   (crisp.llvm-bindings::llvm-create-enum-attribute
+    (llvm-get-module-context module)
+    (crisp.llvm-bindings::llvm-get-enum-attribute-kind-for-name "convergent" 10)
+    0))
+  fn)
+
+(defun %225-fnv1a-64 (string)
+  "Endeavour 225: the 64-bit FNV-1a hash of STRING's character codes -- deterministic across processes
+   and Lisp images, and over the WHOLE string (sxhash of a list only looks at a prefix)."
+  (let ((h #xcbf29ce484222325))
+    (loop for ch across string
+          do (setf h (ldb (byte 64 0) (* (logxor h (char-code ch)) #x100000001b3))))
+    h))
+
+(defun %225-const-table-name (consts)
+  "Endeavour 225: the global name of the constant table holding the LLVM constants CONSTS:
+   __crisp_const_table_<n>_<FNV-1a of the printed constants>.  Was a hash of the constants' ADDRESSES
+   (different in every compile, and sxhash only saw a prefix of the list).  Cached per module."
+  (let* ((key (cons (and *compiler-session* (compiler-session-module *compiler-session*)
+                         (cffi:pointer-address (compiler-session-module *compiler-session*)))
+                    (mapcar #'cffi:pointer-address consts))))
+    (or (gethash key *225-const-table-names*)
+        (setf (gethash key *225-const-table-names*)
+              (let ((text (with-output-to-string (o)
+                            (dolist (c consts)
+                              (write-string (crisp.llvm-bindings:llvm-print-value-to-string c) o)
+                              (write-char #\, o)))))
+                (format nil "__crisp_const_table_~d_~16,'0x" (length consts) (%225-fnv1a-64 text)))))))
+
+(defmethod %hw-lower ((op (eql '%225-const-table-ref)) builder module arg-vals arg-types result-type)
+  "Endeavour 225: a load of element ARG-VALS[0] (a ulong) from an internal, constant, initialized global
+   [N x T] holding the constants ARG-VALS[1..] -- in address space 1 on PTX (global, read through the
+   cache: lanes read different entries, which .const would serialize) and 2 on SPIR-V (UniformConstant).  Read-only, broadcast-friendly, and needs no
+   kernel argument: the table travels with the module.
+   ONE global per table per module: the table is found by name in MODULE before it is made.  A
+   table's name is derived from its constants' VALUES (%225-const-table-name), so it is the same in
+   every compile and two different tables never share a global."
+  (declare (ignore arg-types result-type))
+  (let* ((idx (first arg-vals))
+         (consts (rest arg-vals))
+         (n (length consts))
+         (elem (llvm-type-of (first consts)))
+         (arr-ty (crisp.llvm-bindings:llvm-array-type elem n))
+         ;; PTX: GLOBAL memory (1), not .const (4).  The constant cache serializes when a warp's lanes read
+         ;; different addresses -- every butterfly does -- which made fft! 3-19x slower than cuFFT on the
+         ;; H100 (225 step 5).  SPIR-V keeps UniformConstant (2): the BMG matched oneMKL with it.
+         (as (if (eq *target-backend* :ptx) 1 2))
+         (name (%225-const-table-name consts))
+         (existing (crisp.llvm-bindings:llvm-get-named-global module name))
+         (g (if (and existing (not (cffi:null-pointer-p existing)))
+                existing
+                (let ((g (crisp.llvm-bindings:llvm-add-global-in-addrspace module arr-ty name as)))
+                  (cffi:with-foreign-object (vals :pointer n)
+                    (loop for c in consts for k from 0 do (setf (cffi:mem-aref vals :pointer k) c))
+                    (crisp.llvm-bindings:llvm-set-initializer
+                     g (crisp.llvm-bindings::llvm-const-array2 elem vals n)))
+                  (crisp.llvm-bindings::llvm-set-global-constant g 1)
+                  (crisp.llvm-bindings:llvm-set-linkage g 8)              ; internal
+                  (crisp.llvm-bindings::llvm-set-alignment g 16)
+                  (log:debug "225: made constant table ~a: [~d x T] in addrspace ~d" name n as)
+                  g))))
+    (cffi:with-foreign-object (ix :pointer 2)
+      (setf (cffi:mem-aref ix :pointer 0) (llvm-const-int (llvm-int64-type) 0 nil)
+            (cffi:mem-aref ix :pointer 1) idx)
+      (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
+        (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))

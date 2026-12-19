@@ -644,7 +644,7 @@ FNO layer (N = 256): Crisp fused 179 us, cuFFT three passes 61.6 us, cuFFTDx fus
 ### Still open
 - The H100 gap (above).  BUG 207, 211.  (VERIFY-AUTODIFF on CUDA: done, below.)
 - The other SPIR-V collectives are still not convergent (BUG 210's note).
-- The fold of the overlay into src.
+- The fold of the overlay into src.  (Done 2026-12-19, below.)
 
 ## 2026-12-18 (evening) -- BUG 208 fixed
 
@@ -698,3 +698,38 @@ PASS on every one, the same numbers as the BMG to the printed digits (18: 48 / 4
   the 225 gradient specs if we want CUDA AD coverage in every pod run; not done.
 - Rental: one H100 NVL, $3.19/hr, 3.5 minutes (about $0.19), confirmed gone, no pods left.  Driver:
   put_temp_files_here/208/pod/on-pod.sh.
+
+## 2026-12-19 -- the fold
+
+Done while Chris slept (he asked for it).  Scripts and logs: `put_temp_files_here/225-fold/`.
+
+- **Inventory:** 99 overlay forms, 75 live.  No capture wrappers, so every live form is a replace in place or
+  an append.  The 224 inventory keyed `defmethod` by name only and marked the single `%hw-lower` method for
+  `%225-bit-reverse` dead (212's trap again).  225's inventory keys methods by name and specializer.
+- **Folded:**
+  - 23 defuns replaced in place.
+  - 48 forms appended per file: analysis/ops 24, autodiff 13 (with `register-vjp "%225-FFT-PLANAR!"`),
+    codegen 6, analysis/structs 2, and one each to compiler, types/validation and macros.
+  - `*225-fft-prelude-forms*` goes before `%224-register-builtin-complex`.  `*225-top-level-replay*` goes in
+    macros.lisp, before `%ad-assemble-primal-replay`; macros.lisp loads before autodiff.lisp, which sets it.
+  - `*225-scratch-tiles*` heads the analysis/ops block, where its readers are.
+  - Dropped: `*225-const-table-counter*` (only a dead copy used it) and the 24 dead copies.
+- **Also folded:**
+  - the llvm-bindings overlay (`LLVMConstArray2`, `LLVMSetGlobalConstant`) into src/llvm-bindings.lisp;
+  - the spec-runner overlay (`%vad-compile-spv`, the libdevice retry) into tests/run-specs.lisp.
+  - All three overlays are empty.
+- **gen-specials:** 7 new proclamations (the `*225-*` globals).  Nothing in the hand-folded tail.
+- **Build:** 3 warnings, the same as the 224 fold's final build.  The overlay's redefinition warnings are gone.
+- **IR corpus** (`after-208`, the last overlay build, vs `after-225fold`): 2644 jobs, 0 changed, 0 with
+  different file sets.  The 2 new jobs are the `-ad` variants of 09 and 10, unskipped after the baseline.
+- **After gen-specials** (`after-225fold2`): 2646 jobs, 0 changed.  One file-set difference, 133/06, was the
+  Windows "Access is denied" temp-file flake; re-run alone it is byte-identical to both earlier corpora.
+- **Suites:** unit tests all pass, negative 536/536, 225 41/41 both ways, 224 24/24 both ways.
+- **Docs:**
+  - ideal_001's complex A|D paragraph names the remaining BUG 208 gap (a user template whose body names `T`);
+  - the chapters were regenerated (only 34/05 changed);
+  - reference.md, call_graph.md and the globals matrices were regenerated;
+  - `extract_status`: 81.7% implemented, the CSV unchanged.
+- bugs.md: 203-206, 208, 209 and 210 are FIXED (folded).
+- No CUDA re-run after the fold: the corpus includes the PTX jobs (303 .ptx, all identical), and the H100 ran
+  everything the day before.
