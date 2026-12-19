@@ -1,0 +1,40 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; BUG 210 (found in endeavour 225).  Two branches on the SAME condition around a barrier:
+;;     when t0 < 4 {A};  sync-workgroup;  when t0 < 4 {B}
+;; With the barrier not convergent, LLVM's SimplifyCFG threads A into B and DUPLICATES the barrier
+;; onto the other path, so the subgroup holding lanes 0..3 passes two barriers where the others pass
+;; one -- out of step for the rest of the kernel (undefined in SPIR-V; the BMG gets it wrong, NVIDIA's
+;; bar.sync counts arrivals and does not).  The exchanges after it cross subgroups, so a subgroup a
+;; barrier ahead reads x before it is written.  bad counts every wrong read.
+(def-kernel barrier_same_condition (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 256)
+           (local-size :set-to 256))
+  (let ((s (make-scratch-vector float 8))
+        (x (make-scratch-vector float 256))
+        (t0 (get-local-id 0))
+        (a 0.0))
+    (when (< t0 8ul)
+      (set! (~ s t0) (to-float t0)))
+    (sync-workgroup)
+    ;; the pattern: read a neighbour, barrier, overwrite -- both branches on t0 < 4
+    (when (< t0 4ul)
+      (set! a (~ s (logand (+ t0 1ul) 3ul))))
+    (sync-workgroup)
+    (when (< t0 4ul)
+      (set! (~ s t0) (* 2.0 a)))
+    (sync-workgroup)
+    ;; cross-subgroup exchanges: each thread reads the slot of the thread mirrored across the group
+    (dotimes (round 3)
+      (let ((v (+ (to-float t0) (* 1000.0 (to-float round)))))
+        (set! (~ x t0) v)
+        (sync-workgroup)
+        (when (!= (~ x (- 255ul t0)) (+ (to-float (- 255ul t0)) (* 1000.0 (to-float round))))
+          (atomic-add! (~ bad) 1u))
+        (sync-workgroup)))
+    (when (< t0 4ul)
+      (when (!= (~ s t0) (* 2.0 (to-float (logand (+ t0 1ul) 3ul))))
+        (atomic-add! (~ bad) 1u)))))

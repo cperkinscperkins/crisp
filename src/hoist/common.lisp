@@ -191,7 +191,9 @@ The plist keeps its :name plus every registered key, e.g.
         do (let ((cpp (%soa-member-cpp-type p)))
              (format stream "        std::cout << \"BUFFER ~a.~a: \";~%" name (getf p :name))
              (format stream "        for (size_t i = 0; i < ~d; i++) {~%" n)
-             (format stream "            std::cout << ~a((~a*)(~a + ~a_field_start(~d, ~d)))[i] << (i == ~d - 1 ? \"\" : \" \");~%"
+             ;; 225 (BUG 192): the element is parenthesised, so the prefix may be a DECODER
+             ;; (crisp_f16_to_f32) as well as unary + -- f((T*)(p))[i] would index f's result.
+             (format stream "            std::cout << ~a(((~a*)(~a + ~a_field_start(~d, ~d)))[i]) << (i == ~d - 1 ? \"\" : \" \");~%"
                      (funcall prefix-fn (getf p :type)) cpp host-var base k n n)
              (format stream "        }~%")
              (format stream "        std::cout << std::endl;~%"))))

@@ -55,12 +55,15 @@ NEXT  (housekeeping-oct)
 - - - [x] Add true / false literals, as well as "not" form .
 - - - [x] Proably accept `nil` at runtime as `false`, because macros produce it.
 - - [x] in-XXXX and out-XXXX 
-- - [ ] Plan out SOA Vector and SOA Matrix
+- - [x] Plan out SOA Vector and SOA Matrix
 - - [ ] Plan out Segmented Reduction API
 - - [ ] Plan out DLPack interop ( API? )
-- - [ ] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
-- - [ ] complex
-- - [ ] FFT 
+- - [x] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
+- - [x] complex
+- - - [x] complex of half and bfloat16?
+- - [x] FFT 
+- - [ ] Bug 211 (two compilation passes different output. IMPORTANT)
+- - [ ] H100 speed and :batch.   New feature plus profiling.
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter

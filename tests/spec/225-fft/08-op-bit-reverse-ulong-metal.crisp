@@ -1,0 +1,13 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 9223372036854775808 4611686018427387904 13835058055282163712
+;;
+;; Endeavour 225, step 2.  op-bit-reverse on a ulong reverses all 64 bits (brev.b64 /
+;; OpBitReverse on i64).  The host fills xs with 0 1 2 3: 1 -> 2^63, 2 -> 2^62, 3 -> 2^63 + 2^62.
+
+(def-kernel bitrev_u64 (xs &out out)
+  (declare #'((vector ulong :address-space :global :align :compact)
+              &out (vector ulong :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (op-bit-reverse (~ xs i)))))

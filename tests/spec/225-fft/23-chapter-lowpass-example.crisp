@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; SKIP-WITH[--differentiate]: "224: under A|D a whole complex element is not copied -- the chapter's example copies whole elements for readability; its A|D section says to copy member by member (11, 18-21 do)"
+;;
+;; Endeavour 225, step 1.  The design doc's FFT chapter opens with this kernel; this spec keeps
+;; it compiling.  4 workgroups of 128 threads, each low-pass filtering its own 256 points.
+
+(def-kernel lowpass_256 (xs &out ys)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 512)
+           (local-size  :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (base (* (get-workgroup-id 0) 256ul))
+        (t0   (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ tile i) (~ xs (+ base i)))))
+    (fft! tile)
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul))))
+        (when (and (> k 32ul) (< k 224ul))
+          (set! (~ tile k) (make-complex :real 0.0 :imag 0.0)))))
+    (ifft! tile)
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ ys (+ base i)) (~ tile i))))))

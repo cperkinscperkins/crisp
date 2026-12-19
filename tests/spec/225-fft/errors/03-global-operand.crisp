@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be workgroup scratch"
+;;
+;; Endeavour 225, step 3 (D8).  fft! on a :global vector.  The tile is the workgroup's own
+;; scratch; global data is copied in and out by the kernel (the copy is what fuses).
+;; Positive control: 11-fft-n4-exact-metal.
+
+(def-kernel e03 (zs)
+  (declare #'((vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (fft! zs))

@@ -5,6 +5,20 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-19 -- endeavour 225 (in-kernel FFT: fft!/ifft! + their semantic VJP, %225-fft-planar!,
+;;;; compile-time twiddle tables (%225-const-table-ref, global .nc on PTX), bit-reverse, the (complex half) fp32
+;;;; exchange buffer, the BUG 209 top-level primal replay, the BUG 208 scalarizer extensions, BUG 210's convergent
+;;;; SPIR-V barriers; BUGs 192, 202-206, 208-210) folded into src/ by script (put_temp_files_here/225-fold/fold.py:
+;;;; LIVE copies by offset, defmethods keyed by specializer; 99 forms, 75 live):
+;;;;   * replaced -> 23 defuns in place (see fold-log.txt)
+;;;;   * new      -> 48 forms appended per file (analysis/ops 24, autodiff 13, codegen 6, analysis/structs 2,
+;;;;                 compiler, types/validation, macros 1 each); *225-fft-prelude-forms* before
+;;;;                 %224-register-builtin-complex (compiler); *225-top-level-replay* before
+;;;;                 %ad-assemble-primal-replay (macros.lisp loads before autodiff.lisp)
+;;;;   * dropped  -> *225-const-table-counter* (used only by a dead copy); 24 dead copies
+;;;;   Folded alongside: the llvm-bindings overlay (LLVMConstArray2, LLVMSetGlobalConstant) and the spec-runner
+;;;;   overlay (%vad-compile-spv's libdevice retry -> tests/run-specs.lisp).
+;;;;
 ;;;; EMPTY as of 2026-12-16 -- endeavour 224 (built-in complex: prelude src/prelude/complex.crisp, struct operators
 ;;;; by name, vectors of structs (AoS) member access + A|D, the A|D struct-value scalarizer; BUGs 193-201) folded
 ;;;; into src/ by script (put_temp_files_here/224-fold/fold.py: LIVE copies by offset; 108 forms, 99 live):

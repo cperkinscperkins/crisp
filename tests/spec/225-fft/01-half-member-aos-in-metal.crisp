@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: aos=sv sv.x=[1.0 2.0 3.0 4.0] sv.h=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 h=0.25 atol=1e-2 expect.sv.x=2.5 expect.sv.h=3.0
+;;
+;; Endeavour 225, step 0 (BUG 192).  A VECTOR (AoS) of a struct with a HALF member, as input.
+;; The host struct must declare the member as uint16_t (not `half`), and its fill constructor
+;; T(size_t i) must store i ENCODED as binary16, so element i is {x = i, h = i} and
+;; out = x * h = 0 1 4 9.  Before the fix: "unknown type name 'half'", and the 224 fill
+;; constructor was not emitted for 16-bit members at all.
+;;
+;; Gradient at element 2 (x=3, h=2.5): d/dx = h = 2.5, d/dh = x = 3.0 (the shadow struct's h is
+;; FLOAT, endeavour 163 / BUG 191).  Every value is exact in binary16.
+
+(def-struct hsample (x float) (h half))
+
+(def-kernel half_aos_in (sv &out out)
+  (declare #'((vector hsample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (x~ sv i) (to-float (h~ sv i))))))

@@ -1,0 +1,43 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 5 -1 -3 5
+;; HOIST-EXPECT: BUFFER w: 1 0 0.707107 -0.707107
+;; HOIST-EXPECT: BUFFER idx: 0 2 1 3
+;;
+;; Endeavour 225, step 2.  The FFT building blocks in the prelude (src/prelude/fft.crisp; design
+;; doc, FFT chapter, "Building blocks"):
+;;   - (fft-butterfly a b w) returns a + w*b and a - w*b.  With a = 1+2i, b = 3+4i and
+;;     w = (twiddle 0.25) = -i (EXACTLY: twiddle has no rounding error at quarter turns):
+;;     w*b = 4-3i, so 5-1i and -3+5i.
+;;   - (cis 0.0) = 1 + 0i.
+;;   - (twiddle 0.125) = e^(-i pi/4) = 0.707107 - 0.707107i (to the printed 6 digits).
+;;   - (reverse-index i 2u) is the 2-bit reversal of i: the radix-2 FFT order of 4 points.
+;; The hoist harness gives every vector 4 elements: out and w are written by thread 0, idx by each
+;; thread.  The kernel also builds complex values with make-complex before anything else has
+;; instantiated (complex float) -- BUG 206, which made that "Unsupported form".
+;; Under --differentiate it compiled to "Function TWIDDLE is not differentiable" until BUG 208: with
+;; no (complex T) parameter the 224 scalarizer did not run (225/33 checks such a gradient on metal).
+
+(def-kernel fft_pieces (xs &out out w idx)
+  (declare #'((vector uint :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact)
+                   (vector float :address-space :global :align :compact)
+                   (vector uint :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((i (get-global-id 0))
+        (a (make-complex :real 1.0 :imag 2.0))
+        (b (make-complex :real 3.0 :imag 4.0))
+        (hi lo (fft-butterfly a b (twiddle 0.25)))
+        (one (cis 0.0))
+        (w8 (twiddle 0.125)))
+    (set! (~ idx i) (reverse-index (~ xs i) 2u))
+    (when (= i 0ul)
+      (set! (~ out 0) (real~ hi))
+      (set! (~ out 1) (imag~ hi))
+      (set! (~ out 2) (real~ lo))
+      (set! (~ out 3) (imag~ lo))
+      (set! (~ w 0) (real~ one))
+      (set! (~ w 1) (+ (imag~ one) 0.0))
+      (set! (~ w 2) (real~ w8))
+      (set! (~ w 3) (imag~ w8)))))

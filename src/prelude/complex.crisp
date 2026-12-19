@@ -146,14 +146,17 @@
                   :imag (atan2 (imag~ z) (real~ z)))))
 
 ;; sqrt z = sqrt((|z| + a)/2) + i sgn(b) sqrt((|z| - a)/2), sgn(b) = -1 for b < 0 else 1.
+;; (The constants are plain literals, which take T from the operand they meet -- 0.5 and 0.0 are
+;; exact in every float type.  A body that names T cannot be inlined by the A|D scalarizer when
+;; nothing decides T, a complex local built from variables: BUG 208.  Likewise sin and cos.)
 ;; Its derivative 1/(2 sqrt z) is unbounded at z = 0.
 (with-template-type (T)
   (def-function complex-sqrt (z)
     (declare #'((complex T) => (complex T)))
     (let ((r (sqrt (+ (* (real~ z) (real~ z)) (* (imag~ z) (imag~ z))))))
-      (let ((re (sqrt (* (as T 0.5) (+ r (real~ z)))))
-            (im (sqrt (* (as T 0.5) (- r (real~ z))))))
-        (make-complex :real re :imag (if (< (imag~ z) (as T 0.0)) (- im) im))))))
+      (let ((re (sqrt (* 0.5 (+ r (real~ z)))))
+            (im (sqrt (* 0.5 (- r (real~ z))))))
+        (make-complex :real re :imag (if (< (imag~ z) 0.0) (- im) im))))))
 
 ;; sin(a+bi) = sin a cosh b + i cos a sinh b
 (with-template-type (T)
@@ -161,8 +164,8 @@
     (declare #'((complex T) => (complex T)))
     (let ((ep (exp (imag~ z)))
           (em (exp (- (imag~ z)))))
-      (make-complex :real (* (sin (real~ z)) (* (as T 0.5) (+ ep em)))
-                    :imag (* (cos (real~ z)) (* (as T 0.5) (- ep em)))))))
+      (make-complex :real (* (sin (real~ z)) (* 0.5 (+ ep em)))
+                    :imag (* (cos (real~ z)) (* 0.5 (- ep em)))))))
 
 ;; cos(a+bi) = cos a cosh b - i sin a sinh b
 (with-template-type (T)
@@ -170,5 +173,5 @@
     (declare #'((complex T) => (complex T)))
     (let ((ep (exp (imag~ z)))
           (em (exp (- (imag~ z)))))
-      (make-complex :real (* (cos (real~ z)) (* (as T 0.5) (+ ep em)))
-                    :imag (- (* (sin (real~ z)) (* (as T 0.5) (- ep em))))))))
+      (make-complex :real (* (cos (real~ z)) (* 0.5 (+ ep em)))
+                    :imag (- (* (sin (real~ z)) (* 0.5 (- ep em))))))))

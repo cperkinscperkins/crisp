@@ -5523,8 +5523,10 @@ It is calculated as `31 - clz(value)`.
 ```
 
 
-### `op-bit-reverse` 📝
-Reverses the bits in a 32-bit integer.
+### `op-bit-reverse` ✅
+Reverses the bits of an integer -- all 32 of a `uint`, all 64 of a `ulong` -- in one instruction
+(PTX `brev`, SPIR-V `OpBitReverse`).  The result has the operand's type.  It carries no gradient
+under `--differentiate` (an integer result).
 ```
 (op-bit-reverse #xFFFF0000) -> #x0000FFFF
 ```
@@ -9157,7 +9159,9 @@ becomes two reals, and every template function or operator that takes or returns
 the prelude, and your own templates) is inlined.  So `(magnitude (* z w))` differentiates like the
 real arithmetic it stands for.  Not differentiated, with a message: a complex element passed whole to
 a plain (non-template) `def-function` -- write it as a template, or pass members; a `cell` of a
-complex; `(m~ t i j)` on a rank-N tensor.
+complex; `(m~ t i j)` on a rank-N tensor; a template of your own whose body names `T` (say
+`(as T 0.5)`) called on a complex built in the kernel from real variables, where nothing fixes `T` --
+write the constant as a plain `0.5`, which takes its type from the operand it meets.
 
 ### soa-vector and complex ✅
 
@@ -9167,313 +9171,227 @@ in another, which is what split-complex FFT kernels want.  `(real~ zs i)` reads 
 reads a vector of complex.
 
 
-## Fast Fourier Transform (FFT) 📝
+## Fast Fourier Transform (FFT) ✅
 
-The routines and orchestration below implement the Fast Fourier Transform using the Cooley-Tukey algorithm. 
-It first optionally rearranges the input data using a bit-reversal permutation. 
-Then, it precomputes the necessary complex constants called twiddle factors. 
-The core of the algorithm is a loop that iterates through several stages. 
-In each stage, it launches the fft-pass kernel, which performs parallel "butterfly" operations 
-across the dataset, progressively transforming the data from the time domain to the frequency domain. 
-This process uses temporary "ping-pong" buffers to store intermediate results between stages. 
-Finally, a concluding step ensures the fully transformed data resides in the designated output vector.
+Crisp's FFT is one you call **inside your own kernel**.  `(fft! tile)` transforms a workgroup's
+scratch tile of `(complex T)` in place; `(ifft! tile)` transforms it back.  Because the transform
+runs where your data already is, a kernel can load a signal, transform it, work on the spectrum,
+transform back and store the result -- one kernel, one trip through global memory.  That fusion is
+the point: a spectral filter, an FFT convolution, or the spectral layer of a Fourier Neural Operator
+is load -> FFT -> pointwise -> inverse FFT -> store, and none of it needs a global round trip in
+between.  NVIDIA's cuFFTDx library is the same idea.
 
-Performance Note: The implementation below is a direct global-memory implementation. 
-For maximum performance, real-world FFTs often use tiling with local memory (similar to matmul) 
-to improve data reuse and reduce global memory traffic.
-Additionally, some of the core operations in FFT are just dot products on both the real and imaginary part of a complex number. This can be accelerated by using the widening
-accumulator hardware types like quantized integers and microfloat blocks. 
+Unlike a library FFT, `fft!` is **differentiable**.  It is a built-in with its own gradient rule (the
+FFT is linear, so its backward pass is another FFT), so a kernel that uses it can be compiled with
+`--differentiate` like any other.
 
-```
-;;
-;;  calculate-twiddle-factor
-;;
-;; templated with a floating point type
-(with-template-type (T A)
-  (declare (is-type T #'is-floating-point?) (is-value A #'is-alignment?))
+What Crisp does not provide: FFTs larger than one workgroup's tile.  A multi-pass FFT over global
+memory (the "four-step" algorithm, or a host-side library such as cuFFT or oneMKL) is an exercise
+left to the reader.
 
-  ;; -- calculate-twiddle-factor --
-  (def-function calculate-twiddle-factor (k N)
-    ;; $W_N^k = \cos(2\pi k/N) - i\sin(2\pi k/N)$
-    (declare #(ulong ulong => (complex T)))
-    (let ((angle:T (/ (* -2.0 PI (as T k)) (as T N))))
-      (make-complex :real (cos angle) :imag (sin angle))))
-
-
-;;
-;; precompute-twiddles
-;;
-  ;; -- precompute-twiddles --
-  (def-grid-function precompute-twiddles (N &out twiddle-vec)
-    (declare #(ulong &out (vector (complex T) :address-space :global :align A) => nil))
-
-    ;; Each thread calculates twiddle factors using grid stride
-    (loop-vector-stride twiddle-vec (k) ; Loop from k = 0 to N-1 (or length of twiddle-vec)
-      (when (< k N) ; Ensure we only calculate N twiddles
-        ;; Calculate the k-th twiddle factor
-        (let ((twiddle (calculate-twiddle-factor k N)))
-          ;; Store it in the output vector
-          (set! (~ twiddle-vec k) twiddle))))))
-
-;;
-;; fft-butterfly
-;;
-;; Templated on the float type T; its complex is (complex T) -- complex is built in (Chapter "Complex Numbers")
-(with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-
-  ;; -- fft-butterfly --
-  (def-function fft-butterfly (a b w)
-    ;; $A' = A + BW, B' = A - BW$ 
-    (declare #((complex T) (complex T) (complex T) => (complex T) (complex T))) ; Returns two complex values
-    (let ((bw (* b w)))
-      (return (+ a bw) (- a bw)))))
-
-
-(with-template-type (T A)
-  (declare (value-is A #'is-alignment?)) ;; T can be any type here
-
-;;
-;; reverse-bits
-;;
-  ;; Helper function to reverse bits (thread-level)
-
-  ;; -- reverse-bits --
-  (def-function reverse-bits (index num-bits)
-    (declare #(ulong ulong => ulong))
-    (let ((reversed-index 0))
-      (dotimes (i num-bits)
-        ;; Add the least significant bit of 'index' to the most significant
-        ;; available position in 'reversed-index'
-        (set! reversed-index (logior (ash reversed-index 1)
-                                      (bit-and index 1)))
-        ;; Shift 'index' right to process the next bit
-        (set! index (ash index -1))))
-      (return reversed-index)))
-;;
-;; bit-reverse-copy
-;;
-  ;; The main grid function
-
-  ;; -- bit-reverse-copy --
-  (def-grid-function bit-reverse-copy (input-vec N &out output-vec)
-    (declare #((vector T :address-space :global :align A)
-               ulong
-               &out (vector T :address-space :global :align A) => nil))
-
-    (let ((num-bits (log2 N))) ; Calculate number of bits needed for N indices
-      ;; Use grid stride for parallelism - each thread handles multiple indices
-      (loop-vector-stride input-vec (i)
-        ;; 1. Calculate the destination index by reversing the bits of 'i'
-        (let ((dest-index (reverse-bits i num-bits)))
-          ;; 2. Read the value from the source index 'i' (coalesced read)
-          (let ((val (~ input-vec i)))
-            ;; 3. Write the value to the bit-reversed destination index (uncoalesced write)
-            (set! (~ output-vec dest-index) val)))))))
-
-;;
-;; fft-pass
-;;
-(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
-  (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?))
-
-  ;; The main grid function for one FFT pass
-
-  ;; -- fft-pass --
-  (def-grid-function fft-pass (input-vec twiddle-vec stage pass-stride N &out output-vec)
-    (declare #((vector (complex T) :address-space :global :align A) ; Input data
-               (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
-               ulong ; Current stage (0 to log2N-1)
-               ulong ; Stride for this pass (2^stage)
-               ulong ; Total FFT size (power of 2)
-               &out (vector (complex T) :address-space :global  :align A) => nil)) ; Output data
-
-    ;; Use grid stride - each thread calculates one butterfly output pair
-    (loop-vector-stride output-vec (i)
-      (when (< i (/ N 2)) ; Each thread handles one pair, so loop up to N/2
-
-        ;; --- 1. Calculate Indices ---
-        ;; This is the tricky part: determine which two elements (idx1, idx2)
-        ;; and which twiddle factor (k) this thread 'i' is responsible for.
-        ;; This specific indexing pattern is for the decimation-in-time algorithm.
-        (let ((group-len pass-stride)          ; Length of the sub-DFT groups
-              (half-group-len (/ group-len 2))
-              (group-num (floor i half-group-len))
-              (idx-in-group (mod i half-group-len))
-               ;; Indices for the butterfly input elements
-              (idx1 (+ (* group-num group-len) idx-in-group))
-              (idx2 (+ idx1 half-group-len))
-               ;; Index for the twiddle factor W_N^k
-               ;; (Note: Needs adjustment based on N and pass_stride)
-              (k (* idx-in-group (/ N group-len))))
-
-          ;; --- 2. Perform Butterfly ---
-          ;; Check bounds (important if N is not perfectly divisible)
-          (when (and (< idx1 N) (< idx2 N))
-            ;; Load inputs
-            (let ((a (~ input-vec idx1))
-                  (b (~ input-vec idx2))
-                  ;; Load twiddle factor (using 'k' calculated above)
-                  (w (~ twiddle-vec k)))
-
-              ;; Perform the butterfly operation
-              (multiple-value-bind (a-prime b-prime) (fft-butterfly a b w)
-
-                ;; --- 3. Store Results ---
-                ;; Write the two results to the output vector
-                (set! (~ output-vec idx1) a-prime)
-                (set! (~ output-vec idx2) b-prime)))))))))
-
+```lisp
+;; A low-pass filter: one 256-point signal per workgroup, 4 signals.
+(def-kernel lowpass_256 (xs &out ys)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 512)          ; 4 workgroups of 128 threads
+           (local-size  :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (base (* (get-workgroup-id 0) 256ul))
+        (t0   (get-local-id 0)))
+    (dotimes (r 2)                            ; 256 points over 128 threads
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ tile i) (~ xs (+ base i)))))
+    (fft! tile)                               ; forward, in place
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul))))
+        (when (and (> k 32ul) (< k 224ul))    ; drop the high frequencies
+          (set! (~ tile k) (make-complex :real 0.0 :imag 0.0)))))
+    (ifft! tile)                              ; inverse, scaled by 1/256
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ ys (+ base i)) (~ tile i))))))
 ```
 
-Now using soa-vector for better performance
+No `sync-workgroup` is needed around `fft!`: it synchronizes the workgroup when it starts (so every
+thread's writes to the tile are in) and when it ends (so every thread can read any element of the
+result).
 
-> CODE BELOW NOT ENTIRELY COMPLETE
-> also def-orch definition needs more work
-
-```
-;; -- load-complex-soa-tile --
-(defmacro load-complex-soa-tile (soa-vec tile-y tile-x local-reals local-imags)
-  ;; Macro expands into the efficient load logic:
-  `(let ((tile-dim (num-cols ,local-reals)) ; Assume square tile
-         (local-id-x (get-local-id 0))
-         (local-id-y (get-local-id 1)))
-
-     ;; Calculate Global Source Coordinates (Coalesced for Components)
-     (let ((source-x (+ (* ,tile-x tile-dim) local-id-x))
-           (source-y (+ (* ,tile-y tile-dim) local-id-y)))
-
-       ;; Read Components and Write to Separate Local Tiles
-       (when (and (< source-y (length~ ,soa-vec)) (< source-x tile-dim)) ; Adjust bounds check
-         ;; Coalesced read from real component array
-         (set! (~ ,local-reals local-id- local-id-x) (real~ ,soa-vec source-y))
-         ;; Coalesced read from imag component array
-         (set! (~ ,local-imags local-id-y local-id-x) (imag~ ,soa-vec source-y))))))
-
-;;
-;; fft-pass-soa-tiled -- This requires a 2D enqueue
-;;
-(def-const TILE_DIM 32) ; 32 is warp size on most hardware
-
-(with-template-type (T A) ; T=float type, A=alignment; the data is (complex T)
-  (declare (type-is T #'is-floating-point?)
-           (value-is A #'is-alignment?))
-
-  ;; -- fft-pass-soa-tiled --
-  (def-grid-function fft-pass-soa-tiled (input-soa-vec twiddle-vec stage pass-stride N &out output-vec)
-      ;; same signature as fft-pass ?
-      (declare #((soa-vector (complex T) :global :readable A) ; Input data
-                (vector (complex T) :address-space :global  :align A) ; Twiddle factors (size N/2)
-                ulong ; Current stage (0 to log2N-1)
-                ulong ; Stride for this pass (2^stage)
-                ulong ; Total FFT size (power of 2)
-                &out (soa-vector (complex T) :address-space :global  :align A) => nil) ; Output data
-                (local-size :dims 2 :msg "fft-pass-soa-tiled requires a 2D enqueue"))
-      
-      ;; Define TWO local memory tiles
-      (def-local-mem local-reals (matrix T TILE_DIM TILE_DIM))
-      (def-local-mem local-imags (matrix T TILE_DIM TILE_DIM))
-
-      ;; Load the tile for this workgroup
-      (load-complex-soa-tile input-soa-vec tile-y tile-x local-reals local-imags)
-      (sync-workgroup) ; Ensure loading is done
-
-      (let ((local-id-x (get-local-id 0)) (local-id-y (get-local-id 1))
-            (group-id-x (get-workgroup-id 0)) (group-id-y (get-workgroup-id 1)))
-
-        ;; LOOP OVER WORK BLOCKS (If workgroup handles multiple butterflies)
-        ;; This part depends on how work is assigned (e.g., each thread doing multiple butterflies)
-        ;; Let's simplify and assume one butterfly per thread for now, matching non-tiled.
-
-        ;; LOAD TILE INTO SoA FORMAT
-        ;; Use a hypothetical SoA-aware load macro. This handles coalescing.
-        (load-tile-soa input-vec local-reals local-imags group-idy group-idx)
-        (sync-workgroup)
-
-        ;; COMPUTE BUTTERFLIES IN LOCAL MEMORY 
-        ;; This part needs careful indexing based on the FFT stage/stride
-        ;; Let's assume 'idx1', 'idx2', 'k' are calculated as before
-        (when (< (get-global-id) (/ N 2))
-            (let (;; Calculate indices within the local tile
-                  (local-idx1 ...) (local-idy1 ...)
-                  (local-idx2 ...) (local-idy2 ...)
-                  (k ...)) ; Twiddle index
-                  
-              ;; Load components from SoA local tile
-              (let ((a-re (~ local-reals local-idy1 local-idx1))
-                    (a-im (~ local-imags local-idy1 local-idx1))
-                    (b-re (~ local-reals local-idy2 local-idx2))
-                    (b-im (~ local-imags local-idy2 local-idx2))
-                    (w (~ twiddle-vec k))) ; Assume twiddles are AoS complex
-
-                ;; Perform SoA butterfly
-                (multiple-value-bind (ap-re ap-im bp-re bp-im)
-                    (fft-butterfly-soa a-re a-im b-re b-im (real~ w) (imag~ w))
-
-                  ;; WRITE RESULTS BACK TO SoA LOCAL TILE
-                  ;; Need barriers between stages if results overwrite inputs needed later
-                  (set! (~ local-reals local-idy1 local-idx1) ap-re)
-                  (set! (~ local-imags local-idy1 local-idx1) ap-im)
-                  (set! (~ local-reals local-idy2 local-idx2) bp-re)
-                  (set! (~ local-imags local-idy2 local-idx2) bp-im)))))
-        (sync-workgroup)
-
-        ;; STORE TILE FROM SoA FORMAT 
-        ;; Use a hypothetical SoA-aware store macro. This handles coalescing.
-        (store-complex-soa-tile local-reals local-imags output-vec group-idy group-idx))))
-
-;;
-;; fft-butterfly-soa
-;;
-;; Takes real/imag parts of a, b, w. Returns real/imag of a' and b'.
-(with-template-type (T)
-  (declare (type-is T #'is-floating-point?))
-
-  ;; -- fft-butterfly-soa --
-  (def-function fft-butterfly-soa (a-re a-im b-re b-im w-re w-im)
-    (declare #(T T T T T T => T T T T)) ; RealA', ImagA', RealB', ImagB'
-    ;; Calculate BW = (b_re*w_re - b_im*w_im) + (b_re*w_im + b_im*w_re)i
-    (let ((bw-re (- (* b-re w-re) (* b-im w-im)))
-          (bw-im (+ (* b-re w-im) (* b-im w-re))))
-      ;; Return A' = A + BW and B' = A - BW
-      (return (+ a-re bw-re) (+ a-im bw-im) ; RealA', ImagA'
-              (- a-re bw-re) (- a-im bw-im))))) ; RealB', ImagB'
+### `fft!` and `ifft!` ✅
 
 ```
-
-
-And a possible orchestration
+(fft!  tile &key (norm :backward) (batch 1))
+(ifft! tile &key (norm :backward) (batch 1))
 ```
-(with-template-type (T A)
 
-  ;; -- fft -- 
-  (def-orchestration fft 
+- **`tile`** is workgroup scratch holding N elements of `(complex T)`: either
+  `(make-scratch-vector (complex T) N)` (interleaved real/imag, AoS) or
+  `(make-scratch-soa-vector (complex T) N)` (all real parts, then all imaginary parts, SoA).  The
+  transform is in place, and the result is in **natural order** (element k is frequency k -- not
+  bit-reversed).
+- **N** is the tile's length, known at compile time: a power of two from 2 to 4096.  The tile has
+  to fit the workgroup's shared memory; with `--hardware-profile` the usual shared-memory check
+  (`:max-shared-memory-per-block`) applies to it like any other scratch.  `fft!` itself takes no
+  extra shared memory, except on a 16-bit tile (an fp32 exchange buffer of N x 8 bytes).
+- **`T`** is `float`, `double`, `half` or `bfloat16` (see *Precision* below).
+- **`:norm`** chooses where the 1/N goes (see *Conventions*).
+- **`:batch`** is reserved for several FFTs in one tile (B transforms of N points in a B*N tile).
+  Only `:batch 1` is supported today.
+- Both return nothing.
 
-    ;; Define temp buffers (A for bit-reversed, B for ping-pong)
-    (make-temp-vector buffer-A ...)
-    (make-temp-vector buffer-B ...)
-    (make-temp-vector twiddles ...) ; Need twiddle factor table
+The workgroup:
 
-    (launch-sequential
-      ;; Optional: Bit-reverse input into buffer-A
-      ((gen-bit-reverse-copy T A) input-vec buffer-A (length~ input-vec))
+- **Every thread of the workgroup calls it**, under workgroup-uniform control flow.  `fft!` contains
+  barriers, so it follows the barrier rules: not inside a thread-divergent `if` / `when` / `cond`
+  (`when+`, `if+` and conditions on `get-workgroup-id` are fine), and only in loops whose trip count is
+  workgroup-uniform.
+- **The workgroup size must be a literal**: `(local-size :set-to W)`, W a power of two.  The
+  lowering spreads the transform's N/R butterflies (R is the radix) over the W threads.  Threads
+  beyond N/2 sit idle, so W larger than N/2 gains nothing.
+- **Batching is over the grid**: each workgroup transforms its own tile, so 1000 signals are 1000
+  workgroups (or fewer workgroups that loop over signals, with a workgroup-uniform loop).
 
-      ;; Precompute twiddles (could be another kernel or host-side)
-      ((gen-precompute-twiddles T A) twiddles (length~ input-vec)))
+### Conventions ✅
 
-    ;; Host loop over FFT stages
-    (loop-host ((stage 0 (+ stage 1)) :times (log2 (length~ input-vec)))
-      (let ((pass-stride (expt 2 stage))
-            ;; Determine input/output for ping-pong
-            (current-input (if (even? stage) buffer-A buffer-B))
-            (current-output (if (even? stage) buffer-B buffer-A)))
-        (launch-sequential
-          ((gen-fft-pass T A) current-input twiddles stage pass-stride current-output))))
+Crisp follows numpy, PyTorch and cuFFT.  For N points, with w = e^(-2*pi*i/N):
 
-    ;; Final copy to ensure output is in the right buffer
-    (copy-final (if (even? (log2 (length~ input-vec))) buffer-A buffer-B) output-vec)))
+- forward: X[k] = s_f * sum_j x[j] * w^(j*k)
+- inverse: x[j] = s_i * sum_k X[k] * w^(-j*k)
+
+| `:norm`           | s_f (fft!)  | s_i (ifft!) | `(fft! t)` then `(ifft! t)` leaves t holding |
+|---|---|---|---|
+| `:backward` (default) | 1        | 1/N         | x |
+| `:ortho`          | 1/sqrt(N)   | 1/sqrt(N)   | x (and each transform is unitary) |
+| `:forward`        | 1/N         | 1           | x |
+| `:none`           | 1           | 1           | N * x |
+
+`:none` is for fused kernels that fold the scale into something else: in a Fourier Neural Operator
+layer the 1/N can live in the learned weights.  Pair the same `:norm` on both sides of a round
+trip.
+
+### Precision and element types ✅
+
+- **`(complex float)`** is the workhorse; **`(complex double)`** is supported for precision work
+  (fast on H100 / B200, slow on consumer GPUs).
+- **`(complex half)` / `(complex bfloat16)`** are STORAGE types: the tile holds 16-bit values, which
+  halves the memory traffic, but the whole transform computes in fp32 (widening, endeavour 224 D3)
+  and rounds ONCE, when the result is stored back into the tile.  Between stages the values are
+  exchanged through a compiler-owned fp32 buffer (N x 8 bytes of shared memory), not through the
+  16-bit tile, so no intermediate stage is rounded to 16 bits.  An fp16 accumulation is ruled out: the error grows with N, and an
+  FFT's outputs grow up to N times its inputs, against half's 65504 maximum -- choose `:norm`
+  accordingly (`:ortho` keeps magnitudes put).  `bfloat16` works, but its 8-bit mantissa is poor
+  for FFT.
+- **Twiddle factors** are computed at compile time, in double, and rounded to the compute type.
+  They are exact where the mathematics is exact: w^0 = 1 and the quarter turns (-i, -1, i) have no
+  rounding error, so an FFT of small integers at N = 4 is exact.  The error of the whole transform
+  grows like O(eps * log N).
+
+### The tile: AoS or SoA ✅
+
+Use the shape your data already has.  An interleaved global array (`(vector (complex float))`,
+the layout numpy, `torch.complex64` and cuFFT use) copies into a `make-scratch-vector` tile element
+by element; a planar one (`(soa-vector (complex float))`) copies into a `make-scratch-soa-vector`
+tile member by member.  `fft!` works on both through the member views (`real~` / `imag~`); the
+copy is never a transpose.
+
+### Automatic differentiation ✅
+
+`fft!` and `ifft!` carry their own gradient (a semantic VJP), so `--differentiate` does not trace
+through their internal shuffles and barriers.  The FFT is linear: a transform `y = s * F x` (F the
+DFT matrix, s its scale) has the backward pass `x_bar = s * F^H y_bar`, where `F^H` is the conjugate
+transpose -- the *inverse* DFT without its 1/N.  So:
+
+| forward | backward (in place on the tile's gradient) |
+|---|---|
+| `(fft! tile :norm :backward)` | unnormalized inverse transform: `(ifft! tile_ADJ :norm :forward)` |
+| `(ifft! tile :norm :backward)` | forward transform scaled by 1/N: `(fft! tile_ADJ :norm :forward)` |
+| `(fft! tile :norm :ortho)` | `(ifft! tile_ADJ :norm :ortho)` -- the transform is unitary |
+| `(ifft! tile :norm :ortho)` | `(fft! tile_ADJ :norm :ortho)` |
+
+The gradient of a complex value is the pair `(dL/dreal, dL/dimag)` (PyTorch's convention for a real
+loss, `writing-crisp.md` §17).  Two checks that pin the rule down, and are specs:
+
+- **Parseval**: with `:backward`, `sum_k |X[k]|^2 = N * sum_j |x[j]|^2`, so the gradient of
+  `sum |X|^2` with respect to x[j] is `2N * x[j]`.
+- **The sign**: the gradient of `real(X[1])` with respect to x[j] is
+  `(cos(2*pi*j/N), sin(2*pi*j/N))` -- at N = 8, j = 2 that is (0, 1).  The wrong sign convention
+  gives (0, -1).
+
+The forward values are not needed to run the backward pass (the transform is linear), so `fft!`
+stores nothing for it.
+
+Under `--differentiate`, copy complex values into and out of the tile member by member --
+`(set! (real~ tile i) (real~ zs i))` -- as everywhere under A|D: a whole struct element is not
+copied (`writing-crisp.md` §17).
+
+### Building blocks (the prelude) ✅
+
+For writing your own variants -- a radix-3 stage, a real-input FFT, an FFT across a warp -- the
+pieces `fft!` is built from are available as ordinary Crisp, in the compiler's prelude (like
+`complex`):
+
+| Form | Returns |
+|---|---|
+| `(cis theta)` | `(complex T)`: cos(theta) + i sin(theta), T the type of `theta` |
+| `(twiddle fraction)` | `(complex T)`: e^(-2*pi*i*fraction), T the type of `fraction`.  Exact (0 and +-1) when `fraction` is a multiple of 1/4 |
+| `(fft-butterfly a b w)` | two `(complex T)` values: `a + w*b` and `a - w*b` -- one radix-2 butterfly |
+| `(reverse-index i bits)` | the low `bits` bits of `i` (any integer type; `bits` the same type) in reverse order: the bit-reversed index of a radix-2 FFT.  A macro, so it expands before `--differentiate` sees it |
+
+`reverse-index` is built on `op-bit-reverse` (chapter *Bit twiddling*), which reverses all 32 or 64
+bits in one instruction.  They live in `src/prelude/fft.crisp`.  `tests/spec/225-fft/10` is a
+complete hand-written 64-point FFT built from them, checked on metal against a naive DFT.
+
+```lisp
+;; One radix-2 butterfly.  w = (twiddle 0.25) is exactly -i.
+(let ((a (make-complex :real 1.0 :imag 2.0))
+      (b (make-complex :real 3.0 :imag 4.0))
+      (hi lo (fft-butterfly a b (twiddle 0.25))))   ; hi = 5 - 1i, lo = -3 + 5i
+  (set! (~ out 0) hi)
+  (set! (~ out 1) lo))
 ```
+
+Unlike `fft!`, a hand-written FFT that exchanges values between threads through scratch is
+cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you need gradients.
+
+### How it is lowered ✅
+
+- **Data in registers, shared memory only for exchange.**  Each thread holds its radix-R values in
+  registers.  A stage computes its butterflies in registers; then every thread writes its values to
+  their new positions in the tile, the workgroup synchronizes, and every thread reads the values for
+  the next stage.  Only one buffer is needed, and it is the user's own tile.  (A textbook Stockham
+  ping-pong would need two.)  A 16-bit tile is the exception: its exchanges go through a
+  compiler-owned fp32 buffer, so the only rounding to 16 bits is the final store (see *Precision*).
+- **Radix 8, then 4, fused from radix-2 stages**: a thread loads the 8 (or 4) elements of a group
+  into registers, runs 3 (or 2) radix-2 stages on them there, and writes them back -- one exchange
+  and one barrier where plain radix 2 takes three.  log2 N stages are grouped 8, 8, ..., then a 4
+  for the remainder (a lone radix 2 only at N = 2).  The arithmetic is exactly radix 2's.
+- **The rest of the twiddles come from a table** of N/2 entries, computed at compile time and emitted
+  as read-only data with the kernel (PTX: a constant global read through the cache, `ld.global.nc`;
+  SPIR-V: `UniformConstant`): 16 KB at N = 4096 in float.  Not PTX `.const`: the lanes of a warp read
+  different twiddles, which the constant cache serializes (4x slower at N = 4096 on an H100).  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.
+- **The stage loop is unrolled**: N, and so log2 N, is known at compile time.
+
+### Limits and refusals ✅
+
+Each of these is a compile error that says what to do:
+
+| Kernel | Error says |
+|---|---|
+| N not a power of two, or above 4096 | the tile's N must be a power of two from 2 to 4096 |
+| the tile is not workgroup scratch (a `:global` vector, say) | the tile must be workgroup scratch (`make-scratch-vector` / `make-scratch-soa-vector`) |
+| the elements are not `(complex T)` | the tile's elements must be `(complex T)` |
+| `fft!` under a thread-divergent conditional | the barrier rule: it cannot appear inside a thread-divergent conditional |
+| no literal `(local-size :set-to W)` | `fft!` needs a literal `(local-size :set-to W)` |
+| `:norm :bogus` | `:norm` must be one of `:backward :ortho :forward :none` |
+| `:batch 2` | `:batch` greater than 1 is not supported yet |
+
+### Not here (yet)
+
+- Real-input transforms (`rfft` / `irfft`: N real points to N/2+1 complex ones), which is what most
+  machine-learning code uses.
+- 2-D and N-D transforms.
+- Sizes that are not powers of two (radix 3, 5, 7; Bluestein).
+- FFTs larger than a workgroup's tile (above).
 
 ## Fused Softmax 📝
 

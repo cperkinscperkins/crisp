@@ -1617,6 +1617,46 @@
                 collect (cons s (list :fwd (plan-of s)
                                       :bwd (plan-of (format nil "~a_grad" s))))))))))
 
+(defun %vad-read-struct-members (file kernel-name structs)
+  "Endeavour 225 (BUG 202): for each by-value struct parameter name in STRUCTS (the directive's
+   struct=), its members ((MEMBER-NAME . TYPE) ...) in declaration order, read from FILE's backward
+   kernel .metacrisp: the parameter's :type in the :declared-signature, then that struct's def-struct
+   in the (:structs ...) section.  A template instance type (COMPLEX FLOAT) is looked up as
+   COMPLEX_FLOAT, the name the metacrisp gives it.  Returns an alist NAME -> MEMBERS.  A struct whose
+   metacrisp or definition cannot be found is left out, and the runner keeps its old 4-bytes-per-field
+   packing for it -- correct for every float / int struct, which is all that worked before."
+  (when structs
+    (let ((meta-path (%vad-metacrisp-path file kernel-name :grad t)))
+      (when (probe-file meta-path)
+        (let* ((forms (with-open-file (s meta-path :direction :input)
+                        (loop for f = (read s nil :eof) until (eq f :eof) collect f)))
+               (bwd-name (format nil "~a_grad" kernel-name))
+               (struct-defs (loop for form in forms
+                                  when (and (consp form) (eq (first form) :structs))
+                                    append (rest form)))
+               (sig (block find-sig
+                      (dolist (form forms nil)
+                        (when (and (consp form) (eq (first form) :kernels))
+                          (dolist (kern (rest form))
+                            (when (and (eq (first kern) :name)
+                                       (string-equal (second kern) bwd-name))
+                              (return-from find-sig (getf kern :declared-signature)))))))))
+          (flet ((type-name (ty)
+                   (cond ((symbolp ty) (symbol-name ty))
+                         ((and (consp ty) (every #'symbolp ty))
+                          (format nil "~{~a~^_~}" (mapcar #'symbol-name ty)))
+                         (t nil))))
+            (loop for sname in structs
+                  for entry = (find sname sig :key (lambda (e) (getf e :name)) :test #'string-equal)
+                  for tname = (and entry (type-name (getf entry :type)))
+                  for def = (and tname (find tname struct-defs
+                                             :key (lambda (d) (and (consp d) (symbolp (second d))
+                                                                   (symbol-name (second d))))
+                                             :test #'string-equal))
+                  when def
+                    collect (cons sname (loop for m in (cddr def)
+                                              collect (cons (string (first m)) (second m)))))))))))
+
 (defun %vad-find-simd-width (forms)
   "The :SIMD-WIDTH recorded anywhere in the metacrisp FORMS (the hardware-profile section), or NIL."
   (labels ((walk (x)
@@ -1662,6 +1702,38 @@
               ((string-equal name "MATCH-WORKGROUP-SIZE") n)
               ((string-equal name "MATCH-NUM-WARPS-PER-WORKGROUP") (ceiling n warp))
               (t (error "%vad-resolve-symbolic-size: unsupported symbolic :size-expr ~s" size))))))
+
+(defun %vad-struct-bytes-from-forms (type forms)
+  "Endeavour 225 (BUG 203): the size in bytes of struct TYPE (a symbol) by the natural C layout --
+   each member at the next multiple of its own size, the whole rounded up to the largest -- from
+   the def-struct in metacrisp FORMS' (:structs ...) section.  The layout the compiler and the
+   hoists use.  NIL when TYPE is no struct there or has a member this does not size.  TYPE may be a
+   template instance, (COMPLEX FLOAT), listed as COMPLEX_FLOAT."
+  (let ((def (and (or (symbolp type) (and (consp type) (every #'symbolp type)))
+                  (loop for form in forms
+                        when (and (consp form) (eq (first form) :structs))
+                          do (let ((d (find (if (symbolp type)
+                                                (symbol-name type)
+                                                ;; a template instance (COMPLEX FLOAT) is COMPLEX_FLOAT
+                                                (format nil "~{~a~^_~}" (mapcar #'symbol-name type)))
+                                            (rest form)
+                                            :key (lambda (d) (and (consp d) (symbolp (second d))
+                                                                  (symbol-name (second d))))
+                                            :test #'string-equal)))
+                               (when d (return d)))))))
+    (when def
+      (let ((offset 0) (max-align 1))
+        (dolist (m (cddr def) (* max-align (ceiling offset max-align)))
+          (let ((size (and (symbolp (second m))
+                           (let ((n (symbol-name (second m))))
+                             (cond ((member n '("FLOAT" "INT" "UINT" "BOOL") :test #'string-equal) 4)
+                                   ((member n '("HALF" "BFLOAT16" "SHORT" "USHORT") :test #'string-equal) 2)
+                                   ((member n '("DOUBLE" "LONG" "ULONG") :test #'string-equal) 8)
+                                   ((member n '("CHAR" "UCHAR") :test #'string-equal) 1))))))
+            (unless size (return nil))
+            (setf offset (* size (ceiling offset size))
+                  max-align (max max-align size))
+            (incf offset size)))))))
 
 (defun %vad-read-implicit-params (file kernel-name &key grad)
   "Reads the forward or backward kernel's metacrisp file for FILE and
@@ -1733,8 +1805,11 @@
                                    ;; below.  4 bytes, matching Crisp's 32-bit uint.
                                    ((uint) 4)
                                    ((int ulong long) 8)
-                                   (t (error "%vad-read-implicit-params: unsupported elem-type ~A in ~A"
-                                             elem-type type-spec))))
+                                   ;; Endeavour 225 (BUG 203): a scratch tile of STRUCTS -- an AoS
+                                   ;; tile -- is its struct's size, from the metacrisp's def-struct.
+                                   (t (or (%vad-struct-bytes-from-forms elem-type forms)
+                                          (error "%vad-read-implicit-params: unsupported elem-type ~A in ~A"
+                                                 elem-type type-spec)))))
                                ;; Endeavor 145 (P6): a 2-D scratch tile's :size-expr is a
                                ;; LIST (ROWS COLS), not an integer.  Carry :rows / :cols
                                ;; through for the 9-arg matrix binding and make
@@ -1771,7 +1846,7 @@
 
    TARGET is the --ir-target value and also the output extension: \"spv\"
    for the SPIR-V runtimes (:l0 / :opencl) and \"ptx\" for :cuda
-   (endeavor 147).  ARCH, when given, is forwarded as --ir-target-arch —
+   (endeavor 147).  ARCH, when given, is forwarded as --ir-target-arch --
    an sm_90a kernel (TMA / wgmma) will not compile without it, and the
    spec's own HOIST-ARCH directive is the source of truth.
 
@@ -1780,6 +1855,8 @@
    (:ftz/:preserve), when given, are forwarded as --math-precision /
    --denormal-handling so the fwd + bwd kernels are compiled under the
    same FP mode (Endeavor 128 Phase 5).
+   A PTX compile that fails only for want of libdevice is retried with
+   $CUDA_HOME/nvvm/libdevice/libdevice.10.bc linked (endeavour 225).
    Returns the output pathname on success, NIL on error."
   (let* ((bin (get-binary-path))
          (base-name (if differentiate
@@ -1796,7 +1873,7 @@
                      "--metadata"
                      (format nil "--log-level=~a" cl-user::*log-level*))))
     ;; Endeavor 145 (P6): an MMA kernel's shape comes from the active hardware profile, so
-    ;; the verify compile must SELECT it exactly as the hoist path does — otherwise
+    ;; the verify compile must SELECT it exactly as the hoist path does -- otherwise
     ;; mma-accumulate-via-tile falls back to the NVIDIA default and rejects the spec's
     ;; shape.  Driven by the spec's HOIST-HARDWARE-PROFILE directive.
     (when *compile-hardware-profile*
@@ -1817,6 +1894,20 @@
         (uiop:run-program (cons (uiop:native-namestring bin) args)
           :output :string :error-output :string :ignore-error-status t)
       (declare (ignore output))
+      ;; Endeavour 225 (BUG 208's CUDA check): a PTX kernel with a transcendental needs libdevice,
+      ;; which an FFI-LINK spec gets -- but FFI-LINK specs never reach VERIFY-AUTODIFF.  When the
+      ;; compile fails for exactly that reason and $CUDA_HOME has libdevice, compile again with it
+      ;; linked (a .bc argument before the file).  Every other compile is untouched.
+      (let ((libdevice (and (string= target "ptx")
+                            (not (zerop exit-code))
+                            (search "requires libdevice" error-output)
+                            (%ffi-resolve-prebuilt-bc "$CUDA_HOME/nvvm/libdevice/libdevice.10.bc" file))))
+        (when libdevice
+          (format t "~&VERIFY-AUTODIFF: ~a compile needs libdevice; linking ~a~%"
+                  (if differentiate "backward" "forward") libdevice)
+          (multiple-value-setq (output error-output exit-code)
+            (uiop:run-program (list* (uiop:native-namestring bin) (uiop:native-namestring libdevice) args)
+              :output :string :error-output :string :ignore-error-status t))))
       (cond
        ((not (zerop exit-code))
         (format *error-output* "~&VERIFY-AUTODIFF: ~a compile failed (exit ~a)~%~a~%"
@@ -1986,6 +2077,8 @@
                                  :inputs coerced-inputs
                                  :at-points at-points
                                  :structs structs
+                                 ;; Endeavour 225 (BUG 202): by-value structs' real member types.
+                                 :struct-members (%vad-read-struct-members file kernel-name structs)
                                  ;; Endeavour 223: soa-vector inputs and their layout plans.
                                  :soas soas
                                  :output-soa output-soa

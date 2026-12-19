@@ -5290,7 +5290,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         member must still be float / double.  NOT on metal: a plain struct with a half field (the
         struct= grammar assumes 4-byte fields).  The L0 host run of 14/15 is BUG 192.
 
-[ ] 192 THE HOST GENERATOR EMITS A 16-BIT FLOAT STRUCT MEMBER AS AN UNDEFINED C++ TYPE.
+[x] 192 FIXED (endeavour 225, step 0, 2026-12-17) -- THE HOST GENERATOR EMITS A 16-BIT FLOAT STRUCT MEMBER AS AN UNDEFINED C++ TYPE.
         Found in 223 (2026-12-13), forward only -- not A|D.  (def-struct hsample (x float) (h half)) used
         by a kernel: the L0 hoist's generate-cpp-structs (src/hoist-l0/main.lisp ~361) writes a scalar
         member's Crisp type NAME as the C++ type, so the struct is `half h;` -> "unknown type name
@@ -5300,6 +5300,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         16-bit float member would hold the bit patterns 0..3 (subnormals) and HOIST-EXPECT would read
         nonsense; it needs the binary16 / bf16 encoding on fill and decoding on print.  Blocks the L0
         host run of 223/14 and 223/15 (their gradient checks run on metal regardless).
+        FIXED: both hosts store a 16-bit member as uint16_t, and the shared helpers are emitted before
+        the structs.  The fill constructor, the by-value setter and arrays encode; operator<< and the
+        soa-vector print decode.  CUDA's soa-vector fill now encodes too: it wrote (uint16_t)_i.
+        Specs: 225-fft/01-06.  223/14 and 223/15 now run on the L0 host.  A plain 16-bit buffer
+        still prints its bits (186/01-02).  Detail: tests/spec/225-fft/fft.md, step 0.
 
 [x] 193 FIXED (endeavour 224, folded into src/ 2026-12-16) -- A SOA-VECTOR MEMBER WRITE COMPILES ONLY WHEN THE MEMBER IS NAMED LIKE A VECTOR COMPONENT (x y z w ...).
         Found in 224 (2026-12-15), forward, not A|D, not template-specific.  (def-struct cpl (real float)
@@ -5412,3 +5417,219 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         changed (no corpus PTX job calls a struct-returning function -- why this lived 11 months).
         ON METAL: NVIDIA RTX A4000 (sm_86, PTX JIT), the CUDA hoist of every 224 spec, 22/22 HOIST-EXPECT
         (put_temp_files_here/224/metal/).  Folded into src/ 2026-12-16.
+
+[x] 202 FIXED (endeavour 225, step 0, 2026-12-17) -- VERIFY-AUTODIFF CANNOT DRIVE A 16-BIT FLOAT STRUCT MEMBER IN AN OUTPUT OR A BY-VALUE STRUCT.
+        Found in 225 step 0 (2026-12-17).  Test harness (tests/verify-autodiff-runner.lisp), not the
+        compiler.  Two gaps:
+        (a) %vad-output-soa-info refuses a :half / :bfloat16 member of an output-soa / output-aos
+            ("float and integer members only"), and %vad-soa-sum reads floats only.  Hits 225/02 and
+            225/06.
+        (b) the struct-by-value binder knows :float and :int32 only.  A half member is written as
+            a 4-byte float, so the kernel reads h = 0 (225/03: analytical s.x = 0, and FD s.h =
+            1.17e7).  The gradient bytes the kernel wrote are right (h_ADJ = 3.0).
+        The f16 / bf16 encoders already exist in the runner (BUG 191).
+        FIXED: (a) 16-bit output members are summed decoded (:sum-types), each member array at its own
+        step (:sum-steps -- a soa-vector half array is 2 bytes apart, which was 225/06's last failure).
+        (b) the spec runner reads the by-value struct's members from the backward metacrisp
+        (%vad-read-struct-members); %vad-finalize-struct-desc packs each field at its real offset and
+        type, and reads its gradient by member index.  Specs: 225/02, 03, 06 pass on L0; the regression
+        (056, 103, 223, 224, 225 under --differentiate) is all green.
+
+[x] 203 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A|D OF A MEMBER ACCESS ON AN AoS SCRATCH TILE (make-scratch-vector OF A STRUCT) IS REFUSED.
+        Found in 225 step 1 (2026-12-17).  (make-scratch-vector sample 4) with (x~ tile i) / (w~ tile i):
+        under --differentiate "Function W~ is not differentiable".  The forward is fine.  The same
+        kernel on a make-scratch-soa-vector tile differentiates (223's per-member split,
+        %223-canonicalize-scratch-soa-vectors), and a global vector of structs differentiates (224).
+        Any struct, any member names.  fft!'s gradients need it (225 D8: the operand is AoS or SoA).
+        Spec: 225-fft/24-scratch-aos-struct-grad-metal.
+        FIXED (overlay): %223-scratch-soa-ctor-parts also accepts (make-scratch-vector S n) for a struct
+        S, so 223's per-member split -- scratch is private, the backward kernel may lay it out as it
+        likes -- serves an AoS tile too.  Two more pieces: the metacrisp's :structs now lists a
+        struct used only as a scratch tile's element (collect-kernel-dependencies walks the implicit
+        params' element types), and the VERIFY-AUTODIFF runner sizes such a tile from it
+        (%vad-struct-bytes-from-forms).  24 passes on L0: analytical 3.0, numerical 2.9993.
+
+[x] 204 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A SCRATCH SOA-VECTOR OF A TEMPLATE STRUCT ((complex float)) FAILS ON THE HOST AND UNDER A|D.
+        Found in 225 step 1 (2026-12-17).  (make-scratch-soa-vector (complex float) 4):
+        (a) the forward compiles, but the hoist / metadata stops with "soa-vector layout: no struct
+            named (complex float)" -- the layout is looked up by a struct NAME and a template
+            instance is a list;
+        (b) under --differentiate, "Function IMAG~ is not differentiable", while a hand-written
+            (def-struct cpl (real float) (imag float)) in the same tile differentiates.
+        Spec: 225-fft/25-scratch-soa-complex-grad-metal (and 15-fft-soa-tile-metal, once fft! exists).
+        FIXED (overlay): (a) is BUG 206(b) -- the template is instantiated at the tile; (b)
+        %223-scratch-soa-ctor-parts resolves a template element to its instance struct
+        (%225-scratch-struct-name), so the per-member split applies.  25 passes on L0: analytical 3.0,
+        numerical 2.9993.
+
+[x] 205 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A DOUBLE LITERAL CARRIED FLOAT PRECISION.
+        Found in 225 step 2 (2026-12-17).  `6.283185307179586d` compiled to 0d401921FB60000000 (2 pi
+        rounded to float, widened), `0.1d` to 0d3FB99999A0000000.  %try-parse-typed-literal strips
+        the D and READs the digits with *read-default-float-format* = single-float.  Every Crisp
+        double literal since the typed-literal parser has had float precision.  FIX (overlay): the
+        digits of a D literal are read as a double; 0.1d is now 0d3FB999999999999A.  A literal with
+        no suffix is still read as a float (writing-crisp: 1.0 is float), so it carries float
+        precision even where it meets a double operand.
+
+[x] 206 FIXED (endeavour 225, step 2; folded 2026-12-19) -- A TEMPLATE STRUCT'S FIRST USE, OTHER THAN AS A PARAMETER TYPE, FAILS.
+        Found in 225 step 2 (2026-12-17).  Pre-existing since 224: every 224 spec had a (complex float)
+        parameter, which instantiates the template first.  Without one:
+        (a) (make-complex :real a :imag b) -> "Unsupported form 'MAKE-COMPLEX%DISPATCH'": the
+            dispatch name has overloads only once an instance exists, and analyze-expression's call
+            cases never reached the type checker's on-demand instantiation;
+        (b) (make-scratch-vector (complex float) n) then (real~ tile i) -> "Struct accessor REAL~
+            expects exactly 1 argument": the scratch analyzers never instantiated the element type
+            (it is what made BUG 204's host error, "soa-vector layout: no struct named (complex
+            float)").
+        FIX (overlay): (a) analyze-incomplete-type-accessor, the hook every call form passes, sends
+        an uninstantiated MAKE-X%DISPATCH to analyze-function-call; (b) analyze-scratch-tensor-expression
+        and %check-soa-vector-element instantiate a template element first
+        (%225-ensure-template-struct-instantiated).
+
+[ ] 207 ON THE BMG, A FUNCTION RETURNING A STRUCT CHOSEN BY A NESTED IF RETURNS WRONG VALUES.
+        Found in 225 step 2 (2026-12-17), forward, SPIR-V on L0.  The prelude's first twiddle ended in
+            (if (= q 0) (make-complex ..) (if (= q 1) (make-complex ..) ...))
+        as its return.  With a RUNTIME argument, (twiddle 0.125) gave (0, 0.707) instead of
+        (0.707, -0.707), and (twiddle 0.25) gave (0, 1) instead of (0, -1); constant arguments,
+        folded at compile time, were right.  The optimized LLVM IR is CORRECT: a switch on q, phis
+        of the chosen floats, one insertvalue pair, ret.  The same function choosing the two
+        members as scalars and building the complex once is right on metal, and so is the same
+        struct-valued if inline in a kernel.  Suspect llvm-spirv or IGC with an aggregate return
+        after that CFG; not investigated further.  Workaround in src/prelude/fft.crisp (scalar
+        selects).  Probe kernels: put_temp_files_here/225/step2/tpl/ (twv.crisp, its .opt.ll).
+
+[x] 208 FIXED (225, 2026-12-18; folded 2026-12-19) -- UNDER --differentiate, A KERNEL WITH NO (complex T) PARAMETER CANNOT CALL A COMPLEX TEMPLATE FUNCTION.
+        Found in 225 step 2 (2026-12-17).  The 224 scalarizer (%224-scalarize-struct-values) takes
+        its struct family and T from the kernel's PARAMETERS and runs only when one is a struct
+        instance.  A kernel whose complex values are all local -- (twiddle f), (cis x),
+        (make-complex ..), a scratch tile -- is not scalarized, so a call to a complex template
+        function reaches the backward walk as an unknown function: "Function TWIDDLE is not
+        differentiable".  Member accesses on a complex scratch tile alone are fine (225/25).  Every
+        fft! gradient spec takes a (complex float) parameter, so this does not block fft!.  Spec:
+        225-fft/09 (SKIP-WITH[--differentiate] names this bug).
+        FIX (overlay, src/autodiff.lisp; tests/spec/225-fft/fft.md "2026-12-18 (evening)"): four gaps, each confirmed by
+        a probe.  (1) The scalarizer ran only with a struct PARAMETER -- now also when the body builds struct
+        values (%208-sc-body-families).  (2) (hi lo (fft-butterfly ..)) was scalarized as a call to HI -- now
+        projected value by value (%208-sc-proj-nth).  (3) An operator on make-complex locals found no family --
+        the body's families join the parameters'.  (4) T: read from literal arguments ((twiddle 0.25): float,
+        %208-sc-bind-tparams) and carried on the result's instance; the prelude's (as T 0.5) / (as T 0.0) in
+        complex sqrt / sin / cos became plain literals (exact; corpus: forward byte-identical, the 224/17-19
+        backward kernels identical after O3).  New spec 225/33: VERIFY-AUTODIFF -1.9498253 vs -1.949825 by
+        hand.  09's skip is gone; 10's was stale (it compiles with the scalarizer off -- uint output).
+        STILL OPEN: a USER template whose body names T, on a complex local built from variables, gives up,
+        and the error still says "Function X is not differentiable" (writing-crisp section 17).
+
+[x] 209 FIXED (endeavour 225, step 3; folded 2026-12-19) -- A SCRATCH TILE WRITTEN BY A STATEMENT AND READ NONLINEARLY GETS A SILENTLY WRONG GRADIENT.
+        Found in 225 step 3 (2026-12-17).  Pre-existing, not FFT-specific:
+            (set! (~ tile i) (~ a i)) (sync-workgroup) (set! (~ out i) (* (~ tile (- 3ul i)) (~ tile i)))
+        VERIFY-AUTODIFF: analytical 0.0, numerical 6.0005 (put_temp_files_here/225/zz-nl.crisp).  The
+        backward kernel replays the forward's BINDINGS -- here the two tile reads, %ANF-T-3 and
+        %ANF-T-4 -- but not its STATEMENTS, so the set! that filled TILE never runs there and the
+        replayed reads see an empty tile.  The adjoint scatter / consume half is right; only the
+        PRIMAL values the backward needs are missing.  A linear use of the tile (223/08, 225/21,
+        225/24-25) needs no primal and is right, which is why it went unseen.  It is silent, where
+        BUG 037 meant an unrecoverable primal to be a hard error.
+        Blocks 225/18-20 (|X|^2 after fft!: analytical 0, numerical 48 / 0.75 / 6) and any FNO-style
+        gradient with respect to weights applied to an fft! result.
+        CAUSE (exact): Endeavour 149 refills such a tile, but only on a REQUEST, and requests were raised
+        only by %ad-check-unresolved-primals inside %gfw-process-let -- a NESTED let's reads.  A read at
+        the kernel's TOP level was never checked: no request, no replay, no refusal.
+        FIX (overlay): %gbw-assemble-backward plans the top-level replay (%225-plan-top-level-replay:
+        149's slice and safety check over the top-level sequence), and %ad-assemble-primal-replay
+        splices each fill statement into the primal replay LET right after the binding that preceded
+        it in the forward (BUG 100's mechanism; its core now emits a GROUP of statements per binding).
+        %ad-replay-fill-targets counts fft! / %225-fft-planar! as filling their tiles.  Spec:
+        225-fft/27 (analytical 6.0, numerical 6.0005); 225/18-20 pass with the exact hand values.
+
+[x] 210 FIXED (225; folded 2026-12-19) -- ON THE BMG, fft! FUSED AT RADIX 8 GIVES WRONG BINS FOR N = 64 WITH 128 OR 256 THREADS.  (ROOT CAUSE: BARRIER NOT convergent)
+        Found in 225 step 3 (2026-12-17).  fft! fuses radix-2 stages in registers (%225-fft-expansion):
+        a radix-8 group loads 8 elements base + 8m, runs 3 stages, writes them back.  N = 64 is two
+        radix-8 stages.  With (local-size :set-to 256) or 128, bins 0..15 are right and 16..63 wrong --
+        exactly the m = 0, 1 slots of the last stage right and m = 2..7 wrong, a pattern WITHIN a
+        thread's register group.  Deterministic.  The SAME expansion is right with W = 64, right
+        for N = 512 / 2048 at W = 256 (more groups, more active threads), and right at radix 4.
+        225/14 (N = 64, W = 32, three tiles, fft! / ifft! pairs) fails the same way.  Only W changes
+        between a right and a wrong run, which points below Crisp (IGC register allocation / spills
+        at a larger SIMD width?) -- the BUG 207 family.  Not proven.
+        WORKAROUND: *225-fft-max-radix* = 4 (all specs pass).  NEXT: the same PTX on CUDA (225's pod
+        run) at radix 8; the A/B switch is *225-fft-max-radix*.  Probe kernels:
+        put_temp_files_here/225/sz/zz-sz-0064.crisp (the bit-map variant is in s3-bits).
+        UPDATE (same day, more measurements):
+        - NOT radix-specific.  At radix 4, N = 32 fails instead (W = 256); and 225/28 -- eight tiles,
+          N = 2 .. 2048, one kernel -- fails even at RADIX 2 (2765 of 2810 bins), though each of its
+          tiles alone is right at radix 2.  Bisect: 3 tiles right, 4 wrong (only the N = 32 tile).
+        - CUDA (RTX A4000, sm_86): 37 / 37 right -- the radix-2 batch, the radix-4 and radix-8
+          variants of every BMG failure, and 225/28.  THE EXPANSION IS CORRECT.
+        - LLVM optimization level of the SPIR-V path: 225/28 is RIGHT with default<O0>, wrong with O1,
+          O2 and O3 (+spv-opt-pipeline+).  So a pass already in O1 produces IR the BMG then runs wrong
+          (CUDA runs its optimized PTX right).  Same family as BUG 120 / 207: right IR, wrong on the
+          BMG.  Which O1 pass is not yet known.
+        - The live default is radix 2 (*225-fft-max-radix*), which does not by itself avoid it (28).
+        UPDATE 2026-12-18 -- ROOT CAUSE FOUND.  IT IS OURS, NOT IGC'S: __spirv_ControlBarrier IS
+        DECLARED WITHOUT THE convergent ATTRIBUTE.
+        - Bisect (LLVM -opt-bisect-limit, handed to libLLVM in-process via LLVMParseCommandLineOptions
+          by an env-gated overlay probe): of O1's 2948 pass runs, 225/28 is right through 308 and
+          wrong from 309 = SimplifyCFGPass on the kernel fft_sizes.
+        - What 309 does: a tile with fewer butterflies than threads expands to
+              if (tid < 4) {A};  barrier;  if (tid < 4) {B};  barrier
+          SimplifyCFG sees the second branch test the same value and threads A straight into B,
+          DUPLICATING the barrier onto the other path (block ifcont6961.critedge).  Lanes tid < 4
+          now pass one barrier, the others a different one.  SPIR-V: a Workgroup ControlBarrier is
+          undefined unless every invocation executes the same dynamic instance.  NVIDIA's bar.sync
+          counts arrivals per barrier id, so CUDA runs it right.  The kernel's barrier count goes
+          62 -> 73 after pass 309, 62 -> 90 after full O3.
+        - LLVM may do this only because the call is not convergent (NVPTX's llvm.nvvm.barrier0 is
+          convergent as an intrinsic).  The declaration is built in src/codegen.lisp
+          %gen-spirv-control-barrier / %gen-spirv-warp-barrier with no attributes; nothing in the
+          compiler emits convergent anywhere.
+        - PROOF: the probe adds convergent to the declaration in the pre-opt .ll (mode 1), or to
+          every function (mode 2).  Either way, full O3: barrier count 62 -> 62, and 225/28 bad 0.
+          Radix 4: 34/36 -> 35/36; radix 8: 33/36 -> 35/36 (the one left is 22, step 4).  Controls
+          without it reproduce 28 (and 14 at radix 8).
+        - Reach: any SPIR-V kernel whose barriers sit between two branches on the same condition,
+          and any other collective (subgroup shuffles / ballots, cooperative-matrix ops, split
+          barriers) is equally unprotected.  On PTX the intrinsics are safe but the .sync.aligned
+          inline asm (wgmma, tcgen05.ld, stmatrix, bar.warp.sync) carries no convergent either.
+          BUGs 120 / 146 / 207 have no barriers -- not explained by this.
+        - FIX: proposed, not applied (see 225 fft.md).  Probes (env-gated, inert without the env
+          vars): CRISP_SPV_PASSES, CRISP_OPT_BISECT_LIMIT, CRISP_SPV_KEEP_DIR, CRISP_SPV_CONVERGENT,
+          CRISP_FFT_MAX_RADIX; the last 'PROBE (temporary) -- BUG 210' blocks of the compiler overlay.
+          Bisect logs: put_temp_files_here/225/bisect/.
+        - SIDE FINDING: __crisp_const_table_* names hash LLVM constant ADDRESSES, so they differ
+          from run to run (two compiles of 28 named the same table differently).  Harmless for
+          dedupe, but not reproducible output; hash the values instead.
+        FIXED 2026-12-18 (Chris: benchmark the narrow fix and Clang's model on the BMG; keep the full one
+        unless it costs).  THE NARROW FIX IS LIVE: %gen-spirv-control-barrier / %gen-spirv-warp-barrier
+        declare __spirv_ControlBarrier convergent (%mark-function-convergent).
+        - Benchmarks (BMG, Docker, all matmul chapters + the reduction suite, three runs; put_temp_files_here/
+          210-bench/findings.md, cmp-all.txt).  Code identity first (optdiff.lisp: O3 of every Intel
+          benchmark kernel with and without the attribute): narrow changes 4 of 82 kernels, the SLM-tree
+          reductions -- which had BUG 210 too (8 barriers duplicated to 15).  Timing: Crisp geomean 1.005
+          vs peers 1.002 (noise); step1_slm_tree 7-10% FASTER; every matmul kernel byte-identical.
+        - Clang's model (every definition, every collective declaration -- __spirv_Group* / Subgroup* /
+          CooperativeMatrix* / ControlBarrier* / OpenCL work-group copies -- and every inline-asm call
+          convergent): changes 30 of 82 SPIR-V kernels.  bf16 / fp16 top kernels 3-15% faster, but int8
+          top 6-49% SLOWER and its variants 1.07-2.4x slower.  REJECTED (reverted).  On PTX it changed
+          NOTHING: 36 NVIDIA benchmark kernels byte-identical (one fresh process per compile).
+        - Spec 225/29 (no fft!): two branches on the same condition around a barrier.  Fails on the BMG
+          with the fix switched off (bad 159), passes with it.  28 likewise (2765 -> 0).
+        - Corpus vs after-225s3b: 288 jobs changed, all but 32 only by the attribute group; the 32 are 225
+          (intended) and 111 / 113 / 158 SPIR-V kernels that LOST duplicated barriers (158 grad: 10 -> 2).
+          Unit 392/392, negative 536/536, E2E 111 113 158 037 087 222 223 224 225 pass, 111 113 158 225
+          under --differentiate too.
+        - Radix 8 is live again (*225-fft-max-radix*).
+        - STILL OPEN (not done): the other SPIR-V collectives (subgroup shuffles, ballots, 2D block I/O,
+          DPAS) are still not convergent.  Marking them is what slowed int8 -- LLVM is exploiting the
+          freedom.  A kernel whose subgroup collective sits under a duplicated branch would break the same
+          way; none is known.  Revisit with a spec that shows one, then mark only that builtin.
+        - The constant-table names now hash the VALUES (FNV-1a), deterministic across compiles.
+
+[ ] 211 TWO COMPILES IN ONE PROCESS GIVE DIFFERENT CODE.
+        Found 2026-12-18 (225, BUG 210's PTX check).  Compiling the same NVIDIA benchmark kernel twice in one
+        SBCL process (crisp.main::compile-files, initialize-compiler before each) gives different PTX: the
+        first compile of chap0_naive's K loop is unrolled (10 global loads), the second is not (2).  In fresh
+        processes the two are byte-identical.  So some compiler state survives initialize-compiler and
+        changes codegen -- the in-process spec runner and the compile API (endeavour 184-208) both compile
+        many kernels per process.  Not investigated: which state (a loop-unroll hint table? a cache?).
+        Probe: put_temp_files_here/210-bench/ptxdiff.lisp (two compiles per process vs one per process).
+

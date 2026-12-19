@@ -1,0 +1,54 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 4 (D7, C9): (complex half) tiles at N = 64, against a float DFT.  The tile
+;; stores binary16; the transform computes in fp32 through its exchange buffer and rounds ONCE, at
+;; the final store.  So the only error is that rounding: half's spacing below 128 is at most 2^-4,
+;; and the outputs here are below 128, so each part is within 2^-5 of the float result.  Tolerance
+;; per part: 2^-5 + 1e-4 |ref| (the reference's own float error).  Had the tile been rounded at every
+;; one of the 6 stages, the error would compound past it.
+;; Two tiles: an AoS tile through fft!, and an SoA tile (make-scratch-soa-vector) through ifft!.
+;; x[n] = (n mod 7)/4 + ((n mod 5)/4)i -- exact in half.  bad counts parts out of tolerance.
+
+(def-kernel fft_half_n64 (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 64)
+           (local-size :set-to 64))
+  (let ((ta (make-scratch-vector (complex half) 64))
+        (ts (make-scratch-soa-vector (complex half) 64))
+        (t0 (get-local-id 0))
+        (xr0 (* 0.25 (to-float (- t0 (* 7ul (/ t0 7ul))))))
+        (xi0 (* 0.25 (to-float (- t0 (* 5ul (/ t0 5ul)))))))
+    (set! (real~ ta t0) (to-half xr0))
+    (set! (imag~ ta t0) (to-half xi0))
+    (set! (real~ ts t0) (to-half xr0))
+    (set! (imag~ ts t0) (to-half xi0))
+    (fft! ta)
+    (ifft! ts)
+    (let ((k t0)
+          (fr 0.0)
+          (fi 0.0)
+          (ir 0.0)
+          (ii 0.0))
+      (dotimes (nn 64)
+        (let ((n (to-ulong nn))
+              (ar (* 0.25 (to-float (- n (* 7ul (/ n 7ul))))))
+              (ai (* 0.25 (to-float (- n (* 5ul (/ n 5ul))))))
+              (angle (* -6.2831855 (/ (to-float (logand (* n k) 63ul)) 64.0)))
+              (c (cos angle))
+              (s (sin angle)))
+          ;; forward: e^(-i angle) is (c, s) with angle already negative
+          (set! fr (+ fr (- (* ar c) (* ai s))))
+          (set! fi (+ fi (+ (* ar s) (* ai c))))
+          ;; inverse: e^(+i |angle|) = (c, -s), then / N
+          (set! ir (+ ir (/ (+ (* ar c) (* ai s)) 64.0)))
+          (set! ii (+ ii (/ (- (* ai c) (* ar s)) 64.0)))))
+      (when (> (abs (- fr (to-float (real~ ta k)))) (+ 0.03125 (* 1e-4 (abs fr))))
+        (atomic-add! (~ bad) 1u))
+      (when (> (abs (- fi (to-float (imag~ ta k)))) (+ 0.03125 (* 1e-4 (abs fi))))
+        (atomic-add! (~ bad) 1u))
+      (when (> (abs (- ir (to-float (real~ ts k)))) (+ 0.001 (* 1e-4 (abs ir))))
+        (atomic-add! (~ bad) 1u))
+      (when (> (abs (- ii (to-float (imag~ ts k)))) (+ 0.001 (* 1e-4 (abs ii))))
+        (atomic-add! (~ bad) 1u)))))

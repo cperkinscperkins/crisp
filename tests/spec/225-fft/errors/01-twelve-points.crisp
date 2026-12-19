@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be a power of two from 2 to 4096"
+;;
+;; Endeavour 225, step 3.  A 12-point tile.  fft! is radix-2/4/8: N must be a power of two.
+;; Positive control: 11-fft-n4-exact-metal (the same shape at N = 4).
+
+(def-kernel e01 (zs &out ws)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector (complex float) 12))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ zs i))
+    (fft! tile)
+    (set! (~ ws i) (~ tile i))))

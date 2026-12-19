@@ -301,6 +301,9 @@
                                 (generate-cpp-includes stream)
                                 (generate-cpp-typedefs stream aliases)
                                 (generate-cpp-dvec-typedefs stream dvec-types)
+                                ;; 225 (BUG 192): the 16-bit helpers come BEFORE the structs,
+                                ;; whose fill constructors and operator<< call them
+                                (%hoist-emit-16bit-helpers stream)
                                 (generate-cpp-structs stream (append (metacrisp-records data) (metacrisp-structs data)))
                                 (generate-cpp-helpers stream)
                                 (generate-cpp-main stream kernel-name spv-path full-sig aliases (metacrisp-records data) dispatch-info))))
@@ -372,8 +375,9 @@
                       ;; Scalar/nested-struct field (type may be a list like (STORAGE GLOBAL))
                       (let ((member-type-str
                              (cond
+                               ;; 225 (BUG 192): a 16-bit float is uint16_t, not `half`
                                ((symbolp member-type)
-                                (substitute #\_ #\- (string-downcase (symbol-name member-type))))
+                                (%hoist-scalar-member-cpp-type member-type))
                                ;; Endeavour 224: a template struct instance member, e.g. (COMPLEX FLOAT)
                                ((%hoist-instance-struct-name member-type)
                                 (crisp-type-to-cpp-type member-type))
@@ -398,13 +402,19 @@
                             (format stream "        os << \" \";~%"))
                           (format stream "        for (int _i = 0; _i < ~a; _i++) {~%" arr-size)
                           (format stream "            if (_i > 0) os << \" \";~%")
-                          (format stream "            os << obj.~a[_i];~%" member-name-str)
+                          ;; 225 (BUG 192): a 16-bit element prints decoded
+                          (format stream "            os << ~a;~%"
+                                  (%hoist-member-print-expr (%array-element-type member-type)
+                                                            (format nil "obj.~a[_i]" member-name-str)))
                           (format stream "        }~%"))
                         ;; Scalar/nested-struct field
                         (progn
                          (unless first-member
                            (format stream "        os << \" \";~%"))
-                         (format stream "        os << obj.~a;~%" member-name-str)))
+                         ;; 225 (BUG 192): a 16-bit member prints decoded
+                         (format stream "        os << ~a;~%"
+                                 (%hoist-member-print-expr member-type
+                                                           (format nil "obj.~a" member-name-str)))))
                     (setf first-member nil))))
               (format stream "        return os;~%")
               (format stream "    }~%")
@@ -428,35 +438,9 @@
 
 
 (defun generate-cpp-helpers (stream)
-  "Generate C++ helper functions"
-  ;; Endeavour 155: half / bfloat16 <-> float.  A 16-bit tensor's buffer is typed uint16_t in
-  ;; the generated C++, so BOTH the fill and the host reference were treating the raw bits as a
-  ;; small INTEGER.  See header.
-  (format stream "// Helper: 16-bit float conversions (Endeavour 155)~%")
-  (format stream "static inline float crisp_f16_to_f32(uint16_t h) {~%")
-  (format stream "    uint32_t s = (uint32_t)(h >> 15) & 1u, e = (uint32_t)(h >> 10) & 0x1Fu, m = (uint32_t)h & 0x3FFu;~%")
-  (format stream "    uint32_t out;~%")
-  (format stream "    if (e == 0) { if (m == 0) { out = s << 31; } else {~%")
-  (format stream "        e = 127 - 15 + 1; while ((m & 0x400u) == 0) { m <<= 1; e--; } m &= 0x3FFu;~%")
-  (format stream "        out = (s << 31) | (e << 23) | (m << 13); } }~%")
-  (format stream "    else if (e == 31) { out = (s << 31) | 0x7F800000u | (m << 13); }~%")
-  (format stream "    else { out = (s << 31) | ((e - 15 + 127) << 23) | (m << 13); }~%")
-  (format stream "    float f; memcpy(&f, &out, 4); return f;~%")
-  (format stream "}~%")
-  (format stream "static inline uint16_t crisp_f32_to_f16(float f) {~%")
-  (format stream "    uint32_t u; memcpy(&u, &f, 4);~%")
-  (format stream "    uint32_t s = (u >> 31) & 1u; int32_t e = (int32_t)((u >> 23) & 0xFFu) - 127 + 15;~%")
-  (format stream "    uint32_t m = u & 0x7FFFFFu;~%")
-  (format stream "    if (e <= 0) return (uint16_t)(s << 15);~%")
-  (format stream "    if (e >= 31) return (uint16_t)((s << 15) | 0x7C00u);~%")
-  (format stream "    return (uint16_t)((s << 15) | ((uint32_t)e << 10) | (m >> 13));~%")
-  (format stream "}~%")
-  (format stream "static inline float crisp_bf16_to_f32(uint16_t b) {~%")
-  (format stream "    uint32_t u = ((uint32_t)b) << 16; float f; memcpy(&f, &u, 4); return f;~%")
-  (format stream "}~%")
-  (format stream "static inline uint16_t crisp_f32_to_bf16(float f) {~%")
-  (format stream "    uint32_t u; memcpy(&u, &f, 4); return (uint16_t)(u >> 16);~%")
-  (format stream "}~%~%")
+  "Generate C++ helper functions.  The 16-bit float helpers (Endeavour 155) are no longer here:
+   since 225 (BUG 192) %hoist-emit-16bit-helpers emits them BEFORE the struct definitions, which
+   use them."
   (format stream "// Helper: Read SPIR-V binary from file~%")
   (format stream "std::vector<uint8_t> read_spirv_file(const char* filename) {~%")
   (format stream "    std::ifstream file(filename, std::ios::binary | std::ios::ate);~%")
@@ -623,7 +607,9 @@
 
 (defun %l0-print-prefix (elem-type)
   "Unary + for an 8-bit element, so C++ prints a number rather than a raw byte.  Empty otherwise,
-   because + does not apply to a struct."
+   because + does not apply to a struct.  A plain 16-bit buffer prints its uint16_t BITS on
+   purpose (186/01-02 check round-to-nearest-even bit-exactly); a soa-vector's 16-bit member
+   prints decoded instead (225, BUG 192: see the %soa-emit-print call)."
   (if (and elem-type (symbolp elem-type)
            (member (symbol-name elem-type) (quote ("CHAR" "UCHAR")) :test (function string-equal)))
       "+"
@@ -658,7 +644,9 @@
           (format stream "    {~%")
           (%l0-emit-d2h-readback stream alloc)
           (%soa-emit-print stream (getf alloc :base) host (getf alloc :soa-plan) (getf alloc :soa-n)
-                           name #'%l0-print-prefix)
+                           ;; 225 (BUG 192): a 16-bit member prints through its decoder
+                           name (lambda (ty) (or (nth-value 1 (%hoist-16bit-float-codec ty))
+                                                 (%l0-print-prefix ty))))
           (format stream "    }~%"))
        (progn
         (format stream "    if (~a <= 512) {~%" size-v)

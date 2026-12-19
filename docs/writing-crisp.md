@@ -103,7 +103,7 @@ block-scaled fp4 / fp8 are in §11.
 | `5u` `5l` `5ul` | `uint` `long` `ulong` |
 | `5s` `5us` `5c` `5uc` | `short` `ushort` `char` `uchar` |
 | `1.0` or `1.0f` | `float` |
-| `1.0d` | `double` |
+| `1.0d` | `double`, at full double precision (before endeavour 225 its digits were read as a float, BUG 205).  An unsuffixed `1.0` meeting a double operand takes its type, but keeps float precision: write `d` when the digits matter |
 | `1.0h` | `half` |
 
 **No silent conversions between integer types or between int and float.**  Convert with `to-TYPE`:
@@ -206,14 +206,14 @@ well supported inside the MMA paths.
 | `rem mod` | `rem` truncates (like C `%`); `mod` floors: `(mod -1 4)` is 3.  Int and float. |
 | `sqrt rsqrt` | float / double. |
 | `exp log log2 exp2 sin cos tan asin acos atan tanh erf pow atan2` | float / double.  PTX needs libdevice (§1). |
-| `ash logand logior logxor lognot popcount` | integers.  `(ash x n)`: n > 0 left, n < 0 right, defined for any n. |
+| `ash logand logior logxor lognot popcount op-bit-reverse` | integers.  `(ash x n)`: n > 0 left, n < 0 right, defined for any n.  `op-bit-reverse` reverses all the bits (one `brev` / `OpBitReverse`). |
 | `shift-left shift-right rotate-left rotate-right` | integers.  The count is taken MOD the bit width (`(shift-left 1u 33)` is 2; a negative count wraps too, it does not reverse direction).  One instruction, where a run-time `ash` is a select chain: use these in hot loops. |
 | `op-fma op-saturate op-min3 op-max3 op-rsqrt-approx` ... | hardware ops, chapter 32/07. |
 | `*! +! -! widen` | widening ops; on the basic types they are `* + -` and the identity.  Quantized types: §11. |
 | `to-sat` | `(to-sat char x)`: float to integer, nearest (ties to even), saturating, NaN to 0. |
 | complex | `+ - * /`, `exp log sqrt sin cos abs`, `conjugate magnitude phase` on `(complex float)` -- §17. |
 
-Not yet: the chapter 14 bit-twiddling ops (`op-count-leading-zeros`, `op-bit-reverse`, ...), the chapter 15
+Not yet: the other chapter 14 bit-twiddling ops (`op-count-leading-zeros`, ...), the chapter 15
 pack/unpack ops, `fmin` / `fmax` (use `min` / `max`).
 
 ---
@@ -762,4 +762,58 @@ a kernel uses it, and it goes wherever a struct goes: by value, in a vector or t
   compiler (`$CUDA_HOME/nvvm/libdevice/`).
 - `--differentiate` works through all of it; the gradient of a complex is `(dL/dreal, dL/dimag)` (PyTorch's
   convention for a real loss).  `tests/spec/224-complex/` has a `VERIFY-AUTODIFF` check for each function.
-- Not yet: 16-bit complex (BUG 192); a type constraint on `T` (`(complex int)` instantiates, uselessly).
+  That holds whether the complex values come in as parameters or are built in the kernel (`make-complex`,
+  `cis`, `twiddle`; BUG 208, `tests/spec/225-fft/33`).  One gap: a template function of YOUR OWN whose
+  body names `T` (`(as T 0.5)`), called on a complex local built from variables, is not differentiable --
+  nothing at that point says what `T` is.  Write the constant as a plain `0.5`, which takes its operand's type.
+- `(complex half)` / `(complex bfloat16)` are storage types (endeavour 225): host buffers and `fft!` tiles
+  hold 16 bits, the transform computes in fp32 (§18).
+- Not yet: a type constraint on `T` (`(complex int)` instantiates, uselessly).
+
+## 18. FFT
+
+`fft!` / `ifft!` (endeavour 225) transform a workgroup scratch tile of N `(complex T)` in place -- the
+cuFFTDx model: the FFT is a statement inside YOUR kernel, so it fuses with whatever you do before and after
+it.  Design doc: the *Fast Fourier Transform* chapter.
+
+```lisp
+(def-kernel lowpass_256 (xs &out ys)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 512)
+           (local-size  :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (base (* (get-workgroup-id 0) 256ul))
+        (t0   (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ tile i) (~ xs (+ base i)))))
+    (fft! tile)
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul))))
+        (when (and (> k 32ul) (< k 224ul))
+          (set! (~ tile k) (make-complex :real 0.0 :imag 0.0)))))
+    (ifft! tile)
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul))))
+        (set! (~ ys (+ base i)) (~ tile i))))))
+```
+
+- The tile: `(make-scratch-vector (complex T) N)` (AoS) or `(make-scratch-soa-vector (complex T) N)` (SoA),
+  N a power of two from 2 to 4096, T `float`, `double`, `half` or `bfloat16`.  Natural-order output.
+- The workgroup size must be a literal `(local-size :set-to W)`, W a power of two; every thread of the
+  workgroup must reach the `fft!` (it holds barriers).  One transform per workgroup: batch over the grid.
+- `:norm` is `:backward` (default: `ifft!` divides by N, numpy's), `:ortho`, `:forward` or `:none`.
+- Half / bfloat16 tiles round ONCE: the stages exchange through a compiler-owned fp32 buffer (N x 8 bytes
+  of shared memory).
+- `--differentiate` works (a semantic VJP: the gradient of `fft!` is an `ifft!`-shaped transform).  Copy
+  into and out of the tile member by member -- `(set! (real~ tile i) (real~ xs i))` -- because under
+  `--differentiate` a whole complex element is not copied (224).  `tests/spec/225-fft/31` checks the
+  gradient of an FNO layer with respect to its weights on metal.
+- The prelude has the pieces for your own variants: `cis`, `twiddle`, `fft-butterfly`, `reverse-index`
+  and `op-bit-reverse`.
+- Speed, batched 2^22 points, one transform per workgroup.  BMG: within 1% of oneMKL at N = 64 .. 1024, 90%
+  at 4096; an FNO spectral layer fused with it is 2.45x faster than oneMKL's three passes.  H100: 3.2-4.9x
+  slower than cuFFT / cuFFTDx (memory-bound at ~2.7 TB/s, which `fft!` does not reach yet), and the fused
+  FNO layer is 5.5x slower than cuFFTDx's.  The likely causes (not yet measured) are one transform per workgroup (small N
+  leaves most threads idle) and shared-memory bank conflicts in the first stages.

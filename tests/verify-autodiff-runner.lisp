@@ -445,6 +445,7 @@
                  (cl:float value 1.0)))
           (:int32
            (setf (cffi:mem-ref (cffi:inc-pointer data offset) :int32) value))
+          ((:half :bfloat16) (%vad-pack-16bit data offset ftype value))   ; 225 (BUG 202)
           (t (error "opencl-bind-struct-by-value-arg: unsupported ftype ~A" ftype)))))
     (check-cl (cl-set-kernel-arg kernel arg-index total-bytes data))))
 
@@ -567,7 +568,9 @@
     (*vad-output-soa*
      (%vad-soa-sum queue output-buf (getf *vad-output-soa* :sum-starts)
                    (getf *vad-output-soa* :n) (getf *vad-output-soa* :footprint)
-                   (or (getf *vad-output-soa* :step) 4)))
+                   (or (getf *vad-output-soa* :step) 4)
+                   (getf *vad-output-soa* :sum-types)     ; 225 (BUG 202)
+                   (getf *vad-output-soa* :sum-steps)))
     ((and output-vec-length *vad-output-double*)   ; 223: a double vector output
      (cffi:with-foreign-object (data :double output-vec-length)
        (read-bytes-from-buffer queue output-buf data (* 8 output-vec-length))
@@ -648,6 +651,75 @@
         (logior (logand (ash bits -16) #x8000) #x7FC0)
         (logand #xFFFF
                 (ash (+ bits #x7FFF (logand (ash bits -16) 1)) -16)))))
+
+(defun %vad-f16-bits->f32 (bits)
+  "Endeavour 225 (BUG 202): decode the 16 bits of an IEEE-754 binary16 (an (unsigned-byte 16)) to a
+   single-float.  Zero, subnormals, normals, infinities and NaN.  Host-side, for reading a 16-bit
+   member of a test OUTPUT -- the inverse of %vad-f32->f16-bits."
+  (let ((s (if (logbitp 15 bits) -1.0 1.0))
+        (e (ldb (byte 5 10) bits))
+        (m (ldb (byte 10 0) bits)))
+    (cond ((= e 0)  (* s (scale-float (cl:float m 1.0) -24)))
+          ((= e 31) (if (= m 0)
+                        (if (< s 0) sb-ext:single-float-negative-infinity
+                            sb-ext:single-float-positive-infinity)
+                        (- sb-ext:single-float-positive-infinity
+                           sb-ext:single-float-positive-infinity)))
+          (t (* s (scale-float (cl:float (+ 1024 m) 1.0) (- e 25)))))))
+
+(defun %vad-bf16-bits->f32 (bits)
+  "Endeavour 225 (BUG 202): decode the 16 bits of a bfloat16 to a single-float -- they are the top
+   half of a binary32.  The inverse of %vad-f32->bf16-bits."
+  (sb-kernel:make-single-float
+   (let ((u (ash (logand bits #xFFFF) 16)))
+     (if (logbitp 31 u) (- u (ash 1 32)) u))))
+
+(defun %vad-pack-16bit (ptr offset ftype value)
+  "Endeavour 225 (BUG 202): writes VALUE at byte OFFSET of PTR as the 2-byte encoding FTYPE names
+   (:half or :bfloat16).  The by-value struct binders use it for a 16-bit member: writing it as a
+   4-byte float handed the kernel h = 0 and clobbered the next member."
+  (setf (cffi:mem-ref (cffi:inc-pointer ptr offset) :uint16)
+        (ecase ftype
+          (:half     (%vad-f32->f16-bits  (cl:float value 1.0)))
+          (:bfloat16 (%vad-f32->bf16-bits (cl:float value 1.0))))))
+
+(defun %vad-read-member-real (raw offset store-type)
+  "Endeavour 225 (BUG 202): the value at byte OFFSET of RAW, a member of STORE-TYPE (:float, :half or
+   :bfloat16, from %vad-soa-store-type), as a real -- a 16-bit member decoded."
+  (ecase store-type
+    (:float    (cffi:mem-ref raw :float offset))
+    (:half     (%vad-f16-bits->f32  (cffi:mem-ref raw :uint16 offset)))
+    (:bfloat16 (%vad-bf16-bits->f32 (cffi:mem-ref raw :uint16 offset)))))
+
+(defun %vad-member-ftype-and-size (type)
+  "Endeavour 225 (BUG 202): for a by-value struct member of Crisp TYPE (a symbol from the
+   metacrisp), its packing ftype and its size in bytes, as two values: float -> :float 4,
+   half / bfloat16 -> 2, int / uint / bool -> :int32 4.  NIL for anything else (the runner then
+   keeps its old 4-bytes-per-field packing for the whole struct)."
+  (let ((n (and (symbolp type) (symbol-name type))))
+    (cond ((null n) nil)
+          ((string-equal n "FLOAT")    (values :float 4))
+          ((string-equal n "HALF")     (values :half 2))
+          ((string-equal n "BFLOAT16") (values :bfloat16 2))
+          ((member n '("INT" "UINT" "BOOL") :test #'string-equal) (values :int32 4))
+          (t nil))))
+
+(defun %vad-struct-layout (members)
+  "Endeavour 225 (BUG 202): the natural (C) layout of a by-value struct whose MEMBERS are
+   ((NAME-STRING . TYPE) ...) in declaration order: each member at the next multiple of its own
+   size, the struct rounded up to its largest member.  That is the layout the compiler and the
+   hoists use.  Returns (values ROWS TOTAL-BYTES), ROWS being ((NAME FTYPE OFFSET INDEX) ...), or
+   NIL when a member's type is not one %vad-member-ftype-and-size knows."
+  (let ((offset 0) (max-align 1) (rows nil))
+    (loop for (name . type) in members
+          for index from 0
+          do (multiple-value-bind (ftype size) (%vad-member-ftype-and-size type)
+               (unless ftype (return-from %vad-struct-layout nil))
+               (setf offset (* size (ceiling offset size))
+                     max-align (max max-align size))
+               (push (list name ftype offset index) rows)
+               (incf offset size)))
+    (values (nreverse rows) (* max-align (ceiling offset max-align)))))
 
 (defun %vad-soa-store-type (p)
   "Endeavour 223: the kind a soa member plan P's values are written as: the CFFI types :float,
@@ -754,6 +826,8 @@
    written into exactly those members' gradients (:seed-starts; every other gradient member is
    seeded 0).  An integer member (8-32 bit) is allowed but left out of f: it carries no gradient,
    so its gradient member (float, in the S_ADJ struct) gets seed 0, matching finite differences.
+   Endeavour 225 (BUG 202): a half / bfloat16 member is summed too, decoded (:sum-types), and its
+   float gradient member seeded 1.
    Double members, and a gradient member that is not a 4-byte float, are refused."
   (let* ((name (car output-soa))
          (n (cdr output-soa))
@@ -764,8 +838,8 @@
       (error "VERIFY-AUTODIFF: output-soa=~a has no layout plan (is ~a the kernel's soa-vector &out?)"
              name name))
     (dolist (p plan)
-      (when (member (%vad-soa-store-type p) '(:double :half :bfloat16))
-        (error "VERIFY-AUTODIFF: output-soa ~a has member ~a of type ~(~a~); float and integer members only."
+      (when (eq (%vad-soa-store-type p) :double)
+        (error "VERIFY-AUTODIFF: output-soa ~a has member ~a of type ~(~a~); float, 16-bit float and integer members only."
                name (getf p :name) (getf p :type))))
     (dolist (p grad-plan)
       (unless (eq (%vad-soa-store-type p) :float)
@@ -773,11 +847,15 @@
                name (getf p :name) (getf p :type))))
     (multiple-value-bind (starts footprint) (%vad-soa-field-starts plan n)
       (multiple-value-bind (grad-starts grad-footprint) (%vad-soa-field-starts grad-plan n)
-        (let* ((float-names (loop for p in plan
-                                  when (eq (%vad-soa-store-type p) :float)
+        (let* ((summed '(:float :half :bfloat16))   ; 225 (BUG 202): 16-bit members too
+               (float-names (loop for p in plan
+                                  when (member (%vad-soa-store-type p) summed)
                                     collect (string (getf p :name))))
                (sum-starts (loop for p in plan for s in starts
-                                 when (eq (%vad-soa-store-type p) :float) collect s))
+                                 when (member (%vad-soa-store-type p) summed) collect s))
+               (sum-types (loop for p in plan
+                                when (member (%vad-soa-store-type p) summed)
+                                  collect (%vad-soa-store-type p)))
                (seed-starts (loop for p in grad-plan for s in grad-starts
                                   when (member (string (getf p :name)) float-names :test #'string-equal)
                                     collect s)))
@@ -786,21 +864,31 @@
                    name float-names))
           (list :name name :n n
                 :plan plan :starts starts :footprint footprint
-                :sum-starts sum-starts :seed-starts seed-starts
+                :sum-starts sum-starts :sum-types sum-types :seed-starts seed-starts
+                ;; 225 (BUG 202): a soa-vector's member arrays step by the member's own size (a
+                ;; 16-bit member's elements are 2 bytes apart); a vector of structs' by the struct.
+                :sum-steps (let ((aos-step (getf (first plan) :step)))
+                             (mapcar (lambda (ty) (or aos-step (if (eq ty :float) 4 2))) sum-types))
                 :grad-plan grad-plan :grad-starts grad-starts :grad-footprint grad-footprint
                 ;; Endeavour 224: a vector of structs output -- 6-arg binds, members STEP apart.
                 :aos (and (getf (first plan) :start) t)
                 :step (getf (first plan) :step)
                 :grad-step (getf (first grad-plan) :step)))))))
 
-(defun %vad-soa-sum (queue buffer starts n footprint &optional (step 4))
+(defun %vad-soa-sum (queue buffer starts n footprint &optional (step 4) types steps)
   "Endeavour 223: the sum of N floats at each byte offset in STARTS of BUFFER (FOOTPRINT bytes).
-   Endeavour 224: STEP bytes apart (4, or a vector of structs' struct size)."
+   Endeavour 224: STEP bytes apart (4, or a vector of structs' struct size).
+   Endeavour 225 (BUG 202): TYPES, parallel to STARTS, gives each start's store type (:float,
+   :half, :bfloat16); a 16-bit member is decoded.  NIL means all floats, as before.  STEPS, also
+   parallel, overrides STEP per start (a soa-vector's 16-bit member array steps by 2)."
   (cffi:with-foreign-object (raw :uint8 footprint)
     (read-bytes-from-buffer queue buffer raw footprint)
     (loop for s in starts
+          for k from 0
+          for ty = (or (nth k types) :float)
+          for st = (or (nth k steps) step)
           sum (loop for i from 0 below n
-                    sum (cffi:mem-ref raw :float (+ s (* step i)))))))
+                    sum (%vad-read-member-real raw (+ s (* st i)) ty)))))
 
 (defun %vad-soa-fill (queue buffer starts n footprint value &optional (step 4))
   "Endeavour 223: writes VALUE into N floats at each byte offset in STARTS of BUFFER, zero elsewhere.
@@ -876,8 +964,12 @@
 (defun %vad-make-descriptors (inputs at-points &optional structs output-vec-length
                                                         output-mat-dims
                               &key (fwd-prefix-args 0) (bwd-prefix-args 0)
-                                   soas soa-layouts)
+                                   soas soa-layouts struct-members)
   "Builds the per-input descriptor list, threading cumulative arg offsets.
+
+   Endeavour 225 (BUG 202): STRUCT-MEMBERS is an alist PARENT -> ((MEMBER-NAME . TYPE) ...), the
+   by-value struct's members from the metacrisp; with it each struct is packed at its real layout
+   (%vad-finalize-struct-desc), so 16-bit members work.  Without it, 4 bytes per field as before.
 
    STRUCTS is a list of parent-name strings declared as `struct=...` in
    the directive.  Any input whose dotted-name parent appears in STRUCTS
@@ -1009,6 +1101,13 @@
                                                       at-points soa-layouts)
                               d))
                         descs))
+    ;; Endeavour 225 (BUG 202): lay each by-value struct out from its real member types.
+    (setf descs (mapcar (lambda (d)
+                          (if (eq (getf d :kind) :struct-by-value)
+                              (%vad-finalize-struct-desc
+                               d (cdr (assoc (getf d :name) struct-members :test #'string-equal)))
+                              d))
+                        descs))
     ;; Output is either a cell (3 args: ptr, byte-size, offset) or a
     ;; 1D-compact vector (6 args: ptr, byte-size, offset, stride, extent, length).
     ;; output-vec-length non-nil triggers the vector ABI for the output AND
@@ -1024,6 +1123,35 @@
           (setf (getf d :grad-arg-base) cur)
           (incf cur (getf d :grad-arg-width))))
       (values descs output-fwd-base output-bwd-base grad-output-bwd-base))))
+
+(defun %vad-finalize-struct-desc (d members)
+  "Endeavour 225 (BUG 202): D, a :struct-by-value descriptor, laid out from MEMBERS -- the struct's
+   ((NAME-STRING . TYPE) ...) in declaration order, from the backward metacrisp (spec runner's
+   %vad-read-struct-members).  Each directive field gets its member's ftype (a half member is packed
+   as 2 bytes of binary16, not a 4-byte float), its real byte offset, and :grad-offset, its offset
+   in the all-float shadow struct (4 * the member's index).  :total-bytes is the real struct size and
+   :grad-bytes the shadow's.  D is returned unchanged when MEMBERS is NIL or has a type the runner
+   cannot pack (the old 4-bytes-per-field packing, which every float/int struct already used)."
+  (multiple-value-bind (rows total) (and members (%vad-struct-layout members))
+    (if (null rows)
+        d
+        (let ((fields (mapcar
+                       (lambda (f)
+                         (let ((row (find (getf f :field) rows :key #'first :test #'string-equal)))
+                           (unless row
+                             (error "VERIFY-AUTODIFF: struct ~a has no member ~a (members: ~{~a~^ ~})."
+                                    (getf d :name) (getf f :field) (mapcar #'first rows)))
+                           (destructuring-bind (name ftype offset index) row
+                             (declare (ignore name))
+                             (list* :ftype ftype :offset offset :grad-offset (* 4 index)
+                                    (loop for (k v) on f by #'cddr
+                                          unless (member k '(:ftype :offset :grad-offset))
+                                            append (list k v))))))
+                       (getf d :fields))))
+          (list* :fields fields :total-bytes total :grad-bytes (* 4 (length rows))
+                 (loop for (k v) on d by #'cddr
+                       unless (member k '(:fields :total-bytes :grad-bytes))
+                         append (list k v)))))))
 
 (defun %vad-desc-extents-strides (desc)
   "The described tensor's extents and compact row-major strides, in ELEMENT
@@ -1130,6 +1258,9 @@
                          ;; (NAME -> (:fwd PLAN :bwd PLAN)) from %vad-read-soa-layouts.
                          soas
                          soa-layouts
+                         ;; Endeavour 225 (BUG 202): by-value struct name -> its members
+                         ;; ((NAME . TYPE) ...), from %vad-read-struct-members.
+                         struct-members
                          ;; Endeavour 223: (NAME . N) when the output is a soa-vector.
                          output-soa
                          ;; Endeavour 223: :double when the output vector's elements are doubles.
@@ -1218,7 +1349,8 @@
                                       :fwd-prefix-args fwd-prefix-args
                                       :bwd-prefix-args bwd-prefix-args
                                       :soas soas
-                                      :soa-layouts soa-layouts)))
+                                      :soa-layouts soa-layouts
+                                      :struct-members struct-members)))
 
            (multiple-value-bind (ctx q) (runtime-init)
              (setf context ctx
@@ -1528,7 +1660,9 @@
                             (:int32
                              (push (cons fname :skipped) fd-rows)
                              (vlog "~&;   d/d~a: skipped (int field — no FD comparison)~%" fname))
-                            (:float
+                            ;; 225 (BUG 202): a 16-bit field is perturbed like a float one
+                            ;; (its packing encodes it); the spec's h= must be exact in it.
+                            ((:float :half :bfloat16)
                              (apply-primals fwd-kernel d h fname)
                              (%vad-zero-output queue output-buf output-vec-length)
                              (launch-kernel-1d queue fwd-kernel :group-size group-size :global-size group-count)
@@ -1612,12 +1746,17 @@
                             (loop for i from 0 below nbytes
                                   do (format *error-output* " ~2,'0X" (cffi:mem-aref raw :uint8 i)))
                             (format *error-output* "~%")))
+                        ;; 225 (BUG 202): by the member's place in the all-float shadow struct
+                        ;; (:grad-offset, from %vad-finalize-struct-desc) when the layout is known;
+                        ;; else the directive order, as before.
                         (loop for f in (getf d :fields)
                               for i from 0
                               do (push (cons (getf f :name)
                                              (read-float-vector-elem queue
                                                                      (getf d :grad-buffer)
-                                                                     i))
+                                                                     (if (getf f :grad-offset)
+                                                                         (floor (getf f :grad-offset) 4)
+                                                                         i)))
                                        ana-rows)))
                        ;; Endeavour 223: member m's gradient at element :perturb-i, from the
                        ;; S_ADJ soa-vector's layout -- a float or a double (checked by
@@ -1886,6 +2025,7 @@
           (:float (setf (cffi:mem-ref (cffi:inc-pointer data offset) :float)
                         (cl:float value 1.0)))
           (:int32 (setf (cffi:mem-ref (cffi:inc-pointer data offset) :int32) value))
+          ((:half :bfloat16) (%vad-pack-16bit data offset ftype value))   ; 225 (BUG 202)
           (t (error "l0-bind-struct-by-value-arg: unsupported ftype ~A" ftype)))))
     (check-ze (ze-kernel-set-argument-value kernel arg-index total-bytes data))))
 
@@ -2105,6 +2245,7 @@
            (:float (setf (cffi:mem-ref (cffi:inc-pointer b offset) :float)
                          (cl:float value 1.0)))
            (:int32 (setf (cffi:mem-ref (cffi:inc-pointer b offset) :int32) value))
+           ((:half :bfloat16) (%vad-pack-16bit b offset ftype value))   ; 225 (BUG 202)
            (t (error "cuda-bind-struct-by-value-arg: unsupported ftype ~A" ftype))))))))
 
 (defun cuda-bind-local-scratch-cell-arg (kernel base-index byte-size)

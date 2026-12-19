@@ -1194,3 +1194,17 @@
 
 (cffi:defcfun ("LLVMGetGlobalParent" llvm-get-global-parent) :pointer
   (global :pointer))
+
+;; (endeavour 225: compile-time constant tables -- fft!'s twiddles)
+(defcfun ("LLVMConstArray2" llvm-const-array2) :pointer
+  "A constant [LENGTH x ELEMENT-TYPE] array of the LENGTH constants at CONSTANT-VALS (an array of
+   LLVMValueRef).  Endeavour 225: the initializer of a compile-time table."
+  (element-type :pointer)
+  (constant-vals :pointer)
+  (length :uint64))
+
+;; (endeavour 225)
+(defcfun ("LLVMSetGlobalConstant" llvm-set-global-constant) :void
+  "Marks GLOBAL-VAR constant (IS-CONSTANT non-zero): its initializer never changes."
+  (global-var :pointer)
+  (is-constant :int))

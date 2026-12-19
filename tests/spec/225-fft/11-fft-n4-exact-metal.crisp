@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER ws: 10 16 -6 -2 -2 -4 2 -6
+;;
+;; Endeavour 225, step 3.  The smallest useful fft!: N = 4, exact.  The host fills zs[i] = {i, i};
+;; the kernel loads x[i] = (i+1) + (2i+1)i, i.e. re = 1 2 3 4, im = 1 3 5 7.
+;;   FFT(re) = 10, -2+2i, -2, -2-2i      FFT(im) = 16, -4+4i, -4, -4-4i
+;;   X = FFT(re) + i FFT(im) = 10+16i, -6-2i, -2-4i, 2-6i
+;; At N = 4 the only twiddles are 1 and -i, which are exact (design doc, FFT chapter,
+;; "Precision"), and every sum is a small integer, so the result is exact -- and chosen to
+;; have no zero, so no -0 can print.
+
+(def-kernel fft_n4_exact (zs &out ws)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector (complex float) 4))
+        (i (get-local-id 0)))
+    ;; Member by member: under --differentiate a whole struct element is not copied (224).
+    (set! (real~ tile i) (+ (real~ zs i) 1.0))
+    (set! (imag~ tile i) (+ (* 2.0 (imag~ zs i)) 1.0))
+    (fft! tile)
+    (set! (real~ ws i) (real~ tile i))
+    (set! (imag~ ws i) (imag~ tile i))))

@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0] zs.imag=[0.5 1.5 2.5 3.5 4.5 5.5 6.5 7.5] at.zs=2 output-vec=8 group=8 h=0.25 atol=5e-2 expect.zs.real=48.0 expect.zs.imag=40.0
+;;
+;; Endeavour 225, step 3 (D3, the semantic VJP).  Parseval: with :norm :backward,
+;; sum_k |X[k]|^2 = N sum_j |x[j]|^2, so d/dx[j] of sum |X|^2 is 2N x[j].  N = 8; at j = 2
+;; (re 3, im 2.5): 48 and 40.  The loss is quadratic, so central differences with h = 0.25 are
+;; exact up to rounding.
+
+(def-kernel fft_grad_parseval (zs &out p)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (i (get-local-id 0)))
+    ;; Member by member: under --differentiate a whole struct element is not copied (224).
+    (set! (real~ tile i) (real~ zs i))
+    (set! (imag~ tile i) (imag~ zs i))
+    (fft! tile)
+    (set! (~ p i) (+ (* (real~ tile i) (real~ tile i))
+                     (* (imag~ tile i) (imag~ tile i))))))

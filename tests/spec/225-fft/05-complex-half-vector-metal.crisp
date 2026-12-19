@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER ws: 0 -0 2 -0.5 4 -1 6 -1.5
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0] zs.imag=[0.5 1.5 2.5 3.5] at.zs=2 output-aos=ws:4 group=4 h=0.25 atol=1e-2 expect.zs.real=2.0 expect.zs.imag=-0.5
+;;
+;; Endeavour 225, step 0 (BUG 192).  A VECTOR of (complex half) in and out -- the storage step 4
+;; builds on.  The host struct for the template instance must declare uint16_t members, fill them
+;; encoded, and print them decoded.  zs element i is {i, i} (fill), so
+;; ws = {2 re, -im/2} = 0 -0  2 -0.5  4 -1  6 -1.5.  (-0.5 * 0 is IEEE -0: the sign bit survives
+;; the binary16 round trip, and the host prints it.)
+;;
+;; Members are read and written one at a time, widening to float and rounding back with to-half;
+;; the (complex half) arithmetic operators are step 4, not this one.
+;;
+;; Gradient: d sum(ws) / d re_i = 2 and d / d im_i = -0.5 (the shadow COMPLEX_HALF_ADJ is float,
+;; endeavour 163).  This spec once carried a skip under --differentiate on the guess that A|D of a
+;; (complex half) vector was a gap; it is not, and the check above passes on metal.
+
+(def-kernel cplx_half_vec (zs &out ws)
+  (declare #'((vector (complex half) :address-space :global :align :compact)
+              &out (vector (complex half) :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (real~ ws i) (to-half (* 2.0 (to-float (real~ zs i)))))
+    (set! (imag~ ws i) (to-half (* -0.5 (to-float (imag~ zs i)))))))

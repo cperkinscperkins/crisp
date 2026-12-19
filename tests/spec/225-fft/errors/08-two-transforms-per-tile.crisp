@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: ":batch greater than 1 is not supported yet"
+;;
+;; Endeavour 225, step 3 (D11).  :batch is named in the design so adding it later breaks nothing,
+;; but only :batch 1 is implemented: batch over the grid instead (17-fft-grid-batch-metal).
+;; Positive control: 17-fft-grid-batch-metal.
+
+(def-kernel e08 (zs &out ws)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 16))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ zs i))
+    (fft! tile :batch 2)
+    (set! (~ ws i) (~ tile i))))

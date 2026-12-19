@@ -806,7 +806,18 @@
    Returns a semantic-node (literal) if resolved, or NIL if not applicable.
 
    Fix: float values now return value-type 'float instead of 'quote.
-   Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access)."
+   Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access).
+   Endeavour 225 (BUG 206): first, a template struct's constructor before any instance of it
+   (%225-uninstantiated-template-constructor-p) is analyzed as a template function call."
+  ;; Endeavour 225 (BUG 206): (make-complex ...) in a kernel where nothing has instantiated
+  ;; (complex T) yet.  make-complex expands to MAKE-COMPLEX%DISPATCH, whose overloads exist only
+  ;; once an instance does, so analyze-expression's call cases fell through to "Unsupported form".
+  ;; Send it to analyze-function-call, whose type checker instantiates the template from the
+  ;; argument types (ensure-template-instantiation maps the %DISPATCH name back to the template).
+  (when (%225-uninstantiated-template-constructor-p op)
+    (log:debug "225: ~a before any instance of its template -- analyzing as a template call" op)
+    (return-from analyze-incomplete-type-accessor
+      (analyze-function-call op expr env context location)))
   (let ((op-name (symbol-name op)))
     (when (and (> (length op-name) 1) (alexandria:ends-with #\~ op-name))
           (let* ((member-name (intern (string-trim "~" op-name) (symbol-package op)))
@@ -1138,7 +1149,9 @@
 (defun analyze-scratch-tensor-expression (expr env context location)
   "Analyzes a (make-scratch-{vector,matrix,tensor} ...) expression.
    Stores canonical-list type in *implicit-arg-map* and size-expr in
-   *implicit-scratch-size-expr-map*."
+   *implicit-scratch-size-expr-map*.
+   Endeavour 225 (BUG 206): a template-struct element type is instantiated first.
+   Endeavour 225: a rank-1 tile with a literal length is recorded for fft! (%225-record-scratch-tile)."
   (declare (ignore env))
   (let* ((op (first expr))
          (args (rest expr)))
@@ -1149,6 +1162,10 @@
     (let ((canonical-spec (%scratch-tensor-canonical-spec op args)))
       (unless canonical-spec
         (error "Could not resolve type spec for ~a form: ~a" op expr))
+      ;; Endeavour 225 (BUG 206): a tile of a template struct, (complex float), may be the first use
+      ;; of that instance in the kernel; instantiate it now, as a parameter's type would be, or a
+      ;; member access on the tile (real~ tile i) is not recognized.
+      (%225-ensure-template-struct-instantiated (and (consp canonical-spec) (second canonical-spec)))
 
       ;; Register in *implicit-arg-map* if not already there (single-pass or two-pass pass 2).
       (let* ((fn-name (compiler-context-current-compiling-function context))
@@ -1164,7 +1181,12 @@
               (setf (gethash fn-name *implicit-arg-map*)
                     (list (cons implicit-name canonical-spec)))
               (when size-expr
-                (setf (gethash implicit-name *implicit-scratch-size-expr-map*) size-expr)))))
+                (setf (gethash implicit-name *implicit-scratch-size-expr-map*) size-expr))))
+        ;; Endeavour 225: remember a rank-1 tile's literal length for fft!.
+        (when (and (string-equal (symbol-name op) "MAKE-SCRATCH-VECTOR") (integerp size-expr)
+                   (consp canonical-spec))
+          (%225-record-scratch-tile context size-expr (second canonical-spec) :aos
+                                    (or (find-if #'keywordp (cddr canonical-spec)) :local))))
 
       (unless (valid-parameterized-type-p canonical-spec)
         (error "Failed to instantiate template for ~a (from ~a)" canonical-spec expr))
@@ -1797,7 +1819,9 @@
   "Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N
    elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.
    The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd
-   template leaves its accessors uncompiled)."
+   template leaves its accessors uncompiled).
+   Endeavour 225: the tile is recorded for fft! (%225-record-scratch-tile), after its inner
+   make-scratch-vector of ulong words recorded itself under the same binding."
   (destructuring-bind (struct addr n scratch-form) (rest expr)
     (let* ((head    (find-symbol "SOA-VECTOR" :crisp.compiler))
            (keys    (list :address-space addr :align :compact))
@@ -1815,7 +1839,8 @@
                                         ,(%soa-ulong-literal n) ,(%soa-ulong-literal n)
                                         ,(%soa-ulong-literal 1))))
       (log:debug "222: %soa-over-scratch ~s => ~s" spec form)
-      (analyze-expression form env context location))))
+      (prog1 (analyze-expression form env context location)
+        (%225-record-scratch-tile context n struct :soa addr)))))
 
 ;;;; ----------------------------------------------------------------------
 ;;;; Endeavour 224 -- complex numbers (folded from the overlay, 2026-12-16)
@@ -1837,3 +1862,34 @@
       (let ((*analysis-access-mode* :write))
         (%222-soa-member-access op member-name target-form obj-type
                                 env context (append location '(1)))))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %225-uninstantiated-template-constructor-p (op)
+  "Endeavour 225 (BUG 206): T when OP is MAKE-X%DISPATCH -- the constructor alias of struct template
+   X, which (make-x ...) expands to -- and no overload of it exists yet (no instance of X has been
+   made in this compilation), while X itself is a registered template.  Such a call is a template
+   instantiation waiting for its argument types, not an unknown form.
+   NIL when MAKE-X%DISPATCH is a MACRO: an INCOMPLETE template (a :c-t field with no default, 037/07's
+   fake-cell) installs it as one at partial instantiation, and analyze-expression macroexpands it
+   (the corpus caught the first version sending 037/07 to analyze-function-call)."
+  (and (symbolp op)
+       (alexandria:ends-with-subseq "%DISPATCH" (symbol-name op))
+       (null (macro-function op))
+       (null (gethash op *expression-analyzers*))
+       (null (gethash op *function-table*))
+       (let ((tname (%resolve-template-name op)))
+         (and tname (gethash tname *template-registry*) t))))
+
+(defun %225-record-scratch-tile (context n elem layout as)
+  "Endeavour 225: records the scratch tile being bound (the context's current binding name) in
+   *225-scratch-tiles*: N elements of ELEM, LAYOUT :aos or :soa, address space AS."
+  (let ((f (and context (compiler-context-current-compiling-function context)))
+        (b (and context (compiler-context-current-binding-name context))))
+    (when (and f b (integerp n))
+      (log:debug "225: scratch tile ~a in ~a: ~d x ~s (~(~a~), ~(~a~))" b f n elem layout as)
+      (setf (gethash (cons f b) *225-scratch-tiles*)
+            (list :n n :elem elem :layout layout :address-space as)))))

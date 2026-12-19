@@ -305,6 +305,9 @@
                                 (emit-includes stream)
                                 (emit-typedefs stream aliases)
                                 (emit-cuda-dvec-ostream-operators stream dvec-types)
+                                ;; 225 (BUG 192): the 16-bit helpers (shared with L0) come BEFORE
+                                ;; the structs, whose fill constructors and operator<< call them
+                                (%hoist-emit-16bit-helpers stream)
                                 (emit-structs stream (append (metacrisp-records data) (metacrisp-structs data)))
                                 (emit-helpers stream)
                                 (emit-main stream kernel-name ptx-path full-sig aliases
@@ -390,8 +393,9 @@
                     (format stream "    ~a ~a[~a];~%" elem-str member-name-str arr-size))
                   (let ((member-type-str
                           (cond
+                            ;; 225 (BUG 192): a 16-bit float is uint16_t, not `half`
                             ((symbolp member-type)
-                             (substitute #\_ #\- (string-downcase (symbol-name member-type))))
+                             (%hoist-scalar-member-cpp-type member-type))
                             ;; Endeavour 224: a template struct instance member, e.g. (COMPLEX FLOAT)
                             ((%hoist-instance-struct-name member-type)
                              (crisp-type-to-cpp-type member-type))
@@ -412,11 +416,17 @@
                       (unless first-member (format stream "        os << \" \";~%"))
                       (format stream "        for (int _i = 0; _i < ~a; _i++) {~%" arr-size)
                       (format stream "            if (_i > 0) os << \" \";~%")
-                      (format stream "            os << obj.~a[_i];~%" member-name-str)
+                      ;; 225 (BUG 192): a 16-bit element prints decoded
+                      (format stream "            os << ~a;~%"
+                              (%hoist-member-print-expr (%array-element-type member-type)
+                                                        (format nil "obj.~a[_i]" member-name-str)))
                       (format stream "        }~%"))
                     (progn
                       (unless first-member (format stream "        os << \" \";~%"))
-                      (format stream "        os << obj.~a;~%" member-name-str)))
+                      ;; 225 (BUG 192): a 16-bit member prints decoded
+                      (format stream "        os << ~a;~%"
+                              (%hoist-member-print-expr member-type
+                                                        (format nil "obj.~a" member-name-str)))))
                 (setf first-member nil))))
           (format stream "        return os;~%")
           (format stream "    }~%")
@@ -1374,7 +1384,10 @@ overrides the runtime SM-count query in the grid-size heuristic."
                     (lambda (ty) (let ((c (%soa-member-cpp-type (list :type ty))))
                                    (cond ((string-equal c "__half") "__float2half")
                                          ((string-equal c "__nv_bfloat16") "__float2bfloat16")
-                                         (t nil)))))
+                                         ;; 225 (BUG 192): a 16-bit member arrives as uint16_t, so
+                                         ;; the two cases above never fired and the fill wrote
+                                         ;; (uint16_t)_i bit patterns.  Encode it like L0 does.
+                                         (t (nth-value 0 (%hoist-16bit-float-codec ty)))))))
     (format stream "        CUDA_CHECK(cuMemcpyHtoD(~a, h, ~a));~%" ptr-var fp-var)
     (format stream "        delete[] h;~%")
     (format stream "    }~%")
@@ -2281,7 +2294,9 @@ overrides the runtime SM-count query in the grid-size heuristic."
         (format stream "        uint8_t* h = new uint8_t[~a];~%" size-var)
         (format stream "        CUDA_CHECK(cuMemcpyDtoH(h, ~a, ~a));~%" ptr size-var)
         (%soa-emit-print stream (getf alloc :base) "h" (getf alloc :soa-plan) (getf alloc :soa-n)
-                         name (lambda (ty) (%cuda-print-prefix (%soa-member-cpp-type (list :type ty)))))
+                         ;; 225 (BUG 192): a 16-bit member prints through its decoder
+                         name (lambda (ty) (or (nth-value 1 (%hoist-16bit-float-codec ty))
+                                               (%cuda-print-prefix (%soa-member-cpp-type (list :type ty))))))
         (format stream "        delete[] h;~%")
         (format stream "    }~%"))
       (let ((n (or count size-var)))

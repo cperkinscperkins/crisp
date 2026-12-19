@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "elements must be (complex T)"
+;;
+;; Endeavour 225, step 3.  A tile of float.  (A real-input FFT, rfft, is not here yet.)
+;; Positive control: 11-fft-n4-exact-metal.
+
+(def-kernel e04 (xs &out ys)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector float 8))
+        (i (get-local-id 0)))
+    (set! (~ tile i) (~ xs i))
+    (fft! tile)
+    (set! (~ ys i) (~ tile i))))

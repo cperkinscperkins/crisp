@@ -863,25 +863,37 @@
 (defun %223-scratch-soa-ctor-parts (form)
   "Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --
    (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion
-   (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL."
+   (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL.
+   Endeavour 225: also an AoS scratch tile of a struct, (make-scratch-vector S N [:address-space
+   AS]) (BUG 203), and S a template instance such as (complex float), returned as its instance
+   struct COMPLEX_FLOAT (BUG 204) -- %225-scratch-struct-name.  A make-scratch-vector of a scalar
+   is not a struct tile and stays NIL."
   (when (and (consp form) (symbolp (car form)) (car form))
     (let ((head (symbol-name (car form))))
       (cl:cond
-        ((and (string= head "MAKE-SCRATCH-SOA-VECTOR")
+        ((and (or (string= head "MAKE-SCRATCH-SOA-VECTOR")
+                  (string= head "MAKE-SCRATCH-VECTOR"))          ; 225: the AoS tile
               (consp (cdr form)) (consp (cddr form))
-              (symbolp (second form)) (integerp (third form)))
-         (let ((as (or (getf (cdddr form) :address-space) :local)))
-           (values (second form) (third form) as)))
+              (integerp (third form)))
+         (let ((struct (%225-scratch-struct-name (second form)))
+               (as (or (getf (cdddr form) :address-space) :local)))
+           (when struct
+             (log:debug "225: scratch tile ~s of ~s -> struct ~s" head (second form) struct)
+             (values struct (third form) as))))
         ((and (string= head "%SOA-OVER-SCRATCH")
               (= (length form) 5)
-              (symbolp (second form)) (keywordp (third form)) (integerp (fourth form)))
-         (values (second form) (fourth form) (third form)))
+              (keywordp (third form)) (integerp (fourth form)))
+         (let ((struct (%225-scratch-struct-name (second form))))
+           (when struct
+             (values struct (fourth form) (third form)))))
         (t nil)))))
 
 (defun %223-scratch-soa-uses-ok-p (tile struct binding body)
   "Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is
    an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A
-   member view (m~ TILE), a property, an argument or a bare use makes it NIL."
+   member view (m~ TILE), a property, an argument or a bare use makes it NIL.
+   Endeavour 225: (fft! TILE ..) and (ifft! TILE ..) are accepted too; the rewrite turns them into
+   (%225-fft-planar! TILE__REAL TILE__IMAG ..)."
   (labels ((member-access-p (x)
              (and (consp x) (consp (cdr x)) (eq (second x) tile) (consp (cddr x))
                   (symbolp (car x)) (car x)
@@ -889,12 +901,17 @@
                     (and (> (length aname) 1)
                          (cl:char= (cl:char aname (1- (length aname))) #\~)
                          (%soa-find-member struct (make-symbol (subseq aname 0 (1- (length aname)))))))))
+           (fft-p (x)
+             (and (consp x) (consp (cdr x)) (eq (second x) tile) (symbolp (car x)) (car x)
+                  (member (symbol-name (car x)) '("FFT!" "IFFT!") :test #'string=)))
            (ok (x)
              (cl:cond
                ((eq x tile) nil)
                ((atom x) t)
                ((eq x binding) t)
                ((member-access-p x) (every #'ok (cddr x)))
+               ;; Endeavour 225: (fft! TILE ..) / (ifft! TILE ..) -- rewritten to the planar form
+               ((fft-p x) (every #'ok (cddr x)))
                (t (loop for y on x
                         always (and (ok (car y))
                                     (or (listp (cdr y)) (not (eq (cdr y) tile)))))))))
@@ -904,9 +921,24 @@
   "Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of
    (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.
    The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in
-   place; (m~ TILE i ..) becomes (~ SYM_m i ..)."
+   place; (m~ TILE i ..) becomes (~ SYM_m i ..).
+   Endeavour 225: (fft! TILE ..) / (ifft! TILE ..) becomes the planar transform over the members'
+   vectors, (%225-fft-planar! SYM_real SYM_imag :inverse INV ..)."
   (cl:cond
     ((atom form) form)
+    ;; Endeavour 225: (fft! TILE . keys) -> (%225-fft-planar! TILE__REAL TILE__IMAG :inverse INV . keys).
+    ;; FIRST: the member-access clause below would take (fft! TILE :norm ..) for one.
+    ((and (consp (cdr form)) (symbolp (car form)) (car form)
+          (member (symbol-name (car form)) '("FFT!" "IFFT!") :test #'string=)
+          (find (second form) tiles :key #'second))
+     (let* ((entry (find (second form) tiles :key #'second))
+            (syms (sixth entry))
+            (re (cdr (assoc "REAL" syms :test #'string=)))
+            (im (cdr (assoc "IMAG" syms :test #'string=))))
+       (log:debug "225: ~s -> planar over ~s ~s" (car form) re im)
+       (list* (intern "%225-FFT-PLANAR!" :crisp-language) re im
+              :inverse (string= (symbol-name (car form)) "IFFT!")
+              (cddr form))))
     ;; (m~ TILE i ..)
     ((and (consp (cdr form)) (consp (cddr form)) (symbolp (car form)) (car form)
           (find (second form) tiles :key #'second))
@@ -1517,7 +1549,9 @@
         ((some (lambda (n) (%185-op-named-p op n))
                '("ASH" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "POPCOUNT" "FLOOR" "CEIL" "ROUND" "TO-SAT"
                  "SHIFT-LEFT" "SHIFT-RIGHT" "ROTATE-LEFT" "ROTATE-RIGHT"     ; endeavour 211
-                 "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"))                ; endeavour 212: a mask / a 0-1 int
+                 "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"                  ; endeavour 212: a mask / a 0-1 int
+                 "OP-BIT-REVERSE"                                       ; endeavour 225: a permuted integer
+                 "%225-CONST-TABLE-REF"))                               ; 225: a constant chosen by an integer
          t)
         (t nil)))))
 
@@ -3362,7 +3396,9 @@
   "The backward AST: one LET binding every adjoint the walk named (zeroed at its type) and the paired
    <var>_ADJ scratch for each make-scratch-* / make-register-tile binding, around BACKWARD-FORMS (which
    were pushed, so they are reversed here).  Then the Endeavour 146 ring-adjoint fixup, the
-   Endeavour 149 top-level primal replay, and dead-scratch pruning."
+   Endeavour 149 top-level primal replay, and dead-scratch pruning.
+   Endeavour 225 (BUG 209): also plans the replay of the top-level statements that fill a scratch
+   tile a top-level primal binding reads (*225-top-level-replay*, %225-plan-top-level-replay)."
   (let* ((typed-zero-for
           (lambda (orig-sym)
             (let* ((idx (position orig-sym inputs))
@@ -3415,6 +3451,11 @@
       ;; rebuild, and %ad-replay-finish refuses.  Applied to FINAL rather than to
       ;; RESULT so the ring-adjoint fixup has already run: replay is spliced into
       ;; the body of the same outer LET that fixup adds bindings to.
+      ;; Endeavour 225 (BUG 209): the TOP-LEVEL primal bindings that read a hand-filled scratch
+      ;; tile were never checked, so nothing asked for the fill to be replayed and the replayed
+      ;; read saw an empty tile.  Plan that replay now; %ad-assemble-primal-replay splices it into
+      ;; the primal replay LET at the point the fill ran in the forward.
+      (setf *225-top-level-replay* (%225-plan-top-level-replay flat-anf final))
       (%ad-prune-dead-scratch (%ad-replay-finish final flat-anf)))))
 
 
@@ -6530,7 +6571,15 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
                                    (when s (pushnew s acc)))))))
                      ((and op (string= op "FILL-TILE"))
                       (let ((dst (second f)))
-                        (when (symbolp dst) (pushnew dst acc)))))
+                        (when (symbolp dst) (pushnew dst acc))))
+                     ;; Endeavour 225: a transform rewrites its tile(s) in place -- the planar form
+                     ;; both of its vectors, fft! / ifft! its one tile.  Without this a replay slice
+                     ;; ended at the last set! and replayed UNtransformed values.
+                     ((and op (string= op "%225-FFT-PLANAR!"))
+                      (dolist (s (list (second f) (third f)))
+                        (when (and s (symbolp s)) (pushnew s acc))))
+                     ((and op (member op '("FFT!" "IFFT!") :test #'string=))
+                      (when (and (second f) (symbolp (second f))) (pushnew (second f) acc))))
                    ;; Descend into EVERY element, the head included.  Not (cdr f):
                    ;; a LET's binding list is itself a list whose CAR is the first
                    ;; binding, so skipping cars makes single-binding LETs -- which is
@@ -8469,7 +8518,9 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 (defun %224-sc-kind (e env)
   "Endeavour 224 scalarizer: when expression E is struct-valued, (values MEMBERS INSTANCE) --
    INSTANCE the struct instance symbol when known (it decides T when inlining); else NIL.
-   ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE)."
+   ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE).
+   (BUG 208: a make-S of a template with literal members, and a template call whose T its
+   arguments decide, now give their instance -- %208-sc-make-instance, %208-sc-bind-tparams.)"
   (cl:cond
     ((and e (symbolp e))
      (let ((b (cdr (assoc e env))))
@@ -8485,7 +8536,8 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
      (let* ((sname (subseq (symbol-name (car e)) 5))
             (s (or (find-symbol sname (symbol-package (car e))) (find-symbol sname :crisp-language))))
        (when (and s (or (%224-struct-template-p s) (%crisp-struct-type-p s)))
-         (values (%224-sc-members s) (and (not (%224-struct-template-p s)) s)))))
+         (values (%224-sc-members s)
+                 (if (%224-struct-template-p s) (%208-sc-make-instance s e) s)))))
     ((%224-sc-name= (car e) "IF")
      (multiple-value-bind (m s) (%224-sc-kind (third e) env)
        (if m (values m s) (%224-sc-kind (fourth e) env))))
@@ -8509,7 +8561,9 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
            (multiple-value-bind (fam members) (%224-sc-type-struct ret)
              (declare (ignore fam))
              (when members
-               (values members (second (find-if #'first kinds)))))))))))
+               (values members
+                       (or (second (find-if #'first kinds))
+                           (%208-sc-instance ret (%208-sc-bind-tparams td args env))))))))))))
 
 (defun %224-sc-operator-fn-for (e kinds)
   "Endeavour 224 scalarizer: the S-<word> function of operator form E whose operand KINDS are
@@ -8523,15 +8577,28 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 
 (defun %224-sc-let-env (bindings env)
   "Endeavour 224 scalarizer: ENV extended by LET BINDINGS -- each struct-valued 2-element binding
-   as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct)."
+   as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct).
+   (BUG 208: a multiple-value binding (n1 .. nk e) of a call returning struct values gives each
+   struct name its own entry, %208-sc-value-kinds; its scalar names shadow.)"
   (dolist (b bindings env)
-    (when (and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
-      (multiple-value-bind (members inst) (%224-sc-kind (second b) env)
-        (setf env (acons (first b)
-                         (and members (list* :members inst
-                                             (mapcar (lambda (m) (cons m (%224-sc-fresh (format nil "~a.~a" (first b) m))))
-                                                     members)))
-                         env))))))
+    (cl:cond
+      ((and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
+       (multiple-value-bind (members inst) (%224-sc-kind (second b) env)
+         (setf env (acons (first b)
+                          (and members (list* :members inst
+                                              (mapcar (lambda (m) (cons m (%224-sc-fresh (format nil "~a.~a" (first b) m))))
+                                                      members)))
+                          env))))
+      ((%208-sc-multi-binding-p b)
+       (let ((vk (%208-sc-value-kinds (car (last b)) env)))
+         (loop for name in (butlast b)
+               for k from 0
+               for kind = (nth k vk)
+               do (setf env (acons name
+                                   (and kind (list* :members (second kind)
+                                                    (mapcar (lambda (m) (cons m (%224-sc-fresh (format nil "~a.~a" name m))))
+                                                            (first kind))))
+                                   env))))))))
 
 (defun %224-sc-fold (e)
   "Endeavour 224 scalarizer: an arithmetic operator form with more than two operands folded left,
@@ -8550,7 +8617,8 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 (defun %224-sc-inline (f args env)
   "Endeavour 224 scalarizer: (f args..) with F a def-function template, as a LET binding fresh
    parameters to ARGS around F's body -- template params T bound to the struct arguments' element
-   type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is."
+   type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is.
+   (BUG 208: T is decided by %208-sc-bind-tparams, which also reads literal arguments.)"
   (let* ((td (%224-sc-template-fn f))
          (form (template-data-body td))
          (params (third form))
@@ -8559,17 +8627,7 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
          (tbind nil))
     (unless (= (length params) (length args))
       (%224-sc-give-up "~a takes ~d arguments, called with ~d" f (length params) (length args)))
-    ;; T from the arguments' instances: (complex T) against (COMPLEX FLOAT)
-    (multiple-value-bind (ptypes) (%224-sc-fn-signature td)
-      (loop for pt in ptypes
-            for a in args
-            do (multiple-value-bind (m inst) (%224-sc-kind a env)
-                 (when (and m inst (consp pt))
-                   (let ((u (ignore-errors (unmangle-template-struct-name inst))))
-                     (when (consp u)
-                       (loop for p in (rest pt) for v in (rest u)
-                             when (and (symbolp p) (member p tparams) (not (assoc p tbind)))
-                               do (push (cons p v) tbind))))))))
+    (setf tbind (%208-sc-bind-tparams td args env))
     (dolist (tp tparams)
       (unless (assoc tp tbind)
         (let ((d *224-sc-default-t*))
@@ -8620,23 +8678,48 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
   "Endeavour 224 scalarizer: LET BINDINGS rewritten -- a struct-valued (v e) becomes one binding per
    member, (v.m (proj e m)), in member order; the rest are scalarized.  ENV is before the LET, ENV2
    after (%224-sc-let-env, whose fresh member names are used).  Crisp's LET is sequential, so each
-   binding sees the ones before it: the projection of binding k uses the env up to k."
+   binding sees the ones before it: the projection of binding k uses the env up to k.
+   (BUG 208: a multiple-value binding (n1 .. nk e) whose E returns a struct value, or takes one,
+   becomes one binding per value -- per member for a struct value -- each projecting E
+   (%208-sc-proj-nth); E is inlined once per binding.  Before, the whole binding was scalarized as
+   if it were a call to n1.)"
   (let ((out nil) (cur env))
     (dolist (b bindings (nreverse out))
-      (if (and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
-          (let ((entry (assoc (first b) env2)))
-            (if (and entry (eq (second entry) :members))
-                (dolist (ms (cdddr entry))
-                  (push (list (cdr ms) (%224-sc-proj (second b) (car ms) cur)) out))
-                (push (list (first b) (%224-sc-scal (second b) cur)) out))
-            (setf cur (cons entry cur)))
-          (push (%224-sc-scal b cur) out)))))
+      (cl:cond
+        ((and (consp b) (symbolp (first b)) (consp (cdr b)) (null (cddr b)))
+         (let ((entry (assoc (first b) env2)))
+           (if (and entry (eq (second entry) :members))
+               (dolist (ms (cdddr entry))
+                 (push (list (cdr ms) (%224-sc-proj (second b) (car ms) cur)) out))
+               (push (list (first b) (%224-sc-scal (second b) cur)) out))
+           (setf cur (cons entry cur))))
+        ((%208-sc-multi-binding-p b)
+         (let* ((names (butlast b))
+                (e (car (last b)))
+                (entries (mapcar (lambda (n) (assoc n env2)) names)))
+           (if (or (some (lambda (en) (eq (second en) :members)) entries)
+                   (and (consp e) (some (lambda (a) (%224-sc-kind a cur)) (rest e))))
+               (progn
+                 (log:debug "208 scalarizer: multiple-value binding ~s projected per value" names)
+                 (loop for n in names
+                       for en in entries
+                       for k from 0
+                       do (if (and en (eq (second en) :members))
+                              (dolist (ms (cdddr en))
+                                (push (list (cdr ms) (%208-sc-proj-nth e k (car ms) cur)) out))
+                              (push (list n (%208-sc-proj-nth e k nil cur)) out))))
+               (push (append names (list (%224-sc-scal e cur))) out))
+           (dolist (en entries) (setf cur (cons en cur)))))
+        (t (push (%224-sc-scal b cur) out))))))
 
 (defun %224-scalarize-struct-values (body params types)
   "Endeavour 224 (D5): the backward pass's BODY with every struct value scalarized (see the section
    comment), or BODY unchanged when nothing in it is a struct value or something cannot be
    scalarized.  PARAMS / TYPES: the kernel's parameters and their (canonicalized) types; a by-value
-   struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z)."
+   struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z).
+   (BUG 208: it also runs when no parameter is a struct but the body builds struct values --
+   make-complex, (twiddle f) -- and their families join the parameters' for an operand of unknown
+   instance, %208-sc-body-families.)"
   (let* ((*224-sc-aos* (loop for p in params for ty in types
                              for parts = (and p (symbolp p) (%224-aos-parts ty))
                              when parts collect (cons p (first parts))))
@@ -8650,16 +8733,22 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
                     when (and (consp u) (%224-struct-template-p (first u)) (second u))
                       collect (second u))))
          (*224-sc-default-t* (and (= (length ts) 1) (first ts)))
-         (families (remove-duplicates (mapcar #'%224-sc-family instances)))
+         (body-families (%208-sc-body-families body))
+         (families (remove-duplicates (append (mapcar #'%224-sc-family instances) body-families)))
          (*224-sc-unknown-family* (if (= (length families) 1) (first families) :unknown))
          (*224-sc-counter* 0))
-    (if (null instances)
+    (when body-families
+      (log:debug "208 scalarizer: body builds ~s; families ~s" body-families families))
+    (if (and (null instances) (null body-families))
         body
         (let ((result (catch '%224-sc-give-up
                         (list (mapcar (lambda (f) (%224-sc-scal f struct-params)) body)))))
           (if result
               (progn (log:info "224: struct values scalarized for the backward pass") (first result))
-              body)))))
+              (progn
+                (when (null instances)
+                  (log:info "208: the body's struct values ~s could not be scalarized (debug log: why)" body-families))
+                body))))))
 
 (defun %224-sc-scal (form env)
   "Endeavour 224 scalarizer: FORM with its struct values scalarized (see the section comment).
@@ -8706,3 +8795,229 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
          (%224-sc-give-up "a struct is passed to (~a ..), which cannot be inlined" (car form)))
        (%224-sc-scal (%224-sc-inline fn (rest form) env) env)))
     (t (cons (car form) (mapcar (lambda (f) (%224-sc-scal f env)) (rest form))))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %225-scratch-struct-name (type)
+  "Endeavour 225 (BUGs 203, 204): the def-struct symbol a scratch tile of element TYPE holds -- TYPE
+   itself when it names a struct, or the instance struct (COMPLEX_FLOAT) of a template instance
+   such as (complex float), instantiated on demand (BUG 206) -- or NIL when TYPE is not a struct
+   (float, ulong, :match-workgroup-size, ...)."
+  (cl:cond
+    ((and (symbolp type) type (not (keywordp type))
+          (ignore-errors (find-struct-definition-by-name type)))
+     type)
+    ((and (consp type) (symbolp (first type))
+          (ignore-errors (%template-struct-type-spec-p type)))
+     (%225-ensure-template-struct-instantiated type)
+     (let ((m (ignore-errors (mangle-template-struct-name (first type) (rest type)))))
+       (and m (ignore-errors (find-struct-definition-by-name m)) m)))
+    (t nil)))
+
+(defun %225-fft-vjp (form ctx)
+  "Endeavour 225 (D3): the VJP of (%225-fft-planar! RE IM :inverse INV :norm NORM) -- the same planar
+   transform on the adjoint vectors RE_ADJ / IM_ADJ, with :inverse flipped and the scale kept: a
+   transform s F (F the DFT matrix) has the backward s F^H, and F^H is the inverse transform without
+   its 1/N.  So :backward <-> :forward swap (fft! :backward, scale 1, goes back by the unnormalized
+   inverse, ifft! :forward), and :ortho / :none stay.  Linear: no primal value is needed.  The
+   transform's own entry and exit barriers order it against the adjoint scatters around it."
+  (declare (ignore ctx))
+  (destructuring-bind (op re im &key inverse (norm :backward)) form
+    (let ((adj (lambda (s) (intern (format nil "~A_ADJ" (symbol-name s)) (symbol-package s))))
+          (bnorm (ecase norm (:backward :forward) (:forward :backward) (:ortho :ortho) (:none :none))))
+      (log:debug "225: VJP of ~:[fft~;ifft~] ~(~a~) -> ~:[fft~;ifft~] ~(~a~) on ~a_ADJ / ~a_ADJ"
+                 inverse norm (not inverse) bnorm re im)
+      (list op (funcall adj re) (funcall adj im) :inverse (not inverse) :norm bnorm))))
+
+(register-vjp "%225-FFT-PLANAR!" '%225-fft-vjp)
+
+(defun %225-plan-top-level-replay (flat-anf backward)
+  "Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal
+   replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,
+   and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice
+   and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist
+   ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first."
+  (let* ((binding-p (lambda (f) (and (consp f) (= (length f) 2) (symbolp (car f)) (car f)
+                                     (not (member (symbol-name (car f)) '("FFT!" "IFFT!" "SET!")
+                                                  :test #'string=)))))
+         (tiles (remove-duplicates
+                 (loop for f in flat-anf
+                       for v = (and (funcall binding-p f) (second f))
+                       when (and v (%ad-tile-read-p v)
+                                 *ad-scratch-syms* (gethash (second v) *ad-scratch-syms*)
+                                 (null (assoc (second v) *ad-tile-src-map*))
+                                 (%vjp-form-mentions-any-p backward (list (first f))))
+                         collect (second v))))
+         (slice (and tiles (%ad-replay-slice flat-anf tiles))))
+    (when slice
+      (%ad-replay-check-safe slice tiles)
+      (log:debug "225 (BUG 209): top-level primal replay of ~d statement(s) to refill ~a" (length slice) tiles)
+      (loop for stmt in slice
+            for pos = (position stmt flat-anf :test #'eq)
+            collect (cons (loop for k from (1- pos) downto 0
+                                for f = (nth k flat-anf)
+                                when (funcall binding-p f) collect (car f))
+                          stmt)))))
+
+(defun %208-sc-literal-type (e)
+  "BUG 208 scalarizer: the Crisp type of literal E -- an unsuffixed float FLOAT, an integer INT, a
+   suffixed literal (1.0d, 5ul ..) its suffix's type -- or NIL when E is not a literal."
+  (cl:cond
+    ((floatp e) 'float)
+    ((integerp e) 'int)
+    ((and e (symbolp e) (not (keywordp e)) (digit-char-p (cl:char (symbol-name e) 0)))
+     (let ((lit (ignore-errors (%try-parse-typed-literal e nil))))
+       (and lit (semantic-literal-p lit) (semantic-literal-value-type lit))))
+    ((and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "-") (= (length e) 2))
+     (%208-sc-literal-type (second e)))
+    (t nil)))
+
+(defun %208-sc-fn-return-types (td)
+  "BUG 208 scalarizer: every return type of def-function template TD, from its
+   (declare #'(types.. => r1 r2 ..)); NIL when it declares none."
+  (let* ((body (cdddr (template-data-body td)))
+         (d (find-if (lambda (f) (and (consp f) (%224-sc-name= (car f) "DECLARE"))) body))
+         (spec (and d (second d)))
+         (inner (and (consp spec) (member (car spec) '(function cl:function)) (second spec)))
+         (arrow (and (listp inner) (position-if (lambda (x) (%224-sc-name= x "=>")) inner))))
+    (and arrow (subseq inner (1+ arrow)))))
+
+(defun %208-sc-bind-tparams (td args env)
+  "BUG 208 scalarizer: an alist template parameter -> type for a call of def-function template TD
+   on ARGS.  A struct argument of known instance decides the parameters of its declared type
+   ((complex T) against COMPLEX_FLOAT: T = float).  A parameter no such argument decides is taken
+   from literal arguments when EVERY argument whose declared type mentions it is a literal of one
+   type -- (twiddle 0.25): T = float, the instance the forward pass builds.  A non-literal operand
+   would decide it in the forward pass (a literal takes the type of the operand it meets), so then
+   it stays unbound."
+  (let ((tparams (template-data-parameters td))
+        (tbind nil))
+    (multiple-value-bind (ptypes) (%224-sc-fn-signature td)
+      (loop for pt in ptypes
+            for a in args
+            do (multiple-value-bind (m inst) (%224-sc-kind a env)
+                 (when (and m inst (consp pt))
+                   (let ((u (ignore-errors (unmangle-template-struct-name inst))))
+                     (when (consp u)
+                       (loop for p in (rest pt) for v in (rest u)
+                             when (and (symbolp p) (member p tparams) (not (assoc p tbind)))
+                               do (push (cons p v) tbind)))))))
+      (dolist (tp tparams)
+        (unless (assoc tp tbind)
+          (let* ((uses (loop for pt in ptypes for a in args
+                             when (%223-tree-mentions-p tp pt) collect (cons pt a)))
+                 (lits (mapcar (lambda (u) (and (eq (car u) tp) (%208-sc-literal-type (cdr u)))) uses)))
+            (when (and uses (every #'identity lits) (null (cdr (remove-duplicates lits))))
+              (push (cons tp (first lits)) tbind))))))
+    (log:debug "208 scalarizer: template parameters of ~a from ~s: ~s" (template-data-name td) args tbind)
+    tbind))
+
+(defun %208-sc-instance (type tbind)
+  "BUG 208 scalarizer: the struct instance symbol of declared TYPE ((complex T)) once TBIND binds
+   its template parameters (COMPLEX_FLOAT), instantiated on demand; NIL when TYPE is not a struct
+   template instance or a parameter is unbound."
+  (when (and (consp type) (symbolp (first type)) (%224-struct-template-p (first type))
+             ;; every parameter bound: an unbound T must not instantiate COMPLEX_T
+             (every (lambda (p) (assoc p tbind)) (rest type)))
+    (let* ((concrete (sublis tbind type))
+           (inst (ignore-errors (%224-canonicalize-instance-types concrete))))
+      (and inst (symbolp inst) (%crisp-struct-type-p inst) inst))))
+
+(defun %208-sc-make-instance (s e)
+  "BUG 208 scalarizer: the instance of (make-S :m v ..) E for a ONE-parameter struct template S when
+   every member value is a literal of one type ((make-complex :real 1.0 :imag 2.0): COMPLEX_FLOAT);
+   else NIL (a non-literal member decides T in the forward pass)."
+  (let* ((tds (gethash s *template-registry*))
+         (td (find-if (lambda (td) (let ((b (template-data-body td)))
+                                     (and (consp b) (%224-sc-name= (car b) "DEF-STRUCT"))))
+                      tds))
+         (vals (loop for (k v) on (rest e) by #'cddr when (keywordp k) collect v))
+         (types (mapcar #'%208-sc-literal-type vals)))
+    (when (and td (= (length (template-data-parameters td)) 1) vals
+               (every #'identity types) (null (cdr (remove-duplicates types))))
+      (%208-sc-instance (list s (first (template-data-parameters td)))
+                        (list (cons (first (template-data-parameters td)) (first types)))))))
+
+(defun %208-sc-value-kinds (e env)
+  "BUG 208 scalarizer: for a call E of a template function (or struct operator) returning SEVERAL
+   values, one entry per value -- (MEMBERS INSTANCE) for a struct value, NIL for a scalar; NIL when E
+   is not such a call."
+  (when (and (consp e) (symbolp (car e)))
+    (let* ((kinds (mapcar (lambda (a) (multiple-value-list (%224-sc-kind a env))) (rest e)))
+           (fn (if (and (assoc (symbol-name (car e)) *224-struct-operator-words* :test #'string=)
+                        (some #'first kinds))
+                   (%224-sc-operator-fn-for e kinds)
+                   (car e)))
+           (td (and fn (%224-sc-template-fn fn)))
+           (rets (and td (%208-sc-fn-return-types td))))
+      (when (cdr rets)
+        (let ((tbind (%208-sc-bind-tparams td (rest e) env)))
+          (mapcar (lambda (r)
+                    (multiple-value-bind (fam members) (%224-sc-type-struct r)
+                      (declare (ignore fam))
+                      (and members (list members (%208-sc-instance r tbind)))))
+                  rets))))))
+
+(defun %208-sc-multi-binding-p (b)
+  "BUG 208 scalarizer: T when LET binding B binds several names to one expression (n1 .. nk e)."
+  (and (consp b) (consp (cdr b)) (consp (cddr b))
+       (every #'symbolp (butlast b))))
+
+(defun %208-sc-proj-nth (e k m env)
+  "BUG 208 scalarizer: a scalar expression for value K of multiple-value expression E -- member M of
+   it when M is non-NIL (a struct value), the value itself when M is NIL.  E is a (return ..), a LET
+   or IF around one, or a template function / struct operator call, inlined."
+  (cl:cond
+    ((and (consp e) (%224-sc-name= (car e) "RETURN"))
+     (let ((v (nth (1+ k) e)))
+       (unless (cdr e) (%224-sc-give-up "(return) has no value ~d" k))
+       (if m (%224-sc-proj v m env) (%224-sc-scal v env))))
+    ((and (consp e) (%224-sc-name= (car e) "LET"))
+     (let ((env2 (%224-sc-let-env (second e) env)))
+       `(,(car e) ,(%224-sc-bindings (second e) env env2)
+         ,@(mapcar (lambda (f) (%224-sc-scal f env2)) (butlast (cddr e)))
+         ,(%208-sc-proj-nth (car (last e)) k m env2))))
+    ((and (consp e) (%224-sc-name= (car e) "IF"))
+     `(,(car e) ,(%224-sc-scal (second e) env) ,(%208-sc-proj-nth (third e) k m env)
+       ,(%208-sc-proj-nth (fourth e) k m env)))
+    ((and (consp e) (symbolp (car e)))
+     (let* ((kinds (mapcar (lambda (a) (multiple-value-list (%224-sc-kind a env))) (rest e)))
+            (fn (if (and (assoc (symbol-name (car e)) *224-struct-operator-words* :test #'string=)
+                         (some #'first kinds))
+                    (%224-sc-operator-fn-for e kinds)
+                    (car e))))
+       (unless (and fn (%224-sc-template-fn fn))
+         (%224-sc-give-up "cannot inline (~a ..) for its value ~d" (car e) k))
+       (%208-sc-proj-nth (%224-sc-inline fn (rest e) env) k m env)))
+    (t (%224-sc-give-up "value ~d of ~s" k e))))
+
+(defun %208-sc-body-families (body)
+  "BUG 208 scalarizer: the struct families BODY builds values of -- S for each (make-S ..) of a
+   struct or struct template, and the family of every struct a called def-function template
+   returns.  The scalarizer runs when this is non-empty, and an operand of unknown instance takes
+   the family when there is exactly one."
+  (let ((fams nil))
+    (labels ((walk (x)
+               (when (and (consp x) (symbolp (car x)))
+                 (let ((n (symbol-name (car x))))
+                   (cl:cond
+                     ((member n '("QUOTE" "DECLARE" "FUNCTION") :test #'string-equal)
+                      (return-from walk nil))
+                     ((and (> (length n) 5) (string-equal "MAKE-" (subseq n 0 5)))
+                      (let ((s (or (find-symbol (subseq n 5) (symbol-package (car x)))
+                                   (find-symbol (subseq n 5) :crisp-language))))
+                        (when (and s (or (%224-struct-template-p s) (%crisp-struct-type-p s)))
+                          (pushnew s fams))))
+                     (t
+                      (let ((td (%224-sc-template-fn (car x))))
+                        (when td
+                          (dolist (r (%208-sc-fn-return-types td))
+                            (let ((f (%224-sc-type-struct r)))
+                              (when f (pushnew (if (consp r) (first r) f) fams))))))))))
+               (when (consp x)
+                 (loop for y on x while (consp y) do (walk (car y))))))
+      (walk body))
+    fams))

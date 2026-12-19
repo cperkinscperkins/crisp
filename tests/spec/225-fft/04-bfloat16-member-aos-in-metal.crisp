@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 0 1 4 9
+;; VERIFY-AUTODIFF: aos=sv sv.x=[1.0 2.0 3.0 4.0] sv.b=[0.5 1.5 2.5 3.5] at.sv=2 output-vec=4 group=4 h=0.25 atol=1e-2 expect.sv.x=2.5 expect.sv.b=3.0
+;;
+;; Endeavour 225, step 0 (BUG 192).  01's case with a BFLOAT16 member: the host fill must encode
+;; bf16 (not binary16, not a bit pattern).  0..3 and 0.5..3.5 are exact in bf16.
+
+(def-struct bsample (x float) (b bfloat16))
+
+(def-kernel bf16_aos_in (sv &out out)
+  (declare #'((vector bsample :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ out i) (* (x~ sv i) (to-float (b~ sv i))))))

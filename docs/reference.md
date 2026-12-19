@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-17T06:12:31.054701Z
+Generated on 2026-12-19T09:38:37.711640Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -2902,7 +2902,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ---
 ### DEFUN `%185-REGISTER-MATH-OP-ANALYZERS`
 
-  > Registers analyze-185-math-op under every *185-math-op-names* name, in both :crisp-language  >    and :crisp.compiler.  Called from register-ops-analyzers.  >    Endeavour 211: also analyze-211-shift-op under every *211-shift-op-names* name.  >    Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name.
+  > Registers analyze-185-math-op under every *185-math-op-names* name, in both :crisp-language  >    and :crisp.compiler.  Called from register-ops-analyzers.  >    Endeavour 211: also analyze-211-shift-op under every *211-shift-op-names* name.  >    Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name.  >    Endeavour 225: also analyze-225-bit-reverse under OP-BIT-REVERSE, and analyze-225-const-table-ref  >    under %225-CONST-TABLE-REF, and analyze-225-fft under FFT! / IFFT!.
 
 
 ---
@@ -3802,6 +3802,156 @@ Generated on 2026-12-17T06:12:31.054701Z
 
 
 ---
+### DEFVAR `*225-SCRATCH-TILES*`
+
+  > Endeavour 225: (FUNCTION . TILE-SYMBOL) -> plist (:n N :elem ELEM-TYPE :layout :aos|:soa  >    :address-space AS) for each scratch tile a function binds, recorded by the scratch analyzers.  >    fft! reads its tile's compile-time length here: a scratch tile's TYPE does not carry it.
+
+
+---
+### DEFVAR `*225-FFT-COUNTER*`
+
+  > Endeavour 225: fresh-name counter for fft! expansions.
+
+
+---
+### DEFVAR `*225-SCAN-SOA-TILES*`
+
+  > Endeavour 225 step 4: Pass 1's record of the scratch SOA tiles, (fn . binding) -> (STRUCT-TYPE N),  >    from (%soa-over-scratch STRUCT-TYPE AS N storage).  *scratch-tile-dims* sees only an soa tile's  >    ulong words, not its element type.
+
+
+---
+### DEFPARAMETER `*225-FFT-MAX-RADIX*`
+
+  > Endeavour 225: the largest radix fft! fuses its radix-2 stages into (8, 4 or 2).  A radix-2^r group  >    keeps 2^r elements per thread in registers through r stages with one barrier, where radix 2 takes r  >    barriers.  Was 2 while BUG 210 (a non-convergent barrier, duplicated by SimplifyCFG) made fused  >    stages miscompute on the BMG.
+
+
+---
+### DEFUN `ANALYZE-225-BIT-REVERSE`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 225 (step 2): (op-bit-reverse x) -- the bits of integer X in reverse order (bit 0 swaps  >    with the top bit), the result of X's own type.  ONE instruction: llvm.bitreverse, which is PTX  >    brev.b32 / brev.b64 and SPIR-V OpBitReverse.  The radix-2 FFT's bit-reversed index of i over  >    B bits is (shift-right (op-bit-reverse i) (- width B)) -- the prelude's reverse-index.
+
+
+---
+### DEFUN `%225-CL`
+- **Args**: `(NAME)`
+
+  > Endeavour 225: the crisp-language symbol NAME -- the package user Crisp, and so generated Crisp, is  >    read in.
+
+
+---
+### DEFUN `%225-UL`
+- **Args**: `(N)`
+
+  > Endeavour 225: the Crisp ulong literal N (the symbol 5UL).
+
+
+---
+### DEFUN `%225-REAL-LITERAL`
+- **Args**: `(X TYPE)`
+
+  > Endeavour 225: the Crisp literal of real X as TYPE: a single-float for float, a D literal (read as  >    a full double since BUG 205) for double.
+
+
+---
+### DEFUN `%225-TWIDDLE-TABLES`
+- **Args**: `(N INVERSE)`
+
+  > Endeavour 225: two lists of N/2 doubles, the real and imaginary parts of w^k, k = 0 .. N/2-1, where  >    w = e^(-2 pi i/N) (or e^(+2 pi i/N) when INVERSE).  Computed in double; EXACT at the quarter turns  >    (k = 0 and k = N/4), where the rounded cos / sin would leave a 6e-17 residue.
+
+
+---
+### DEFUN `%225-FFT-SCALE`
+- **Args**: `(N NORM INVERSE)`
+
+  > Endeavour 225: the scale of the transform (design doc, FFT chapter, "Conventions"): for fft!  >    :backward 1, :ortho 1/sqrt(N), :forward 1/N, :none 1; ifft! :backward 1/N, :ortho 1/sqrt(N),  >    :forward 1, :none 1.
+
+
+---
+### DEFUN `ANALYZE-225-CONST-TABLE-REF`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 225: (%225-const-table-ref i v0 v1 ...) -- element I (a ulong) of the table of the  >    float or double LITERALS v0 v1 ..., stored as an initialized constant in the target's constant  >    address space (PTX .const, SPIR-V UniformConstant).  Internal: fft!'s twiddle tables are the user.  >    Also (%225-const-table-ref i :float|:double NAME x0 x1 ...): the x are raw Lisp reals made into  >    literals of that type here (a double keeps full precision), and NAME (a string) is the global's  >    name, so every reference to one table shares one global.
+
+
+---
+### DEFUN `%225-DECLARED-LOCAL-SIZE`
+- **Args**: `(CONTEXT)`
+
+  > Endeavour 225: the kernel's literal (local-size :set-to W) thread count, as %208-declared-local-size  >    gives it -- or, while a BACKWARD kernel NAME_GRAD is analyzed, its forward kernel NAME's: the  >    backward kernel's dispatch declarations are stored only after its body is analyzed, and it  >    launches with the forward's geometry (the metacrisp of both says so).  NIL when unknown.
+
+
+---
+### DEFUN `%225-FFT-STAGE-PLAN`
+- **Args**: `(LOG2N MAX-R)`
+
+  > Endeavour 225: how the LOG2N radix-2 stages are grouped into fused stages, as a list of stage  >    counts (each 1 .. MAX-R, MAX-R = log2 of *225-fft-max-radix*).  As many groups of MAX-R as fit; a  >    remainder of 1 borrows from the last full group so no fused stage is a lone radix-2 unless N = 2  >    or MAX-R is 1: 10 stages at radix 8 are 3 3 2 2, not 3 3 3 1.
+
+
+---
+### DEFUN `%225-FFT-EXCHANGE-NAME`
+- **Args**: `(TILE)`
+
+  > Endeavour 225 step 4: the DETERMINISTIC binding name of TILE's fp32 exchange buffer,  >    <TILE>-FFT-EXCHANGE in TILE's package.  Pass 1 and analysis must build the same name: codegen finds  >    the implicit parameter by rebuilding <binding>_FROM_<fn>_<n>.
+
+
+---
+### DEFUN `%225-16BIT-REAL-P`
+- **Args**: `(TYPE)`
+
+  > Endeavour 225 step 4: T if TYPE (a symbol, any package) names half or bfloat16.
+
+
+---
+### DEFUN `%225-SCAN-16BIT-ELEMENT-P`
+- **Args**: `(ELEM)`
+
+  > Endeavour 225 step 4 (Pass 1): T if a scratch tile's element type ELEM is 16-bit -- HALF /  >    BFLOAT16 itself (a planar part), (COMPLEX HALF) / (COMPLEX BFLOAT16), or the instance struct  >    COMPLEX_HALF / COMPLEX_BFLOAT16.
+
+
+---
+### DEFUN `%225-FFT-EXCHANGE-LET`
+- **Args**: `(XCH N BODY)`
+
+  > Endeavour 225 step 4: (let ((XCH (make-scratch-vector float 2N))) BODY) -- the one form both Pass 1  >    (with BODY nil) and analysis use, so they register and find the same scratch.
+
+
+---
+### DEFUN `%225-FFT-WITH-EXCHANGE`
+- **Args**: `(TILE N W TYPE INVERSE SCALE RE-ACC IM-ACC)`
+
+  > Endeavour 225 step 4: the transform of TILE (%225-fft-expansion).  A 16-bit TYPE (half / bfloat16)  >    computes in fp32 through the exchange buffer <TILE>-FFT-EXCHANGE bound around it  >    (%225-fft-exchange-let); the tile is read once (converted up) and written once (rounded to TYPE).
+
+
+---
+### DEFUN `%225-SCAN-FFT-EXCHANGE`
+- **Args**: `(OP ARGS)`
+
+  > Endeavour 225 step 4 (Pass 1): when (OP . ARGS) -- fft!, ifft! or %225-fft-planar! -- transforms a  >    16-bit tile, scan the exchange buffer's LET (%225-fft-exchange-let) so Pass 1 registers it as an  >    implicit scratch parameter, exactly where analysis will bind it.
+
+
+---
+### DEFUN `%225-FFT-EXPANSION`
+- **Args**: `(TILE N W TYPE INVERSE SCALE RE-ACC IM-ACC &KEY XCH STORE-TYPE)`
+
+  > Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads  >    (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of  >    the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the  >    place (the planar form's (~ re-tile i)).  Natural-order output.  >      sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at  >      radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is  >      the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),  >      loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of  >      m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.  >    The groups of one fused stage are disjoint, so a thread reads and writes its own group with no  >    barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The  >    twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer  >    makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan).  >    Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds  >    STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute  >    into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through  >    (to-<store-type> ...): the only rounding to 16 bits is that final store.
+
+
+---
+### DEFUN `ANALYZE-225-FFT`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 225 (step 3): (fft! tile &key (norm :backward) (batch 1)) and (ifft! tile ...).  Checks  >    the tile and the workgroup (each refusal says what to write -- design doc, FFT chapter, "Limits  >    and refusals"), then analyzes the generated in-place radix-2 transform (%225-fft-expansion).  >    Every thread of the workgroup must reach it: the expansion's barriers enforce that through the  >    existing barrier rule.  >    Step 4: a (complex half) / (complex bfloat16) tile computes in fp32 through a compiler-owned  >    exchange buffer (%225-fft-with-exchange; Pass 1 registers it, %225-scan-fft).
+
+
+---
+### DEFUN `ANALYZE-225-FFT-PLANAR`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 225 (step 3, A|D): (%225-fft-planar! RE IM &key inverse (norm :backward)) -- the transform of  >    the complex tile held as two scratch VECTORS, RE (real parts) and IM (imaginary parts), in place.  >    Internal: --differentiate's per-member split of a complex scratch tile (%223-rewrite-scratch-soa)  >    writes it in place of (fft! tile), and its VJP (registered below) is itself one of these on the  >    adjoint vectors.  Same expansion as fft!, through (~ RE i) / (~ IM i).  >    Step 4: half / bfloat16 vectors go through the fp32 exchange buffer (%225-fft-with-exchange).
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\structs.lisp`
 
 ### DEFUN `GET-ARRAY-ELEMENT-TYPE`
@@ -3940,7 +4090,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `ANALYZE-INCOMPLETE-TYPE-ACCESSOR`
 - **Args**: `(OP EXPR ENV CONTEXT LOCATION)`
 
-  > Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).  >    Returns a semantic-node (literal) if resolved, or NIL if not applicable.  >   >    Fix: float values now return value-type 'float instead of 'quote.  >    Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access).
+  > Attempts to resolve a call like (color~ obj) where obj is (shirt :color :blue).  >    Returns a semantic-node (literal) if resolved, or NIL if not applicable.  >   >    Fix: float values now return value-type 'float instead of 'quote.  >    Endeavour 222: (m~ sv [i]) on a soa-vector is a member access (%222-soa-member-access).  >    Endeavour 225 (BUG 206): first, a template struct's constructor before any instance of it  >    (%225-uninstantiated-template-constructor-p) is analyzed as a template function call.
 
 
 ---
@@ -4010,7 +4160,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `ANALYZE-SCRATCH-TENSOR-EXPRESSION`
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
-  > Analyzes a (make-scratch-{vector,matrix,tensor} ...) expression.  >    Stores canonical-list type in *implicit-arg-map* and size-expr in  >    *implicit-scratch-size-expr-map*.
+  > Analyzes a (make-scratch-{vector,matrix,tensor} ...) expression.  >    Stores canonical-list type in *implicit-arg-map* and size-expr in  >    *implicit-scratch-size-expr-map*.  >    Endeavour 225 (BUG 206): a template-struct element type is instantiated first.  >    Endeavour 225: a rank-1 tile with a literal length is recorded for fft! (%225-record-scratch-tile).
 
 
 ---
@@ -4219,7 +4369,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `ANALYZE-%SOA-OVER-SCRATCH-EXPRESSION`
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
-  > Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N  >    elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.  >    The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd  >    template leaves its accessors uncompiled).
+  > Endeavour 222: (%soa-over-scratch S addr n scratch-form) -- the compact soa-vector of N  >    elements of S over SCRATCH-FORM's storage.  Written by make-scratch-soa-vector only.  >    The soa-vector type is instantiated through the compiler first (step 4's lesson: an eval'd  >    template leaves its accessors uncompiled).  >    Endeavour 225: the tile is recorded for fft! (%225-record-scratch-tile), after its inner  >    make-scratch-vector of ulong words recorded itself under the same binding.
 
 
 ---
@@ -4227,6 +4377,20 @@ Generated on 2026-12-17T06:12:31.054701Z
 - **Args**: `(OP ARG-NODES TARGET-FORM ENV CONTEXT LOCATION)`
 
   > Endeavour 224 (BUG 193): when TARGET-FORM is (m~ sv i) -- ARG-NODES its two analyzed  >    arguments -- and SV is a soa-vector whose element struct has a member M, analyzes the target in  >    :write mode through %222-soa-member-access and returns that node (an aref of the member's  >    field view).  Returns NIL for anything else, so set! carries on as before.
+
+
+---
+### DEFUN `%225-UNINSTANTIATED-TEMPLATE-CONSTRUCTOR-P`
+- **Args**: `(OP)`
+
+  > Endeavour 225 (BUG 206): T when OP is MAKE-X%DISPATCH -- the constructor alias of struct template  >    X, which (make-x ...) expands to -- and no overload of it exists yet (no instance of X has been  >    made in this compilation), while X itself is a registered template.  Such a call is a template  >    instantiation waiting for its argument types, not an unknown form.  >    NIL when MAKE-X%DISPATCH is a MACRO: an INCOMPLETE template (a :c-t field with no default, 037/07's  >    fake-cell) installs it as one at partial instantiation, and analyze-expression macroexpands it  >    (the corpus caught the first version sending 037/07 to analyze-function-call).
+
+
+---
+### DEFUN `%225-RECORD-SCRATCH-TILE`
+- **Args**: `(CONTEXT N ELEM LAYOUT AS)`
+
+  > Endeavour 225: records the scratch tile being bound (the context's current binding name) in  >    *225-scratch-tiles*: N elements of ELEM, LAYOUT :aos or :soa, address space AS.
 
 
 ---
@@ -5001,21 +5165,21 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%223-SCRATCH-SOA-CTOR-PARTS`
 - **Args**: `(FORM)`
 
-  > Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --  >    (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion  >    (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL.
+  > Endeavour 223: (values STRUCT N ADDRESS-SPACE) when FORM constructs a scratch soa-vector --  >    (make-scratch-soa-vector S N [:address-space AS]) as written, or its expansion  >    (%soa-over-scratch S AS N (make-scratch-vector ..)) -- with N an integer.  Otherwise NIL.  >    Endeavour 225: also an AoS scratch tile of a struct, (make-scratch-vector S N [:address-space  >    AS]) (BUG 203), and S a template instance such as (complex float), returned as its instance  >    struct COMPLEX_FLOAT (BUG 204) -- %225-scratch-struct-name.  A make-scratch-vector of a scalar  >    is not a struct tile and stays NIL.
 
 
 ---
 ### DEFUN `%223-SCRATCH-SOA-USES-OK-P`
 - **Args**: `(TILE STRUCT BINDING BODY)`
 
-  > Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is  >    an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A  >    member view (m~ TILE), a property, an argument or a bare use makes it NIL.
+  > Endeavour 223: T when every occurrence of TILE in BODY, apart from its BINDING (by identity), is  >    an INDEXED member access (m~ TILE i ..) -- read or set! place -- with m a member of STRUCT.  A  >    member view (m~ TILE), a property, an argument or a bare use makes it NIL.  >    Endeavour 225: (fft! TILE ..) and (ifft! TILE ..) are accepted too; the rewrite turns them into  >    (%225-fft-planar! TILE__REAL TILE__IMAG ..).
 
 
 ---
 ### DEFUN `%223-REWRITE-SCRATCH-SOA`
 - **Args**: `(FORM TILES)`
 
-  > Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of  >    (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.  >    The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in  >    place; (m~ TILE i ..) becomes (~ SYM_m i ..).
+  > Endeavour 223: FORM with each scratch soa-vector in TILES split per member.  TILES is a list of  >    (BINDING TILE STRUCT N AS MEMBER-SYMS), MEMBER-SYMS an alist member-name-string -> new symbol.  >    The binding becomes one (SYM (make-scratch-vector TYPE N :address-space AS)) per member, in  >    place; (m~ TILE i ..) becomes (~ SYM_m i ..).  >    Endeavour 225: (fft! TILE ..) / (ifft! TILE ..) becomes the planar transform over the members'  >    vectors, (%225-fft-planar! SYM_real SYM_imag :inverse INV ..).
 
 
 ---
@@ -5535,7 +5699,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 - **Args**: `(ADJOINT-MAP BACKWARD-FORMS FLAT-ANF INPUTS INPUT-TYPES
               ANY-OUTPUT-DOUBLE KERNEL-PKG)`
 
-  > The backward AST: one LET binding every adjoint the walk named (zeroed at its type) and the paired  >    <var>_ADJ scratch for each make-scratch-* / make-register-tile binding, around BACKWARD-FORMS (which  >    were pushed, so they are reversed here).  Then the Endeavour 146 ring-adjoint fixup, the  >    Endeavour 149 top-level primal replay, and dead-scratch pruning.
+  > The backward AST: one LET binding every adjoint the walk named (zeroed at its type) and the paired  >    <var>_ADJ scratch for each make-scratch-* / make-register-tile binding, around BACKWARD-FORMS (which  >    were pushed, so they are reversed here).  Then the Endeavour 146 ring-adjoint fixup, the  >    Endeavour 149 top-level primal replay, and dead-scratch pruning.  >    Endeavour 225 (BUG 209): also plans the replay of the top-level statements that fill a scratch  >    tile a top-level primal binding reads (*225-top-level-replay*, %225-plan-top-level-replay).
 
 
 ---
@@ -6812,7 +6976,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%224-SC-KIND`
 - **Args**: `(E ENV)`
 
-  > Endeavour 224 scalarizer: when expression E is struct-valued, (values MEMBERS INSTANCE) --  >    INSTANCE the struct instance symbol when known (it decides T when inlining); else NIL.  >    ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE).
+  > Endeavour 224 scalarizer: when expression E is struct-valued, (values MEMBERS INSTANCE) --  >    INSTANCE the struct instance symbol when known (it decides T when inlining); else NIL.  >    ENV: alist var -> (:members INSTANCE . ((m . sym)..)) or (:param INSTANCE).  >    (BUG 208: a make-S of a template with literal members, and a template call whose T its  >    arguments decide, now give their instance -- %208-sc-make-instance, %208-sc-bind-tparams.)
 
 
 ---
@@ -6826,7 +6990,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%224-SC-LET-ENV`
 - **Args**: `(BINDINGS ENV)`
 
-  > Endeavour 224 scalarizer: ENV extended by LET BINDINGS -- each struct-valued 2-element binding  >    as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct).
+  > Endeavour 224 scalarizer: ENV extended by LET BINDINGS -- each struct-valued 2-element binding  >    as (:members INSTANCE . ((m . fresh)..)), the rest shadowed out (a scalar name hides a struct).  >    (BUG 208: a multiple-value binding (n1 .. nk e) of a call returning struct values gives each  >    struct name its own entry, %208-sc-value-kinds; its scalar names shadow.)
 
 
 ---
@@ -6847,7 +7011,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%224-SC-INLINE`
 - **Args**: `(F ARGS ENV)`
 
-  > Endeavour 224 scalarizer: (f args..) with F a def-function template, as a LET binding fresh  >    parameters to ARGS around F's body -- template params T bound to the struct arguments' element  >    type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is.
+  > Endeavour 224 scalarizer: (f args..) with F a def-function template, as a LET binding fresh  >    parameters to ARGS around F's body -- template params T bound to the struct arguments' element  >    type (or the kernel's, *224-sc-default-t*).  ARGS are not scalarized here; the LET is.  >    (BUG 208: T is decided by %208-sc-bind-tparams, which also reads literal arguments.)
 
 
 ---
@@ -6861,14 +7025,14 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%224-SC-BINDINGS`
 - **Args**: `(BINDINGS ENV ENV2)`
 
-  > Endeavour 224 scalarizer: LET BINDINGS rewritten -- a struct-valued (v e) becomes one binding per  >    member, (v.m (proj e m)), in member order; the rest are scalarized.  ENV is before the LET, ENV2  >    after (%224-sc-let-env, whose fresh member names are used).  Crisp's LET is sequential, so each  >    binding sees the ones before it: the projection of binding k uses the env up to k.
+  > Endeavour 224 scalarizer: LET BINDINGS rewritten -- a struct-valued (v e) becomes one binding per  >    member, (v.m (proj e m)), in member order; the rest are scalarized.  ENV is before the LET, ENV2  >    after (%224-sc-let-env, whose fresh member names are used).  Crisp's LET is sequential, so each  >    binding sees the ones before it: the projection of binding k uses the env up to k.  >    (BUG 208: a multiple-value binding (n1 .. nk e) whose E returns a struct value, or takes one,  >    becomes one binding per value -- per member for a struct value -- each projecting E  >    (%208-sc-proj-nth); E is inlined once per binding.  Before, the whole binding was scalarized as  >    if it were a call to n1.)
 
 
 ---
 ### DEFUN `%224-SCALARIZE-STRUCT-VALUES`
 - **Args**: `(BODY PARAMS TYPES)`
 
-  > Endeavour 224 (D5): the backward pass's BODY with every struct value scalarized (see the section  >    comment), or BODY unchanged when nothing in it is a struct value or something cannot be  >    scalarized.  PARAMS / TYPES: the kernel's parameters and their (canonicalized) types; a by-value  >    struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z).
+  > Endeavour 224 (D5): the backward pass's BODY with every struct value scalarized (see the section  >    comment), or BODY unchanged when nothing in it is a struct value or something cannot be  >    scalarized.  PARAMS / TYPES: the kernel's parameters and their (canonicalized) types; a by-value  >    struct parameter stays whole (the shadow machinery owns it) and is read with (m~ z).  >    (BUG 208: it also runs when no parameter is a struct but the body builds struct values --  >    make-complex, (twiddle f) -- and their families join the parameters' for an operand of unknown  >    instance, %208-sc-body-families.)
 
 
 ---
@@ -6876,6 +7040,90 @@ Generated on 2026-12-17T06:12:31.054701Z
 - **Args**: `(FORM ENV)`
 
   > Endeavour 224 scalarizer: FORM with its struct values scalarized (see the section comment).  >    (Supersedes the copy above: the member of (m~ x) is named in m~'s own package -- an uninterned  >    one made (m~ z) on a by-value struct parameter intern its accessor in package NIL.)
+
+
+---
+### DEFUN `%225-SCRATCH-STRUCT-NAME`
+- **Args**: `(TYPE)`
+
+  > Endeavour 225 (BUGs 203, 204): the def-struct symbol a scratch tile of element TYPE holds -- TYPE  >    itself when it names a struct, or the instance struct (COMPLEX_FLOAT) of a template instance  >    such as (complex float), instantiated on demand (BUG 206) -- or NIL when TYPE is not a struct  >    (float, ulong, :match-workgroup-size, ...).
+
+
+---
+### DEFUN `%225-FFT-VJP`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 225 (D3): the VJP of (%225-fft-planar! RE IM :inverse INV :norm NORM) -- the same planar  >    transform on the adjoint vectors RE_ADJ / IM_ADJ, with :inverse flipped and the scale kept: a  >    transform s F (F the DFT matrix) has the backward s F^H, and F^H is the inverse transform without  >    its 1/N.  So :backward <-> :forward swap (fft! :backward, scale 1, goes back by the unnormalized  >    inverse, ifft! :forward), and :ortho / :none stay.  Linear: no primal value is needed.  The  >    transform's own entry and exit barriers order it against the adjoint scatters around it.
+
+
+---
+### DEFUN `%225-PLAN-TOP-LEVEL-REPLAY`
+- **Args**: `(FLAT-ANF BACKWARD)`
+
+  > Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal  >    replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,  >    and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice  >    and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist  >    ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first.
+
+
+---
+### DEFUN `%208-SC-LITERAL-TYPE`
+- **Args**: `(E)`
+
+  > BUG 208 scalarizer: the Crisp type of literal E -- an unsuffixed float FLOAT, an integer INT, a  >    suffixed literal (1.0d, 5ul ..) its suffix's type -- or NIL when E is not a literal.
+
+
+---
+### DEFUN `%208-SC-FN-RETURN-TYPES`
+- **Args**: `(TD)`
+
+  > BUG 208 scalarizer: every return type of def-function template TD, from its  >    (declare #'(types.. => r1 r2 ..)); NIL when it declares none.
+
+
+---
+### DEFUN `%208-SC-BIND-TPARAMS`
+- **Args**: `(TD ARGS ENV)`
+
+  > BUG 208 scalarizer: an alist template parameter -> type for a call of def-function template TD  >    on ARGS.  A struct argument of known instance decides the parameters of its declared type  >    ((complex T) against COMPLEX_FLOAT: T = float).  A parameter no such argument decides is taken  >    from literal arguments when EVERY argument whose declared type mentions it is a literal of one  >    type -- (twiddle 0.25): T = float, the instance the forward pass builds.  A non-literal operand  >    would decide it in the forward pass (a literal takes the type of the operand it meets), so then  >    it stays unbound.
+
+
+---
+### DEFUN `%208-SC-INSTANCE`
+- **Args**: `(TYPE TBIND)`
+
+  > BUG 208 scalarizer: the struct instance symbol of declared TYPE ((complex T)) once TBIND binds  >    its template parameters (COMPLEX_FLOAT), instantiated on demand; NIL when TYPE is not a struct  >    template instance or a parameter is unbound.
+
+
+---
+### DEFUN `%208-SC-MAKE-INSTANCE`
+- **Args**: `(S E)`
+
+  > BUG 208 scalarizer: the instance of (make-S :m v ..) E for a ONE-parameter struct template S when  >    every member value is a literal of one type ((make-complex :real 1.0 :imag 2.0): COMPLEX_FLOAT);  >    else NIL (a non-literal member decides T in the forward pass).
+
+
+---
+### DEFUN `%208-SC-VALUE-KINDS`
+- **Args**: `(E ENV)`
+
+  > BUG 208 scalarizer: for a call E of a template function (or struct operator) returning SEVERAL  >    values, one entry per value -- (MEMBERS INSTANCE) for a struct value, NIL for a scalar; NIL when E  >    is not such a call.
+
+
+---
+### DEFUN `%208-SC-MULTI-BINDING-P`
+- **Args**: `(B)`
+
+  > BUG 208 scalarizer: T when LET binding B binds several names to one expression (n1 .. nk e).
+
+
+---
+### DEFUN `%208-SC-PROJ-NTH`
+- **Args**: `(E K M ENV)`
+
+  > BUG 208 scalarizer: a scalar expression for value K of multiple-value expression E -- member M of  >    it when M is non-NIL (a struct value), the value itself when M is NIL.  E is a (return ..), a LET  >    or IF around one, or a template function / struct operator call, inlined.
+
+
+---
+### DEFUN `%208-SC-BODY-FAMILIES`
+- **Args**: `(BODY)`
+
+  > BUG 208 scalarizer: the struct families BODY builds values of -- S for each (make-S ..) of a  >    struct or struct template, and the family of every struct a called def-function template  >    returns.  The scalarizer runs when this is non-empty, and an operand of unknown instance takes  >    the family when there is exactly one.
 
 
 ---
@@ -7974,14 +8222,14 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%GEN-SPIRV-WARP-BARRIER`
 - **Args**: `(BUILDER MODULE)`
 
-  > Emits @__spirv_ControlBarrier(i32 3, i32 3, i32 264).  >    Scope=Subgroup(3) MemScope=Subgroup(3) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+  > Emits @__spirv_ControlBarrier(i32 3, i32 3, i32 264).  >    Scope=Subgroup(3) MemScope=Subgroup(3) Semantics=AcquireRelease(8)|WorkgroupMemory(256).  >    BUG 210: the declaration is convergent (%mark-function-convergent).
 
 
 ---
 ### DEFUN `%GEN-SPIRV-CONTROL-BARRIER`
 - **Args**: `(BUILDER MODULE)`
 
-  > Emits @__spirv_ControlBarrier(i32 2, i32 2, i32 264).  >    Scope=Workgroup(2) MemScope=Workgroup(2) Semantics=AcquireRelease(8)|WorkgroupMemory(256).
+  > Emits @__spirv_ControlBarrier(i32 2, i32 2, i32 264).  >    Scope=Workgroup(2) MemScope=Workgroup(2) Semantics=AcquireRelease(8)|WorkgroupMemory(256).  >    BUG 210: the declaration is convergent (%mark-function-convergent).
 
 
 ---
@@ -9029,6 +9277,33 @@ Generated on 2026-12-17T06:12:31.054701Z
 
 
 ---
+### DEFVAR `*225-CONST-TABLE-NAMES*`
+
+  > Endeavour 225: (module-address . constant-addresses) -> the table's name, so a table's name is  >    computed once per module.  LLVM uniques constants within a context, so the addresses identify the  >    content inside one compile; the NAME comes from the printed values (%225-const-table-name).
+
+
+---
+### DEFUN `%MARK-FUNCTION-CONVERGENT`
+- **Args**: `(FN MODULE)`
+
+  > Adds the `convergent` function attribute to FN (a function of MODULE) and returns FN.  >    BUG 210: a call to a convergent function may not be made control-dependent on more values  >    by the optimizer, so a barrier or other collective can't be duplicated onto divergent  >    paths.  Adding it twice is harmless.
+
+
+---
+### DEFUN `%225-FNV1A-64`
+- **Args**: `(STRING)`
+
+  > Endeavour 225: the 64-bit FNV-1a hash of STRING's character codes -- deterministic across processes  >    and Lisp images, and over the WHOLE string (sxhash of a list only looks at a prefix).
+
+
+---
+### DEFUN `%225-CONST-TABLE-NAME`
+- **Args**: `(CONSTS)`
+
+  > Endeavour 225: the global name of the constant table holding the LLVM constants CONSTS:  >    __crisp_const_table_<n>_<FNV-1a of the printed constants>.  Was a hash of the constants' ADDRESSES  >    (different in every compile, and sxhash only saw a prefix of the list).  Cached per module.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
 
 ### DEFPARAMETER `*CACHED-INT32-TYPE*`
@@ -9767,9 +10042,22 @@ Generated on 2026-12-17T06:12:31.054701Z
 
 
 ---
+### DEFPARAMETER `*225-FFT-PRELUDE-FORMS*`
+
+  > Endeavour 225: the forms of src/prelude/fft.crisp (cis, twiddle, fft-butterfly, reverse-index),  >    read at load time.  Evaluated after complex.crisp, which they use.
+
+
+---
 ### DEFUN `%224-REGISTER-BUILTIN-COMPLEX`
 
-  > Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its  >    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until  >    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for  >    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the  >    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.
+  > Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its  >    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until  >    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for  >    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the  >    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.  >    Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too.
+
+
+---
+### DEFUN `%225-MODULE-USES-BITREVERSE-P`
+- **Args**: `(MODULE)`
+
+  > Endeavour 225: T if MODULE declares the llvm.bitreverse intrinsic (op-bit-reverse) -- used to add  >    --spirv-ext=+SPV_KHR_bit_instructions only when needed, as %module-uses-coop-matrix-p does for  >    its extension.
 
 
 ---
@@ -10964,7 +11252,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `GENERATE-CPP-HELPERS`
 - **Args**: `(STREAM)`
 
-  > Generate C++ helper functions
+  > Generate C++ helper functions.  The 16-bit float helpers (Endeavour 155) are no longer here:  >    since 225 (BUG 192) %hoist-emit-16bit-helpers emits them BEFORE the struct definitions, which  >    use them.
 
 
 ---
@@ -11013,7 +11301,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%L0-PRINT-PREFIX`
 - **Args**: `(ELEM-TYPE)`
 
-  > Unary + for an 8-bit element, so C++ prints a number rather than a raw byte.  Empty otherwise,  >    because + does not apply to a struct.
+  > Unary + for an 8-bit element, so C++ prints a number rather than a raw byte.  Empty otherwise,  >    because + does not apply to a struct.  A plain 16-bit buffer prints its uint16_t BITS on  >    purpose (186/01-02 check round-to-nearest-even bit-exactly); a soa-vector's 16-bit member  >    prints decoded instead (225, BUG 192: see the %soa-emit-print call).
 
 
 ---
@@ -11587,10 +11875,45 @@ Generated on 2026-12-17T06:12:31.054701Z
 
 
 ---
+### DEFUN `%HOIST-16BIT-FLOAT-CODEC`
+- **Args**: `(TYPE)`
+
+  > Endeavour 225 (BUG 192): when TYPE is a 16-bit float (HALF or BFLOAT16), two values: the names  >    of the C++ helpers that ENCODE a float into its uint16_t storage and DECODE it back.  NIL for  >    any other type.  On both hosts (L0 and CUDA) a 16-bit float is stored as uint16_t, and the  >    helpers come from %hoist-emit-16bit-helpers, so a 16-bit struct member has one spelling and  >    one layout everywhere.  Compared by symbol name: metacrisp symbols live in other packages.
+
+
+---
+### DEFUN `%HOIST-EMIT-16BIT-HELPERS`
+- **Args**: `(STREAM)`
+
+  > Endeavour 155, shared by both hoists since 225 (BUG 192): the half / bfloat16 <-> float helpers.  >    A 16-bit float is uint16_t in the generated C++, so a fill must ENCODE (a plain cast stores a  >    small integer bit pattern -- a subnormal) and a print must DECODE.  Emitted BEFORE the struct  >    definitions, whose fill constructors and operator<< call them.  Needs <cstring> (memcpy) and  >    <cstdint>, which both hoists include.
+
+
+---
+### DEFUN `%HOIST-SCALAR-MEMBER-CPP-TYPE`
+- **Args**: `(MEMBER-TYPE)`
+
+  > Endeavour 225 (BUG 192): the C++ type of a SCALAR struct member whose type is a symbol.  A 16-bit  >    float is uint16_t (the Crisp names half / bfloat16 are not C++ types); anything else keeps the  >    spelling the struct emitters always used (its name, hyphens to underscores).
+
+
+---
+### DEFUN `%HOIST-MEMBER-PRINT-EXPR`
+- **Args**: `(MEMBER-TYPE EXPR)`
+
+  > Endeavour 225 (BUG 192): the C++ expression operator<< prints for EXPR, a member (or array  >    element) of MEMBER-TYPE.  A 16-bit float is decoded to float; anything else prints as is.
+
+
+---
+### DEFUN `%HOIST-FILL-VALUE-EXPR`
+- **Args**: `(TYPE VALUE-EXPR)`
+
+  > Endeavour 225 (BUG 192): the C++ expression that stores VALUE-EXPR (a number or an index) into a  >    slot of Crisp TYPE: ENC((float)VALUE) for a 16-bit float, so the slot holds the VALUE rather  >    than its integer bit pattern; otherwise a plain cast to TYPE's C++ type, as before.
+
+
+---
 ### DEFUN `%HOIST-STRUCT-FILLABLE-P`
 - **Args**: `(STRUCT-DEF)`
 
-  > Endeavour 224: T when every member of STRUCT-DEF can be set from an index -- a scalar, an array  >    of arithmetic scalars, or a nested fillable struct -- so the host struct can have the T(size_t)  >    constructor.  16-bit floats (uint16_t bit patterns, BUG 192) and vector types are not fillable.
+  > Endeavour 224: T when every member of STRUCT-DEF can be set from an index -- a scalar, an array  >    of arithmetic scalars, or a nested fillable struct -- so the host struct can have the T(size_t)  >    constructor.  Vector types are not fillable.  16-bit floats are, since 225 (BUG 192): the  >    constructor encodes the index (%hoist-fill-value-expr).
 
 
 ---
@@ -12333,10 +12656,16 @@ Generated on 2026-12-17T06:12:31.054701Z
 
 
 ---
+### DEFVAR `*225-TOP-LEVEL-REPLAY*`
+
+  > Endeavour 225 (BUG 209): the top-level fill statements the kernel's primal replay must re-run, an  >    alist ((PRECEDING-BINDING-SYM ...) . STATEMENT) in forward order -- the binding symbols nearest  >    first.  Set by %gbw-assemble-backward (%225-plan-top-level-replay), consumed by  >    %ad-assemble-primal-replay.
+
+
+---
 ### DEFUN `%AD-ASSEMBLE-PRIMAL-REPLAY`
 - **Args**: `(BINDINGS STMTS BODY)`
 
-  > BUG 100.  The backward's primal replay around BODY: a LET of BINDINGS, SPLIT after each version  >    symbol's binding so the reduction in STMTS (VERSION-SYM . STATEMENT) re-runs exactly there --  >        (let (b1 .. (V%V1 V)) (reduce-warp #'+ V%V1 0.0) (let (..rest..) BODY))  >    A statement whose version binding was dropped from the replay (an unreplayable dependency) cannot  >    run and is skipped -- every later binding reading it was dropped with it.
+  > BUG 100.  The backward's primal replay around BODY: a LET of BINDINGS, SPLIT after each version  >    symbol's binding so the reduction in STMTS (VERSION-SYM . STATEMENT) re-runs exactly there --  >        (let (b1 .. (V%V1 V)) (reduce-warp #'+ V%V1 0.0) (let (..rest..) BODY))  >    A statement whose version binding was dropped from the replay (an unreplayable dependency) cannot  >    run and is skipped -- every later binding reading it was dropped with it.  >    Endeavour 225 (BUG 209): the top-level tile fills planned in *225-top-level-replay* are merged in,  >    each keyed to the nearest preceding binding that IS in the replay, and every statement is placed  >    by its key's position (a stable sort keeps forward order).  A fill none of whose preceding  >    bindings is replayed is refused: dropping it would bring the silent wrong gradient back.
 
 
 ---
@@ -12876,6 +13205,13 @@ Generated on 2026-12-17T06:12:31.054701Z
 - **Args**: `(STRUCT-TYPE N &KEY (ADDRESS-SPACE LOCAL))`
 
   > Endeavour 222: a scratch soa-vector of N elements of the def-struct STRUCT-TYPE, workgroup  >    :local by default (:global allowed, as for make-scratch-vector).  It is :compact: offset 0,  >    start 0, pitch = length = N, stride 1.  Its storage is an implicit scratch buffer of  >    footprint(N) bytes, 8-byte aligned.  N must be a compile-time integer.
+
+
+---
+### DEFUN `%225-ASSEMBLE-PRIMAL-REPLAY-CORE`
+- **Args**: `(BINDINGS STMTS BODY)`
+
+  > BUG 100's %ad-assemble-primal-replay, with one change (endeavour 225): the statements keyed to ONE  >    binding are a GROUP, all emitted right after it -- a tile fill is several statements in a row,  >    and the original looked each later one up among the bindings AFTER the split, found nothing and  >    dropped it.  One statement per binding gives exactly the original shape:  >        (let (b1 .. bK) STMT .. (let (..rest..) BODY))
 
 
 ---
@@ -13842,7 +14178,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `COLLECT-KERNEL-DEPENDENCIES`
 - **Args**: `(KERNEL-NAMES)`
 
-  > Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their  >    declared parameter types reach, for the .metacrisp.  >   >    Endeavour 220: after the original walk, every specialization of a templated alias in a declared  >    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the  >    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is  >    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.  >    Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
+  > Returns (values used-aliases used-structs) for KERNEL-NAMES: the def-type aliases and structs their  >    declared parameter types reach, for the .metacrisp.  >   >    Endeavour 220: after the original walk, every specialization of a templated alias in a declared  >    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the  >    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is  >    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.  >    Endeavour 222: a soa-vector's own record is not collected (like storage and cell).  >    Endeavour 225 (BUG 203): the kernels' implicit scratch params are walked too, so a struct used only  >    as a scratch tile's element is listed.
 
 
 ---
@@ -17897,7 +18233,7 @@ Generated on 2026-12-17T06:12:31.054701Z
 ### DEFUN `%CHECK-SOA-VECTOR-ELEMENT`
 - **Args**: `(ELEMENT-TYPE SPEC)`
 
-  > Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose  >    members are all scalars or small vectors.  An element we cannot resolve yet (a template  >    parameter, a templated struct, a struct registered later) is let through: it is checked  >    again when the type is used.
+  > Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose  >    members are all scalars or small vectors.  An element we cannot resolve yet (a template  >    parameter, a templated struct, a struct registered later) is let through: it is checked  >    again when the type is used.  >    Endeavour 225 (BUG 206): a template-struct element is instantiated first, so it resolves.
 
 
 ---
@@ -17905,6 +18241,13 @@ Generated on 2026-12-17T06:12:31.054701Z
 - **Args**: `(STRUCT-NAME SPEC)`
 
   > Endeavour 222 (D6, D7): signals crisp-compiler-error unless every runtime member of STRUCT-NAME  >    is a scalar or a small vector (D6) and none is named like a soa-vector property (D7).  >    SPEC is the soa-vector type spec, for the log.
+
+
+---
+### DEFUN `%225-ENSURE-TEMPLATE-STRUCT-INSTANTIATED`
+- **Args**: `(TYPE)`
+
+  > Endeavour 225 (BUG 206): when TYPE is a template struct instance such as (complex float) whose  >    struct is not defined yet -- no parameter or earlier form of the kernel made one -- instantiate  >    it now through %resolve-template-struct-name (as a parameter's type is).  A kernel whose first  >    complex value is a scratch tile, which every fft! kernel can be, otherwise fails: (real~ tile i)  >    is not recognized as a member access.  Anything else, or an instance that exists, is left alone.
 
 
 ---

@@ -1,0 +1,14 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER c: 1
+;; VERIFY-AUTODIFF: s.x=3.0 s.h=2.5 struct=s h=0.25 atol=1e-2 expect.s.x=2.5 expect.s.h=3.0
+;;
+;; Endeavour 225, step 0 (BUG 192).  A struct with a HALF member passed BY VALUE.  The host sets
+;; every float member to 1.0 and every integer to 1; a 16-bit float member must get 1.0 ENCODED
+;; (0x3C00), not the bit pattern 1 (a subnormal, ~6e-8).  c = x * h = 1.
+
+(def-struct hsample (x float) (h half))
+
+(def-kernel half_by_value (s &out c)
+  (declare #'(hsample &out (cell float :address-space :global)))
+  (set! (~ c) (* (x~ s) (to-float (h~ s)))))

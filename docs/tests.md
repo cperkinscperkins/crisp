@@ -539,6 +539,13 @@ the default on Intel), **`:cuda`** (CUDA Driver API, PTX), and
 excluded from auto-selection (`*ad-auto-runtimes*`), so the bare directive
 keeps exactly its historical meaning and no spec silently changes vendor.
 
+**libdevice on CUDA** (endeavour 225): a kernel with a transcendental (`sin`, `cos`, `atan`, ...)
+compiles to PTX only with libdevice linked.  When a `:cuda` verify compile fails with exactly the
+"requires libdevice" error and `$CUDA_HOME/nvvm/libdevice/libdevice.10.bc` exists, the runner
+compiles again with it linked and says so (`VERIFY-AUTODIFF: forward compile needs libdevice; linking
+...`).  Every other compile is unchanged.  (An `FFI-LINK:` spec never reaches VERIFY-AUTODIFF -- it runs
+through the FFI path only -- so that directive is not a way to supply it.)
+
 That restriction was measured, not assumed. An earlier cut of endeavor 147
 let auto-selection reach for whatever the machine had; on the H100 pod
 `145/18-ring-staged-vjp-bmg` — an Intel spec, named `-bmg`, carrying a BMG
@@ -595,8 +602,9 @@ Body is whitespace-separated `key=value` tokens. Reserved keys:
 | `<name>=RxC@START:STEP`   | 2D matrix, row-major ramp: element (i,j) = START + STEP*(i*C + j) (endeavor 145). |
 | `soa=<name,...>`          | Endeavour 223. Soa-vector inputs. Give each member as a dotted vector, in any order, all the same length: `sv.x=[..] sv.w=[..]`. `at.sv=I` perturbs every member at element I; `expect.sv.x=..` checks one member. The layouts come from the compiler's `:soa-layout` in the backward `.metacrisp`. Members may be float, double, half or bfloat16, which are finite-differenced, or 8/16/32-bit ints, which are not and are checked through `expect` only. A half or bfloat16 member is written in its 16-bit encoding, so choose values and an `h=` step that are exact at 16 bits (223/14, 223/15). |
 | `output-elem=double`      | Endeavour 223. The `output-vec` vector holds doubles. Use it for a kernel with a double output. |
-| `output-soa=NAME:LENGTH`  | Endeavour 223. The output is soa-vector NAME of LENGTH elements. f is the sum of the elements of its float members, and the seed is ones in exactly those members' gradients. An integer member (8-32 bit) is allowed but left out of f, so its gradient is seeded 0: it carries no gradient. Double, half and bfloat16 members are refused. |
+| `output-soa=NAME:LENGTH`  | Endeavour 223. The output is soa-vector NAME of LENGTH elements. f is the sum of the elements of its float members, and the seed is ones in exactly those members' gradients. An integer member (8-32 bit) is allowed but left out of f, so its gradient is seeded 0: it carries no gradient. A half or bfloat16 member (endeavour 225, BUG 202) is part of f, decoded from its 16-bit encoding, so choose an `h=` that keeps the outputs exact at 16 bits (225/02, 225/06). Double members are refused. |
 | `aos=<name,...>` / `output-aos=NAME:LENGTH` | Endeavour 224. The same keys for a vector of structs (an interleaved array of S): members as dotted vectors `zs.real=[..] zs.imag=[..]`, `at.zs=I`, `expect.zs.real=..`. The member offsets and the struct size come from the compiler's `:aos-layout` in the backward `.metacrisp`, which is how the runner tells the two layouts apart (the keys are aliases). Float / double members, as for `soa=`. |
+| `struct=<name,...>` with `<name>.<member>=<value>` | A def-struct passed BY VALUE. Give each member as `s.x=3.0`; the runner packs the struct and differentiates each float member. Since endeavour 225 (BUG 202) the member types and offsets come from the struct's def-struct in the backward `.metacrisp`, so a half or bfloat16 member is packed in its 16-bit encoding at its real offset; pick values and an `h=` exact at 16 bits (225/03). Int members are packed but not finite-differenced. |
 | `at.<name>=<int>`         | Index in vector `<name>` to perturb / compare.                     |
 | `expect.<name>=<float>`   | Optional explicit expected analytical gradient. Compared with same `atol`. |
 | `fd=off`                  | Endeavour 205. Do not require finite differences to agree, for a rule that disagrees by design (a straight-through estimator). Needs at least one `expect.<name>`. |

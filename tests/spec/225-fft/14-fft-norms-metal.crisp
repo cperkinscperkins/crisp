@@ -1,0 +1,46 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3.  The :norm options (design doc, FFT chapter, "Conventions"), as round
+;; trips on three tiles of N = 64 (32 threads, 2 points each):
+;;   :ortho   -- 1/sqrt(N) both ways: back to x
+;;   :forward -- 1/N on fft!, none on ifft!: back to x
+;;   :none    -- no scale either way: N * x
+;; bad counts the points off by more than 0.05 (the largest value, 64 * 63, is ~4000).
+;; The input is made IN the kernel from the element index, x[g] = g + (g/2)i (g the index in the
+;; whole vector): the hoist harness gives a global vector only 4 elements, and an fft! on data
+;; the kernel produced is the fused case anyway.  The N = 4 specs (11, 22) copy from global memory.
+
+(def-kernel fft_norms (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 32)
+           (local-size :set-to 32))
+  (let ((a (make-scratch-vector (complex float) 64))
+        (b (make-scratch-vector (complex float) 64))
+        (c (make-scratch-vector (complex float) 64))
+        (t0 (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (g (to-float i)))
+        (set! (real~ a i) g)
+        (set! (imag~ a i) (* 0.5 g))
+        (set! (real~ b i) g)
+        (set! (imag~ b i) (* 0.5 g))
+        (set! (real~ c i) g)
+        (set! (imag~ c i) (* 0.5 g))))
+    (fft! a :norm :ortho)
+    (ifft! a :norm :ortho)
+    (fft! b :norm :forward)
+    (ifft! b :norm :forward)
+    (fft! c :norm :none)
+    (ifft! c :norm :none)
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (xr (to-float i))
+            (xi (* 0.5 xr))
+            (err (+ (abs (- (real~ a i) xr)) (abs (- (imag~ a i) xi))
+                    (abs (- (real~ b i) xr)) (abs (- (imag~ b i) xi))
+                    (abs (- (real~ c i) (* 64.0 xr))) (abs (- (imag~ c i) (* 64.0 xi))))))
+        (when (> err 0.05)
+          (atomic-add! (~ bad) 1u))))))

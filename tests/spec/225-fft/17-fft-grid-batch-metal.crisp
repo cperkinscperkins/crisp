@@ -1,0 +1,42 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3 (D1: batched over the grid).  4 workgroups, each transforming its own 64
+;; points (32 threads, 2 points each), each checked against a naive DFT of its own slice -- the
+;; slices differ, because x[g] depends on the whole-vector index g.  A lowering that mixed
+;; workgroups' tiles, or used global ids where it needed local ones, fails here and nowhere else.
+;; The input is made IN the kernel from the element index, x[g] = g + (g/2)i (g the index in the
+;; whole vector): the hoist harness gives a global vector only 4 elements, and an fft! on data
+;; the kernel produced is the fused case anyway.  The N = 4 specs (11, 22) copy from global memory.
+
+(def-kernel fft_grid_batch (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 128)
+           (local-size :set-to 32))
+  (let ((tile (make-scratch-vector (complex float) 64))
+        (base (* (get-workgroup-id 0) 64ul))
+        (t0 (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (g (to-float (+ base i))))
+        (set! (real~ tile i) g)
+        (set! (imag~ tile i) (* 0.5 g))))
+    (fft! tile)
+    ;; A naive DFT of this workgroup's 64 points, one bin per thread per round.  The angle index
+    ;; (j*k mod 64) is reduced in integers first, so the angle itself is accurate.
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 32ul)))
+            (re 0.0)
+            (im 0.0))
+        (dotimes (j 64)
+          (let ((jj (to-ulong j))
+                (angle (* -6.2831855 (/ (to-float (logand (* jj k) 63ul)) 64.0)))
+                (c (cos angle))
+                (s (sin angle))
+                (xr (to-float (+ base jj)))
+                (xi (* 0.5 xr)))
+            (set! re (+ re (- (* xr c) (* xi s))))
+            (set! im (+ im (+ (* xr s) (* xi c))))))
+        (when (> (+ (abs (- re (real~ tile k))) (abs (- im (imag~ tile k)))) 0.5)
+          (atomic-add! (~ bad) 1u))))))

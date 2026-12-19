@@ -93,7 +93,9 @@
    parameter type, e.g. (in-vec float :compact), is NAMED (%220-name-template-alias-applications) and the
    name marked used, so :aliases carries it.  The name's target is fully expanded, so nothing further is
    needed for it; specializations inside other aliases' targets are expanded by serialize-aliases.
-   Endeavour 222: a soa-vector's own record is not collected (like storage and cell)."
+   Endeavour 222: a soa-vector's own record is not collected (like storage and cell).
+   Endeavour 225 (BUG 203): the kernels' implicit scratch params are walked too, so a struct used only
+   as a scratch tile's element is listed."
   (let ((used-aliases (make-hash-table :test 'eq))
         (used-structs (make-hash-table :test 'eq))
         (seen-types (make-hash-table :test 'equal))
@@ -109,7 +111,22 @@
               (dolist (sig sigs)
                 (dolist (param-def (function-signature-parameters sig))
                   (let ((param-type (parameter-def-type param-def)))
-                    (push param-type work-list))))))))
+                    (push param-type work-list)))))))
+      ;; Endeavour 225 (BUG 203): the types of the kernel's IMPLICIT scratch params too.  A struct used
+      ;; only as a scratch tile's element -- (make-scratch-vector sample 4) -- reached no declared
+      ;; type, so :structs omitted it and nothing on the host could size the tile.
+      ;; (The signature's implicit params, the source metadata's :implicit-params is written from.)
+      (dolist (sig (gethash k-name *function-table*))
+        (dolist (pd (function-signature-implicit-parameters sig))
+          ;; Only the tile's ELEMENT type: the tile's own tensor / storage records are not the
+          ;; host's business (the hoists skip TENSOR_ / STORAGE_ records anyway), and listing them
+          ;; would change the metadata of every kernel with a scratch tile.
+          (let* ((ty (parameter-def-type pd))
+                 (elem (and (consp ty) (second ty))))
+            (when elem
+              (log:debug "225: ~a implicit param ~a : element ~s -> struct collection"
+                         k-name (parameter-def-name pd) elem)
+              (push elem work-list))))))
 
     (loop while work-list do
             (let ((type-spec (pop work-list)))

@@ -1,0 +1,43 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 3.  A 256-point fft! (128 threads, 2 points each) against a naive O(N^2)
+;; DFT computed in the same kernel.  bad counts the bins that differ by more than 4.0 in
+;; |re| + |im|.  |X| reaches about 36000, so 4.0 is a relative 1e-4: far above float rounding,
+;; far below any wrong answer (a wrong bin is off by thousands).  The sign convention is numpy's:
+;; X[k] = sum_j x[j] e^(-2 pi i jk/N).
+;; The input is made IN the kernel from the element index, x[g] = g + (g/2)i (g the index in the
+;; whole vector): the hoist harness gives a global vector only 4 elements, and an fft! on data
+;; the kernel produced is the fused case anyway.  The N = 4 specs (11, 22) copy from global memory.
+
+(def-kernel fft_n256_vs_dft (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 128)
+           (local-size :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 256))
+        (base (* (get-workgroup-id 0) 256ul))
+        (t0 (get-local-id 0)))
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 128ul)))
+            (g (to-float (+ base i))))
+        (set! (real~ tile i) g)
+        (set! (imag~ tile i) (* 0.5 g))))
+    (fft! tile)
+    ;; A naive DFT of this workgroup's 256 points, one bin per thread per round.  The angle index
+    ;; (j*k mod 256) is reduced in integers first, so the angle itself is accurate.
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 128ul)))
+            (re 0.0)
+            (im 0.0))
+        (dotimes (j 256)
+          (let ((jj (to-ulong j))
+                (angle (* -6.2831855 (/ (to-float (logand (* jj k) 255ul)) 256.0)))
+                (c (cos angle))
+                (s (sin angle))
+                (xr (to-float (+ base jj)))
+                (xi (* 0.5 xr)))
+            (set! re (+ re (- (* xr c) (* xi s))))
+            (set! im (+ im (+ (* xr s) (* xi c))))))
+        (when (> (+ (abs (- re (real~ tile k))) (abs (- im (imag~ tile k)))) 4.0)
+          (atomic-add! (~ bad) 1u))))))

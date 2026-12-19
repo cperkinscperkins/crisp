@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER out: 3 4 5 6
+;; VERIFY-AUTODIFF: a=[1.0 2.0 3.0 4.0] at.a=1 output-vec=4 group=4 atol=1e-2 expect.a=3.0
+;;
+;; Endeavour 225, found in step 1 (BUG 204).  A|D of a member access on a scratch soa-vector of a
+;; TEMPLATE struct, (complex float).  Before: "Function IMAG~ is not differentiable" -- while a
+;; hand-written (def-struct cpl (real float) (imag float)) in the same tile differentiates.
+;; out[i] = real[3-i] + imag[i] with real = a and imag = 2a, so out[i] = a[3-i] + 2 a[i]: with the host's
+;; a = 0 1 2 3, out = 3 4 5 6, and d sum(out) / d a[k] = 1 + 2 = 3 (222/13's kernel).
+
+(def-kernel scratch_soa_complex_grad (a &out out)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 4)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-soa-vector (complex float) 4))
+        (i (get-local-id 0)))
+    (set! (real~ tile i) (~ a i))
+    (set! (imag~ tile i) (* 2.0 (~ a i)))
+    (sync-workgroup)
+    (set! (~ out i) (+ (real~ tile (- 3ul i)) (imag~ tile i)))))

@@ -1224,7 +1224,11 @@ Extended to also accept raw (function ...) forms from the Crisp reader
   "Endeavour 222 (D6): signals crisp-compiler-error unless ELEMENT-TYPE is a def-struct whose
    members are all scalars or small vectors.  An element we cannot resolve yet (a template
    parameter, a templated struct, a struct registered later) is let through: it is checked
-   again when the type is used."
+   again when the type is used.
+   Endeavour 225 (BUG 206): a template-struct element is instantiated first, so it resolves."
+  ;; Endeavour 225 (BUG 206): a template-struct element, (complex float), is instantiated here --
+  ;; make-scratch-soa-vector (a macro) calls this first, before it lays the struct out.
+  (%225-ensure-template-struct-instantiated element-type)
   (let* ((resolved (if (symbolp element-type)
                        (or (ignore-errors (resolve-type-alias element-type)) element-type)
                        element-type))
@@ -1278,3 +1282,21 @@ Extended to also accept raw (function ...) forms from the Crisp reader
            (error 'crisp-compiler-error
                   :message (format nil "soa-vector of ~(~a~): member ~(~a~) has type ~a. soa-vector members must be scalars or small vectors (float4 etc.)"
                                    struct-name mname shown))))))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %225-ensure-template-struct-instantiated (type)
+  "Endeavour 225 (BUG 206): when TYPE is a template struct instance such as (complex float) whose
+   struct is not defined yet -- no parameter or earlier form of the kernel made one -- instantiate
+   it now through %resolve-template-struct-name (as a parameter's type is).  A kernel whose first
+   complex value is a scratch tile, which every fft! kernel can be, otherwise fails: (real~ tile i)
+   is not recognized as a member access.  Anything else, or an instance that exists, is left alone."
+  (when (and (consp type) (symbolp (first type))
+             (ignore-errors (%template-struct-type-spec-p type)))
+    (let ((mangled (ignore-errors (mangle-template-struct-name (first type) (rest type)))))
+      (unless (and mangled (find-struct-definition-by-name mangled))
+        (log:debug "225: instantiating ~s for its first use (a scratch tile)" type)
+        (%resolve-template-struct-name type)))))

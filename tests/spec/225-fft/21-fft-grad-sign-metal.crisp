@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: aos=zs zs.real=[1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0] zs.imag=[0.5 1.5 2.5 3.5 4.5 5.5 6.5 7.5] at.zs=2 group=8 h=0.25 atol=1e-3 expect.zs.real=0.0 expect.zs.imag=1.0
+;;
+;; Endeavour 225, step 3 (D3).  The SIGN of the backward pass.  c = real(X[1]) with
+;; X[1] = sum_j x[j] e^(-2 pi i j/N), so dc/dre(x[j]) = cos(2 pi j/N) and dc/dim(x[j]) =
+;; sin(2 pi j/N).  N = 8, j = 2: (0, 1).  A backward pass with the forward's sign gives (0, -1);
+;; the Parseval specs (18-20) cannot tell the two apart.
+
+(def-kernel fft_grad_sign (zs &out c)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              &out (cell float :address-space :global))
+           (global-size :set-to 8)
+           (local-size :set-to 8))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (i (get-local-id 0)))
+    ;; Member by member: under --differentiate a whole struct element is not copied (224).
+    (set! (real~ tile i) (real~ zs i))
+    (set! (imag~ tile i) (imag~ zs i))
+    (fft! tile)
+    (when (= i 0ul)
+      (set! (~ c) (real~ tile 1)))))

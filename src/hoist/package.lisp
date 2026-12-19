@@ -58,6 +58,12 @@
    #:%hoist-struct-def-by-cpp-name
    #:%hoist-struct-layout
    #:%hoist-emit-struct-fill-constructors
+   ;; Endeavour 225 (BUG 192): 16-bit float struct members on both hosts
+   #:%hoist-16bit-float-codec
+   #:%hoist-emit-16bit-helpers
+   #:%hoist-scalar-member-cpp-type
+   #:%hoist-member-print-expr
+   #:%hoist-fill-value-expr
 
    ;; Endeavour 190: --hoist-kernel=source, shared by both hoisters (source-mode.lisp)
    #:*hoist-kernel-source-mode*

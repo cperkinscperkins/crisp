@@ -1,0 +1,58 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 225, step 2: an FFT written by hand with TODAY's Crisp -- the probe that shows what is
+;; missing or awkward before fft! is built, and a reference for it.  A 64-point radix-2
+;; decimation-in-time FFT in one workgroup of 32 threads (one butterfly per thread per stage):
+;;   1. load: x[i] goes to the bit-reversed slot (reverse-index i 6) of a scratch tile;
+;;   2. six stages: in stage s (half = 2^s), thread t's butterfly pairs i0 = 2*half*(t / half) +
+;;      (t mod half) with i1 = i0 + half, twiddle w = e^(-2 pi i (t mod half) / (2 half));
+;;      the pairs of one stage are disjoint, so each thread reads and writes its own pair, and a
+;;      barrier separates the stages;
+;;   3. check every bin against a naive DFT, as 12 does (bad counts misses).
+;; The input is made in the kernel (the hoist harness gives a global vector 4 elements):
+;; x[g] = g + (g/2)i.  Uses the prelude (twiddle, fft-butterfly, reverse-index) and op-bit-reverse.
+;; It used to skip --differentiate naming BUG 208, but it compiles with the scalarizer off too (checked
+;; 2026-12-18): its one output is a uint count, so no derivative reaches a template call.  The scalarizer
+;; gives up on it anyway -- (set! (~ tile i0) hi) writes a whole complex element (224: member-wise).
+
+(def-kernel hand_fft_64 (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 32)
+           (local-size :set-to 32))
+  (let ((tile (make-scratch-vector (complex float) 64))
+        (t0 (get-local-id 0)))
+    ;; 1. bit-reversed load
+    (dotimes (r 2)
+      (let ((i (+ t0 (* (to-ulong r) 32ul)))
+            (g (to-float i)))
+        (set! (~ tile (reverse-index i 6ul)) (make-complex :real g :imag (* 0.5 g)))))
+    (sync-workgroup)
+    ;; 2. log2(64) = 6 butterfly stages
+    (dotimes (s 6)
+      (let ((half (shift-left 1ul (to-ulong s)))
+            (pos (logand t0 (- half 1ul)))
+            (i0 (+ (* 2ul half (shift-right t0 (to-ulong s))) pos))
+            (i1 (+ i0 half))
+            (w (twiddle (/ (to-float pos) (to-float (* 2ul half)))))
+            (hi lo (fft-butterfly (~ tile i0) (~ tile i1) w)))
+        (set! (~ tile i0) hi)
+        (set! (~ tile i1) lo))
+      (sync-workgroup))
+    ;; 3. against a naive DFT, one bin per thread per round
+    (dotimes (r 2)
+      (let ((k (+ t0 (* (to-ulong r) 32ul)))
+            (re 0.0)
+            (im 0.0))
+        (dotimes (j 64)
+          (let ((jj (to-ulong j))
+                (angle (* -6.2831855 (/ (to-float (logand (* jj k) 63ul)) 64.0)))
+                (c (cos angle))
+                (s (sin angle))
+                (xr (to-float jj))
+                (xi (* 0.5 xr)))
+            (set! re (+ re (- (* xr c) (* xi s))))
+            (set! im (+ im (+ (* xr s) (* xi c))))))
+        (when (> (+ (abs (- re (real~ tile k))) (abs (- im (imag~ tile k)))) 0.5)
+          (atomic-add! (~ bad) 1u))))))

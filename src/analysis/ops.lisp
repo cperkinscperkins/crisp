@@ -1218,7 +1218,9 @@ set!  analyzer's behavior in analysis/structs.lisp."
   "Registers analyze-185-math-op under every *185-math-op-names* name, in both :crisp-language
    and :crisp.compiler.  Called from register-ops-analyzers.
    Endeavour 211: also analyze-211-shift-op under every *211-shift-op-names* name.
-   Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name."
+   Endeavour 212: also analyze-212-vote-op under every *212-vote-op-names* name.
+   Endeavour 225: also analyze-225-bit-reverse under OP-BIT-REVERSE, and analyze-225-const-table-ref
+   under %225-CONST-TABLE-REF, and analyze-225-fft under FFT! / IFFT!."
   (let ((cl-pkg (find-package :crisp-language))
         (cc-pkg (find-package :crisp.compiler)))
     (dolist (name *185-math-op-names*)
@@ -1235,7 +1237,19 @@ set!  analyzer's behavior in analysis/structs.lisp."
     ;; Endeavour 212: the warp votes
     (dolist (entry *212-vote-op-names*)
       (setf (gethash (intern (car entry) cl-pkg) *expression-analyzers*) 'analyze-212-vote-op)
-      (setf (gethash (intern (car entry) cc-pkg) *expression-analyzers*) 'analyze-212-vote-op)))
+      (setf (gethash (intern (car entry) cc-pkg) *expression-analyzers*) 'analyze-212-vote-op))
+    ;; Endeavour 225: op-bit-reverse
+    (setf (gethash (intern "OP-BIT-REVERSE" cl-pkg) *expression-analyzers*) 'analyze-225-bit-reverse)
+    (setf (gethash (intern "OP-BIT-REVERSE" cc-pkg) *expression-analyzers*) 'analyze-225-bit-reverse)
+    ;; Endeavour 225: the internal compile-time constant table (fft!'s twiddles)
+    (setf (gethash (intern "%225-CONST-TABLE-REF" cl-pkg) *expression-analyzers*) 'analyze-225-const-table-ref)
+    (setf (gethash (intern "%225-CONST-TABLE-REF" cc-pkg) *expression-analyzers*) 'analyze-225-const-table-ref)
+    ;; Endeavour 225 step 3: fft! / ifft!
+    (dolist (nm '("FFT!" "IFFT!"))
+      (setf (gethash (intern nm cl-pkg) *expression-analyzers*) 'analyze-225-fft)
+      (setf (gethash (intern nm cc-pkg) *expression-analyzers*) 'analyze-225-fft))
+    (setf (gethash (intern "%225-FFT-PLANAR!" cl-pkg) *expression-analyzers*) 'analyze-225-fft-planar)
+    (setf (gethash (intern "%225-FFT-PLANAR!" cc-pkg) *expression-analyzers*) 'analyze-225-fft-planar))
   (%register-accum-analyzers))
 
 (defun analyze-185-bit-op (expr env context location)
@@ -3841,3 +3855,465 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
             (setf (gethash k *224-operator-wrappers*) wrapper
                   (gethash k *expression-analyzers*) wrapper)))))
     (log:debug "224: struct operator dispatch on ~s" keys)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defvar *225-scratch-tiles* (make-hash-table :test 'equal)
+  "Endeavour 225: (FUNCTION . TILE-SYMBOL) -> plist (:n N :elem ELEM-TYPE :layout :aos|:soa
+   :address-space AS) for each scratch tile a function binds, recorded by the scratch analyzers.
+   fft! reads its tile's compile-time length here: a scratch tile's TYPE does not carry it.")
+
+(defvar *225-fft-counter* 0 "Endeavour 225: fresh-name counter for fft! expansions.")
+
+(defvar *225-scan-soa-tiles* (make-hash-table :test #'equal)
+  "Endeavour 225 step 4: Pass 1's record of the scratch SOA tiles, (fn . binding) -> (STRUCT-TYPE N),
+   from (%soa-over-scratch STRUCT-TYPE AS N storage).  *scratch-tile-dims* sees only an soa tile's
+   ulong words, not its element type.")
+
+(defparameter *225-fft-max-radix* 8
+  "Endeavour 225: the largest radix fft! fuses its radix-2 stages into (8, 4 or 2).  A radix-2^r group
+   keeps 2^r elements per thread in registers through r stages with one barrier, where radix 2 takes r
+   barriers.  Was 2 while BUG 210 (a non-convergent barrier, duplicated by SimplifyCFG) made fused
+   stages miscompute on the BMG.")
+
+(defun analyze-225-bit-reverse (expr env context location)
+  "Endeavour 225 (step 2): (op-bit-reverse x) -- the bits of integer X in reverse order (bit 0 swaps
+   with the top bit), the result of X's own type.  ONE instruction: llvm.bitreverse, which is PTX
+   brev.b32 / brev.b64 and SPIR-V OpBitReverse.  The radix-2 FFT's bit-reversed index of i over
+   B bits is (shift-right (op-bit-reverse i) (- width B)) -- the prelude's reverse-index."
+  (let ((args (rest expr)))
+    (unless (= (length args) 1)
+      (error 'crisp-compiler-error
+             :message (format nil "op-bit-reverse takes 1 argument; got ~a" (length args))
+             :source-location location))
+    (let* ((node (analyze-expression (first args) env context (append location (list 1))))
+           (ty (get-single-value-type node)))
+      (unless (%185-int-category-p ty)
+        (error 'crisp-compiler-error
+               :message (format nil "op-bit-reverse: the operand must be an integer; got ~(~a~)" ty)
+               :source-location location))
+      (log:debug "225: op-bit-reverse on a ~(~a~)" ty)
+      (make-semantic-hw-op :op '%225-bit-reverse :type ty :args (list node)
+                           :source-location location))))
+
+(defun %225-cl (name)
+  "Endeavour 225: the crisp-language symbol NAME -- the package user Crisp, and so generated Crisp, is
+   read in."
+  (intern name :crisp-language))
+
+(defun %225-ul (n)
+  "Endeavour 225: the Crisp ulong literal N (the symbol 5UL)."
+  (%225-cl (format nil "~DUL" n)))
+
+(defun %225-real-literal (x type)
+  "Endeavour 225: the Crisp literal of real X as TYPE: a single-float for float, a D literal (read as
+   a full double since BUG 205) for double."
+  (if (eq type 'double)
+      (%225-cl (let ((*read-default-float-format* 'double-float))
+                 (format nil "~AD" (coerce x 'double-float))))
+      (coerce x 'single-float)))
+
+(defun %225-twiddle-tables (n inverse)
+  "Endeavour 225: two lists of N/2 doubles, the real and imaginary parts of w^k, k = 0 .. N/2-1, where
+   w = e^(-2 pi i/N) (or e^(+2 pi i/N) when INVERSE).  Computed in double; EXACT at the quarter turns
+   (k = 0 and k = N/4), where the rounded cos / sin would leave a 6e-17 residue."
+  (let ((re nil) (im nil) (sign (if inverse 1d0 -1d0)))
+    (dotimes (k (floor n 2))
+      (cond ((zerop k) (push 1d0 re) (push 0d0 im))
+            ((= (* 4 k) n) (push 0d0 re) (push sign im))
+            (t (let ((a (/ (* 2 pi k) n)))
+                 (push (cos a) re)
+                 (push (* sign (sin a)) im)))))
+    (values (nreverse re) (nreverse im))))
+
+(defun %225-fft-scale (n norm inverse)
+  "Endeavour 225: the scale of the transform (design doc, FFT chapter, \"Conventions\"): for fft!
+   :backward 1, :ortho 1/sqrt(N), :forward 1/N, :none 1; ifft! :backward 1/N, :ortho 1/sqrt(N),
+   :forward 1, :none 1."
+  (ecase norm
+    (:backward (if inverse (/ 1d0 n) 1d0))
+    (:ortho (/ 1d0 (sqrt (coerce n 'double-float))))
+    (:forward (if inverse 1d0 (/ 1d0 n)))
+    (:none 1d0)))
+
+(defun analyze-225-const-table-ref (expr env context location)
+  "Endeavour 225: (%225-const-table-ref i v0 v1 ...) -- element I (a ulong) of the table of the
+   float or double LITERALS v0 v1 ..., stored as an initialized constant in the target's constant
+   address space (PTX .const, SPIR-V UniformConstant).  Internal: fft!'s twiddle tables are the user.
+   Also (%225-const-table-ref i :float|:double NAME x0 x1 ...): the x are raw Lisp reals made into
+   literals of that type here (a double keeps full precision), and NAME (a string) is the global's
+   name, so every reference to one table shares one global."
+  (destructuring-bind (op idx &rest vals) expr
+    (declare (ignore op))
+    (let* ((typed (keywordp (first vals)))
+           (ty (and typed (if (eq (first vals) :double) 'double 'float)))
+           (name (and typed (second vals)))
+           (raw (if typed (cddr vals) vals))
+           (inode (analyze-expression idx env context (append location (list 1))))
+           (vnodes (if typed
+                       (loop for x in raw
+                             collect (make-semantic-literal :value-type ty
+                                                            :value (if (eq ty 'double)
+                                                                       (coerce x 'double-float)
+                                                                       (coerce x 'single-float))
+                                                            :source-location location))
+                       (loop for v in raw for k from 2
+                             collect (analyze-expression v env context (append location (list k))))))
+           (ty (or ty (and vnodes (get-single-value-type (first vnodes))))))
+      (unless vnodes
+        (error 'crisp-compiler-error :message "%225-const-table-ref needs at least one value"
+                                     :source-location location))
+      (unless (eq (get-single-value-type inode) 'ulong)
+        (error 'crisp-compiler-error
+               :message (format nil "%225-const-table-ref: the index must be a ulong; got ~(~a~)"
+                                (get-single-value-type inode))
+               :source-location location))
+      (unless (and (member ty '(float double))
+                   (every (lambda (n) (and (semantic-literal-p n) (eq (get-single-value-type n) ty)))
+                          vnodes))
+        (error 'crisp-compiler-error
+               :message "%225-const-table-ref: the values must be float or double literals, all one type"
+               :source-location location))
+      (log:debug "225: constant table ~a of ~d ~(~a~)" (or name "(anonymous)") (length vnodes) ty)
+      (make-semantic-hw-op :op '%225-const-table-ref :type ty :args (cons inode vnodes)
+                           :source-location location))))
+
+(defun %225-declared-local-size (context)
+  "Endeavour 225: the kernel's literal (local-size :set-to W) thread count, as %208-declared-local-size
+   gives it -- or, while a BACKWARD kernel NAME_GRAD is analyzed, its forward kernel NAME's: the
+   backward kernel's dispatch declarations are stored only after its body is analyzed, and it
+   launches with the forward's geometry (the metacrisp of both says so).  NIL when unknown."
+  (or (%208-declared-local-size context)
+      (let* ((f (and context (compiler-context-current-compiling-function context)))
+             (nm (and f (symbolp f) (symbol-name f)))
+             (fwd (and nm (> (length nm) 5) (string-equal "_GRAD" nm :start2 (- (length nm) 5))
+                       (find-symbol (subseq nm 0 (- (length nm) 5)) (symbol-package f))))
+             (decl (and fwd (getf (gethash fwd *kernel-dispatch-declarations*) :local-size)))
+             (pos (and (consp decl)
+                       (position-if (lambda (x) (and (symbolp x) (string-equal (symbol-name x) "SET-TO"))) decl)))
+             (dims (and pos (nth (1+ pos) decl))))
+        (log:debug "225: ~a -> forward ~a's local-size ~s" f fwd decl)
+        (cond ((integerp dims) dims)
+              ((and (consp dims) (every #'integerp dims)) (reduce #'* dims))
+              (t nil)))))
+
+(defun %225-fft-stage-plan (log2n max-r)
+  "Endeavour 225: how the LOG2N radix-2 stages are grouped into fused stages, as a list of stage
+   counts (each 1 .. MAX-R, MAX-R = log2 of *225-fft-max-radix*).  As many groups of MAX-R as fit; a
+   remainder of 1 borrows from the last full group so no fused stage is a lone radix-2 unless N = 2
+   or MAX-R is 1: 10 stages at radix 8 are 3 3 2 2, not 3 3 3 1."
+  (cond ((<= log2n max-r) (list log2n))
+        ((= max-r 1) (make-list log2n :initial-element 1))
+        (t (multiple-value-bind (q rem) (floor log2n max-r)
+             (cond ((zerop rem) (make-list q :initial-element max-r))
+                   ((and (= rem 1) (>= max-r 3))
+                    (append (make-list (1- q) :initial-element max-r) (list (1- max-r) 2)))
+                   (t (append (make-list q :initial-element max-r) (list rem))))))))
+
+(defun %225-fft-exchange-name (tile)
+  "Endeavour 225 step 4: the DETERMINISTIC binding name of TILE's fp32 exchange buffer,
+   <TILE>-FFT-EXCHANGE in TILE's package.  Pass 1 and analysis must build the same name: codegen finds
+   the implicit parameter by rebuilding <binding>_FROM_<fn>_<n>."
+  (intern (format nil "~a-FFT-EXCHANGE" (symbol-name tile))
+          (or (symbol-package tile) (find-package :crisp-language))))
+
+(defun %225-16bit-real-p (type)
+  "Endeavour 225 step 4: T if TYPE (a symbol, any package) names half or bfloat16."
+  (and (symbolp type) type
+       (member (symbol-name type) '("HALF" "BFLOAT16") :test #'string-equal)
+       t))
+
+(defun %225-scan-16bit-element-p (elem)
+  "Endeavour 225 step 4 (Pass 1): T if a scratch tile's element type ELEM is 16-bit -- HALF /
+   BFLOAT16 itself (a planar part), (COMPLEX HALF) / (COMPLEX BFLOAT16), or the instance struct
+   COMPLEX_HALF / COMPLEX_BFLOAT16."
+  (cl:cond
+    ((consp elem)
+     (and (symbolp (first elem)) (string-equal (symbol-name (first elem)) "COMPLEX")
+          (%225-16bit-real-p (second elem))))
+    ((and (symbolp elem) elem)
+     (or (%225-16bit-real-p elem)
+         (member (symbol-name elem) '("COMPLEX_HALF" "COMPLEX_BFLOAT16") :test #'string-equal)))
+    (t nil)))
+
+(defun %225-fft-exchange-let (xch n body)
+  "Endeavour 225 step 4: (let ((XCH (make-scratch-vector float 2N))) BODY) -- the one form both Pass 1
+   (with BODY nil) and analysis use, so they register and find the same scratch."
+  `(,(%225-cl "LET") ((,xch (,(%225-cl "MAKE-SCRATCH-VECTOR") ,(%225-cl "FLOAT") ,(* 2 n))))
+    ,body))
+
+(defun %225-fft-with-exchange (tile n w type inverse scale re-acc im-acc)
+  "Endeavour 225 step 4: the transform of TILE (%225-fft-expansion).  A 16-bit TYPE (half / bfloat16)
+   computes in fp32 through the exchange buffer <TILE>-FFT-EXCHANGE bound around it
+   (%225-fft-exchange-let); the tile is read once (converted up) and written once (rounded to TYPE)."
+  (if (%225-16bit-real-p type)
+      (let ((xch (%225-fft-exchange-name tile)))
+        (log:debug "225 step 4: ~a holds ~(~a~); fp32 exchange buffer ~a (~d floats)" tile type xch (* 2 n))
+        (%225-fft-exchange-let
+         xch n
+         (%225-fft-expansion tile n w 'float inverse scale re-acc im-acc :xch xch :store-type type)))
+      (%225-fft-expansion tile n w type inverse scale re-acc im-acc)))
+
+(defun %225-scan-fft-exchange (op args)
+  "Endeavour 225 step 4 (Pass 1): when (OP . ARGS) -- fft!, ifft! or %225-fft-planar! -- transforms a
+   16-bit tile, scan the exchange buffer's LET (%225-fft-exchange-let) so Pass 1 registers it as an
+   implicit scratch parameter, exactly where analysis will bind it."
+  (let* ((tile (first args))
+         (fn (compiler-context-scanning-function-name *compiler-context*))
+         (key (cons fn tile))
+         (soa (and (symbolp tile) (gethash key *225-scan-soa-tiles*)))
+         (dims (and (symbolp tile) (not soa) (gethash key *scratch-tile-dims*)))
+         (elem (if soa (first soa) (getf dims :element-type)))
+         (n (if soa (second soa) (first (getf dims :box-dims)))))
+    (log:debug "225 step 4 Pass 1: ~a of ~a in ~a: element ~s, N ~s" op tile fn elem n)
+    (when (and (integerp n) (%225-scan-16bit-element-p elem))
+      (log:debug "225 step 4 Pass 1: registering ~a" (%225-fft-exchange-name tile))
+      (scan-form (%225-fft-exchange-let (%225-fft-exchange-name tile) n nil)))))
+
+(macrolet ((def-225-fft-scanners (&rest names)
+             `(progn
+                ,@(loop for name in names
+                        append (loop for pkg in '(:crisp.compiler :crisp-language)
+                                     collect `(defmethod scan-operator :before
+                                                  ((op (eql (intern ,name (find-package ,pkg)))) args)
+                                                (%225-scan-fft-exchange op args)))))))
+  (def-225-fft-scanners "FFT!" "IFFT!" "%225-FFT-PLANAR!"))
+
+(defmethod scan-operator :before ((op (eql '%soa-over-scratch)) args)
+  "Endeavour 225 step 4: Pass 1 records an soa scratch tile's element struct and length
+   (*225-scan-soa-tiles*) under the binding being scanned, for a later fft! of it."
+  (let ((b (compiler-context-current-binding-name *compiler-context*))
+        (fn (compiler-context-scanning-function-name *compiler-context*)))
+    (when (and b (integerp (third args)))
+      (setf (gethash (cons fn b) *225-scan-soa-tiles*) (list (first args) (third args))))))
+
+(defun %225-fft-expansion (tile n w type inverse scale re-acc im-acc &key xch store-type)
+  "Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads
+   (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of
+   the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the
+   place (the planar form's (~ re-tile i)).  Natural-order output.
+     sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at
+     radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is
+     the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),
+     loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of
+     m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.
+   The groups of one fused stage are disjoint, so a thread reads and writes its own group with no
+   barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The
+   twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer
+   makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan).
+   Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds
+   STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute
+   into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through
+   (to-<store-type> ...): the only rounding to 16 bits is that final store."
+  (let* ((id (incf *225-fft-counter*))
+         (log2n (1- (integer-length n)))
+         (max-r (1- (integer-length (max 2 *225-fft-max-radix*))))
+         (plan (%225-fft-stage-plan log2n max-r))
+         (lid (%225-cl (format nil "%FFT~D-LID" id)))
+         (tname (format nil "~(~a~)_~d~:[~;_inv~]" type n inverse))
+         (tkey (if (eq type 'double) :double :float)))
+    (log:debug "225: fft expansion N = ~d, W = ~d, ~(~a~), fused stages ~s, exchange ~a (~(~a~) storage)"
+               n w type plan xch store-type)
+    (multiple-value-bind (tre tim) (%225-twiddle-tables n inverse)
+      (labels ((s (name) (%225-cl (format nil "%FFT~D-~A" id name)))
+               (op (name) (%225-cl name))
+               (re (i) (if (functionp re-acc) (funcall re-acc i) (list re-acc tile i)))
+               (im (i) (if (functionp im-acc) (funcall im-acc i) (list im-acc tile i)))
+               ;; the working storage of the stages: XCH when given (step 4), else the tile
+               (xre (i) (if xch (list (op "~") xch i) (re i)))
+               (xim (i) (if xch (list (op "~") xch (list (op "+") i (%225-ul n))) (im i)))
+               (lit (x) (%225-real-literal x type))
+               (over-threads (count var body-fn)
+                 ;; VAR runs over 0 .. COUNT-1, W at a time, with a guard when W does not divide it.
+                 (let ((rounds (ceiling count w)))
+                   (if (= rounds 1)
+                       `(,(op "LET") ((,var ,lid))
+                         ,(if (< count w)
+                              `(,(op "WHEN") (,(op "<") ,var ,(%225-ul count)) ,(funcall body-fn))
+                              (funcall body-fn)))
+                       (let ((j (s "J")))
+                         `(,(op "DOTIMES") (,j ,rounds)
+                           (,(op "LET") ((,var (,(op "+") ,lid
+                                                (,(op "*") (,(op "TO-ULONG") ,j) ,(%225-ul w)))))
+                            ,(funcall body-fn)))))))
+               (table (k name values)
+                 `(,(op "%225-CONST-TABLE-REF") ,k ,tkey ,(format nil "__crisp_fft_~a_~a" name tname)
+                   ,@values))
+               (fused-stage (s0 r last)
+                 ;; r radix-2 stages starting at stage s0, fused in registers
+                 (let* ((half (expt 2 s0))
+                        (m-count (expt 2 r))
+                        (b (s (format nil "B~D" s0)))
+                        (pos (s (format nil "POS~D" s0)))
+                        (base (s (format nil "BASE~D" s0)))
+                        (vr (loop for m below m-count collect (s (format nil "S~D-VR~D" s0 m))))
+                        (vi (loop for m below m-count collect (s (format nil "S~D-VI~D" s0 m))))
+                        (idx (lambda (m) `(,(op "+") ,base ,(%225-ul (* m half))))))
+                   (over-threads
+                    (floor n m-count) b
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,pos (,(op "LOGAND") ,b ,(%225-ul (1- half))))
+                         (,base (,(op "+") (,(op "*") (,(op "SHIFT-RIGHT") ,b ,(%225-ul s0))
+                                             ,(%225-ul (* m-count half)))
+                                 ,pos))
+                         ,@(loop for m below m-count
+                                 append (list (list (nth m vr) (xre (funcall idx m)))
+                                              (list (nth m vi) (xim (funcall idx m))))))
+                        ;; the r radix-2 stages, in registers
+                        ,@(loop for tt below r
+                                append
+                                (loop for m below m-count
+                                      when (not (logbitp tt m))
+                                        append
+                                        (let* ((m2 (+ m (expt 2 tt)))
+                                               (stride (floor n (expt 2 (+ s0 tt 1))))
+                                               (k (s (format nil "S~D-T~D-K~D" s0 tt m)))
+                                               (wr (s (format nil "S~D-T~D-WR~D" s0 tt m)))
+                                               (wi (s (format nil "S~D-T~D-WI~D" s0 tt m)))
+                                               (tr (s (format nil "S~D-T~D-TR~D" s0 tt m)))
+                                               (ti (s (format nil "S~D-T~D-TI~D" s0 tt m)))
+                                               (ar (nth m vr)) (ai (nth m vi))
+                                               (br (nth m2 vr)) (bi (nth m2 vi)))
+                                          (list
+                                           `(,(op "LET")
+                                             ((,k (,(op "*") (,(op "+") ,pos ,(%225-ul (* (mod m (expt 2 tt)) half)))
+                                                   ,(%225-ul stride)))
+                                              (,wr ,(table k "re" tre))
+                                              (,wi ,(table k "im" tim))
+                                              (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                              (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br))))
+                                             ;; the m2 half first: it needs the OLD a
+                                             (,(op "SET!") ,br (,(op "-") ,ar ,tr))
+                                             (,(op "SET!") ,bi (,(op "-") ,ai ,ti))
+                                             (,(op "SET!") ,ar (,(op "+") ,ar ,tr))
+                                             (,(op "SET!") ,ai (,(op "+") ,ai ,ti)))))))
+                        ;; write back (scaled after the last fused stage)
+                        ,@(loop for m below m-count
+                                append (flet ((out (x) (if (and last (/= scale 1d0))
+                                                           `(,(op "*") ,(lit scale) ,x)
+                                                           x)))
+                                         (if (and last xch)
+                                             ;; step 4: the one rounding to STORE-TYPE
+                                             (let ((to (op (format nil "TO-~A" store-type))))
+                                               (list `(,(op "SET!") ,(re (funcall idx m)) (,to ,(out (nth m vr))))
+                                                     `(,(op "SET!") ,(im (funcall idx m)) (,to ,(out (nth m vi))))))
+                                             (list `(,(op "SET!") ,(xre (funcall idx m)) ,(out (nth m vr)))
+                                                   `(,(op "SET!") ,(xim (funcall idx m)) ,(out (nth m vi))))))))))))
+               (permute-pass ()
+                 ;; step 4: tile[e] -> XCH[reverse(e)], up-converted; out of place, so no swap
+                 (let ((e (s "E")) (r (s "R")))
+                   (over-threads
+                    n e
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,r (,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n)))))
+                        (,(op "SET!") ,(xre r) (,(op "TO-FLOAT") ,(re e)))
+                        (,(op "SET!") ,(xim r) (,(op "TO-FLOAT") ,(im e))))))))
+               (swap-pass ()
+                 (let ((e (s "E")) (r (s "R")) (xr (s "XR")) (xi (s "XI")) (yr (s "YR")) (yi (s "YI")))
+                   (over-threads
+                    n e
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,r (,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n)))))
+                        (,(op "WHEN") (,(op "<") ,e ,r)
+                         (,(op "LET") ((,xr ,(re e)) (,xi ,(im e)) (,yr ,(re r)) (,yi ,(im r)))
+                          (,(op "SET!") ,(re e) ,yr) (,(op "SET!") ,(im e) ,yi)
+                          (,(op "SET!") ,(re r) ,xr) (,(op "SET!") ,(im r) ,xi)))))))))
+        (let ((sync `(,(op "SYNC-WORKGROUP"))))
+          `(,(op "LET") ((,lid (,(op "GET-LOCAL-ID") 0)))
+            ,sync
+            ,(if xch (permute-pass) (swap-pass))
+            ,sync
+            ,@(loop with s0 = 0
+                    for (r . more) on plan
+                    append (list (fused-stage s0 r (null more)) sync)
+                    do (incf s0 r))))))))
+
+(defun analyze-225-fft (expr env context location)
+  "Endeavour 225 (step 3): (fft! tile &key (norm :backward) (batch 1)) and (ifft! tile ...).  Checks
+   the tile and the workgroup (each refusal says what to write -- design doc, FFT chapter, \"Limits
+   and refusals\"), then analyzes the generated in-place radix-2 transform (%225-fft-expansion).
+   Every thread of the workgroup must reach it: the expansion's barriers enforce that through the
+   existing barrier rule.
+   Step 4: a (complex half) / (complex bfloat16) tile computes in fp32 through a compiler-owned
+   exchange buffer (%225-fft-with-exchange; Pass 1 registers it, %225-scan-fft)."
+  (let* ((op (first expr))
+         (inverse (string-equal (symbol-name op) "IFFT!"))
+         (name (if inverse "ifft!" "fft!"))
+         (tile (second expr))
+         (keys (cddr expr))
+         (norm (getf keys :norm :backward))
+         (batch (getf keys :batch 1)))
+    (flet ((refuse (fmt &rest args)
+             (error 'crisp-compiler-error
+                    :message (format nil "~a: ~?" name fmt args)
+                    :source-location location)))
+      (unless (member norm '(:backward :ortho :forward :none))
+        (refuse ":norm must be one of :backward :ortho :forward :none; got ~s" norm))
+      (unless (eql batch 1)
+        (refuse ":batch greater than 1 is not supported yet; batch over the grid instead (one FFT per workgroup), got ~s" batch))
+      (let* ((f (compiler-context-current-compiling-function context))
+             (info (and (symbolp tile) (gethash (cons f tile) *225-scratch-tiles*))))
+        (unless (and info (eq (getf info :address-space) :local))
+          (refuse "the tile must be workgroup scratch (make-scratch-vector or make-scratch-soa-vector of (complex T)); ~(~a~) is not"
+                  tile))
+        (let* ((elem (getf info :elem))
+               (struct (%225-scratch-struct-name elem))
+               (parts (and struct (ignore-errors (unmangle-template-struct-name struct))))
+               (complex-p (and (consp parts) (symbolp (first parts))
+                               (string-equal (symbol-name (first parts)) "COMPLEX")))
+               (type (and complex-p (second parts)))
+               (type (and type (find (symbol-name type) '(float double half bfloat16)
+                                     :key #'symbol-name :test #'string-equal)))
+               (n (getf info :n))
+               (w (%225-declared-local-size context)))
+          (unless complex-p
+            (refuse "the tile's elements must be (complex T); they are ~(~a~)" elem))
+          (unless (and (integerp n) (<= 2 n 4096) (= n (expt 2 (1- (integer-length n)))))
+            (refuse "the tile's N must be a power of two from 2 to 4096; ~(~a~) has ~a" tile n))
+          (unless (and (integerp w) (plusp w) (= w (expt 2 (1- (integer-length w)))))
+            (refuse "needs a literal (local-size :set-to W), W a power of two -- the transform's butterflies are spread over the workgroup's threads at compile time; got ~s" w))
+          (unless (member type '(float double half bfloat16))
+            (refuse "the tile's elements must be (complex float), (complex double), (complex half) or (complex bfloat16); they are (complex ~(~a~))" type))
+          (log:debug "225: ~a ~a: N = ~d, ~(~a~) ~(~a~), W = ~d, norm ~(~a~)"
+                     name tile n type (getf info :layout) w norm)
+          (analyze-expression
+           (%225-fft-with-exchange tile n w type inverse (%225-fft-scale n norm inverse)
+                                   (%225-cl "REAL~") (%225-cl "IMAG~"))
+           env context location))))))
+
+(defun analyze-225-fft-planar (expr env context location)
+  "Endeavour 225 (step 3, A|D): (%225-fft-planar! RE IM &key inverse (norm :backward)) -- the transform of
+   the complex tile held as two scratch VECTORS, RE (real parts) and IM (imaginary parts), in place.
+   Internal: --differentiate's per-member split of a complex scratch tile (%223-rewrite-scratch-soa)
+   writes it in place of (fft! tile), and its VJP (registered below) is itself one of these on the
+   adjoint vectors.  Same expansion as fft!, through (~ RE i) / (~ IM i).
+   Step 4: half / bfloat16 vectors go through the fp32 exchange buffer (%225-fft-with-exchange)."
+  (destructuring-bind (op re im &key inverse (norm :backward)) expr
+    (declare (ignore op))
+    (let* ((f (compiler-context-current-compiling-function context))
+           (info (gethash (cons f re) *225-scratch-tiles*))
+           (info-im (gethash (cons f im) *225-scratch-tiles*))
+           (elem (getf info :elem))
+           (type (and (symbolp elem)
+                      (find (symbol-name elem) '(float double half bfloat16) :key #'symbol-name :test #'string-equal)))
+           (n (getf info :n))
+           (w (%225-declared-local-size context))
+           (tilde (%225-cl "~")))
+      (unless (and info info-im type (eql n (getf info-im :n)) (integerp w))
+        (error 'crisp-compiler-error
+               :message (format nil "%225-fft-planar!: ~(~a~) / ~(~a~) are not two float, double, half or bfloat16 scratch vectors of one length, or the workgroup size is unknown (~s ~s, W ~s)"
+                                re im info info-im w)
+               :source-location location))
+      (log:debug "225: planar ~:[fft~;ifft~] over ~a / ~a: N = ~d, ~(~a~), W = ~d, norm ~(~a~)"
+                 inverse re im n type w norm)
+      (analyze-expression
+       (%225-fft-with-exchange re n w type inverse (%225-fft-scale n norm inverse)
+                               (lambda (i) (list tilde re i))
+                               (lambda (i) (list tilde im i)))
+       env context location))))

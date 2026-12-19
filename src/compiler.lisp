@@ -1242,6 +1242,11 @@ from a fixed !100."
                                 '("--spirv-ext=+SPV_INTEL_split_barrier"))
                               (when (%module-uses-bfloat-p module)
                                 '("--spirv-ext=+SPV_KHR_bfloat16"))
+                              ;; Endeavour 225: op-bit-reverse -> llvm.bitreverse.  Without this the
+                              ;; translator EMULATES it (a 23-instruction swap network per call);
+                              ;; with it, one OpBitReverse.  The BMG driver accepts it (225 step 2).
+                              (when (%225-module-uses-bitreverse-p module)
+                                '("--spirv-ext=+SPV_KHR_bit_instructions"))
                               (when (or (and (%cache-control-spec)
                                              (%module-uses-coop-matrix-p module))
                                         ;; Endeavour 192: :cache hints decorated the IR.
@@ -2168,16 +2173,43 @@ from a fixed !100."
 (defparameter *224-complex-prelude-forms* (%224-read-prelude "src/prelude/complex.crisp")
   "Endeavour 224: the forms of src/prelude/complex.crisp, read at load time.")
 
+;; Endeavour 225: read by %224-register-builtin-complex below.
+(defparameter *225-fft-prelude-forms* (%224-read-prelude "src/prelude/fft.crisp")
+  "Endeavour 225: the forms of src/prelude/fft.crisp (cis, twiddle, fft-butterfly, reverse-index),
+   read at load time.  Evaluated after complex.crisp, which they use.")
+
 (defun %224-register-builtin-complex ()
   "Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its
    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until
    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for
    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the
-   struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did."
+   struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.
+   Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too."
   (let ((*package* (find-package :crisp-language)))
     (handler-bind ((warning #'muffle-warning))
       (dolist (form *224-complex-prelude-forms*)
+        (eval form))
+      (dolist (form *225-fft-prelude-forms*)
         (eval form))))
   ;; Steps 3 / 4: an operator or math function with a struct operand calls S-<word>.
   (%224-install-struct-operator-dispatch)
-  (log:debug "224: built-in complex registered (~d prelude forms)" (length *224-complex-prelude-forms*)))
+  (log:debug "224: built-in complex registered (~d prelude forms); 225: FFT prelude (~d forms)"
+             (length *224-complex-prelude-forms*) (length *225-fft-prelude-forms*)))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)
+;;;; See tests/spec/225-fft/fft.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %225-module-uses-bitreverse-p (module)
+  "Endeavour 225: T if MODULE declares the llvm.bitreverse intrinsic (op-bit-reverse) -- used to add
+   --spirv-ext=+SPV_KHR_bit_instructions only when needed, as %module-uses-coop-matrix-p does for
+   its extension."
+  (let ((fn (crisp.llvm-bindings::llvm-get-first-function module)))
+    (loop until (cffi:null-pointer-p fn) do
+      (let ((name (crisp.llvm-bindings::llvm-get-value-name fn)))
+        (when (and name (search "llvm.bitreverse" name))
+          (log:debug "225: ~a uses llvm.bitreverse -> SPV_KHR_bit_instructions" name)
+          (return-from %225-module-uses-bitreverse-p t)))
+      (setf fn (crisp.llvm-bindings::llvm-get-next-function fn)))
+    nil))
