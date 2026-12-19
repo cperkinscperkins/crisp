@@ -60,8 +60,10 @@ NEXT  (housekeeping-oct)
 - - [ ] Plan out DLPack interop ( API? )
 - - [x] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
 - - [x] complex
-- - - [ ] complex of half and bfloat16?
-- - [ ] FFT 
+- - - [x] complex of half and bfloat16?
+- - [x] FFT 
+- - [ ] Bug 211 (two compilation passes different output. IMPORTANT)
+- - [ ] H100 speed and :batch.   New feature plus profiling.
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter
