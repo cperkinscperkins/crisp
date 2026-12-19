@@ -62,8 +62,9 @@ NEXT  (housekeeping-oct)
 - - [x] complex
 - - - [x] complex of half and bfloat16?
 - - [x] FFT 
-- - [ ] Bug 211 (two compilation passes different output. IMPORTANT)
-- - [ ] H100 speed and :batch.   New feature plus profiling.
+- - [x] Bug 211 (two compilation passes different output. IMPORTANT)
+- - [ ] worked FNO example, with benchmarking (leveraging our new FFT superpower)
+- - - [ ] H100 speed and :batch.   New feature plus profiling.
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter

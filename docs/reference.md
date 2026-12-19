@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-19T09:38:37.711640Z
+Generated on 2026-12-19T20:55:14.738549Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -9471,22 +9471,16 @@ Generated on 2026-12-19T09:38:37.711640Z
 
 
 ---
-### DEFVAR `*NVPTX-TARGET-INITIALIZED*`
-
-  > Guard so the NVPTX target is registered at most once per image.
-
-
----
 ### DEFUN `%ENSURE-NVPTX-TARGET-INITIALIZED`
 
-  > Register the NVPTX target/MC so LLVMGetTargetFromTriple can resolve  >    nvptx64-nvidia-cuda.  Idempotent.
+  > Register the NVPTX target/MC so LLVMGetTargetFromTriple can resolve  >    nvptx64-nvidia-cuda.  Called before every target machine is made.  >   >    BUG 211: there is NO Lisp-side 'already done' flag.  initialize-compiler's  >    use-foreign-library makes SBCL close and reopen LLVM-C.dll, which empties  >    LLVM's target registry; a flag that survived the reload stopped NVPTX from  >    being registered again, so every compile after the first in a process ran  >    O3 with a NULL target machine (no NVPTX TTI: no partial / runtime unroll).  >    LLVM's own registration is idempotent (RegisterTarget returns early for a  >    registered target; pass initializers run once), so calling it every time is  >    cheap and cannot go stale.
 
 
 ---
 ### DEFUN `%MAKE-TARGET-MACHINE-FOR-MODULE`
 - **Args**: `(MODULE)`
 
-  > Best-effort TargetMachine from MODULE's triple: NVPTX -> a real TM (target-  >    aware opt/TTI); an unregistered target (e.g. spir64) -> NULL, which is the  >    target-independent behavior opt fell back to on the SPV path anyway.
+  > Best-effort TargetMachine from MODULE's triple: NVPTX -> a real TM (target-  >    aware opt/TTI); an unregistered target (e.g. spir64) -> NULL, which is the  >    target-independent behavior opt fell back to on the SPV path anyway.  >   >    BUG 211: an nvptx triple that yields NO target machine is logged as a  >    warning -- O3 then silently loses NVPTX's tuning (it did, for every compile  >    after the first in a process, until BUG 211 was fixed).
 
 
 ---
