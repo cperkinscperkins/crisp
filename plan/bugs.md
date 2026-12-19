@@ -5624,7 +5624,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
           way; none is known.  Revisit with a spec that shows one, then mark only that builtin.
         - The constant-table names now hash the VALUES (FNV-1a), deterministic across compiles.
 
-[ ] 211 TWO COMPILES IN ONE PROCESS GIVE DIFFERENT CODE.
+[x] 211 FIXED (2026-12-19, branch bug-211-diff-compilation) -- TWO COMPILES IN ONE PROCESS GIVE DIFFERENT CODE.
         Found 2026-12-18 (225, BUG 210's PTX check).  Compiling the same NVIDIA benchmark kernel twice in one
         SBCL process (crisp.main::compile-files, initialize-compiler before each) gives different PTX: the
         first compile of chap0_naive's K loop is unrolled (10 global loads), the second is not (2).  In fresh
@@ -5632,4 +5632,27 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         changes codegen -- the in-process spec runner and the compile API (endeavour 184-208) both compile
         many kernels per process.  Not investigated: which state (a loop-unroll hint table? a cache?).
         Probe: put_temp_files_here/210-bench/ptxdiff.lisp (two compiles per process vs one per process).
+        CAUSE: initialize-compiler calls (cffi:use-foreign-library libllvm); SBCL closes and reopens an
+        already-loaded library, so LLVM-C.dll RELOADS with an empty target registry.  The Lisp guard
+        *nvptx-target-initialized* survived the reload, NVPTX was never registered again, and
+        %make-target-machine-for-module silently returned NULL: every PTX compile after the first in a
+        process ran default<O3> with no target machine -- no NVPTX TTI, so no partial / runtime unroll.
+        Not affected: the CLI (one compile per process; the IR corpus) and SPIR-V (never has a TM).
+        Affected: the in-process spec runner (its PTX validators and the CUDA metal runs), the compile API,
+        and so the crisp-gpu wheel (crisp-compile --serve helpers call initialize-compiler per compile):
+        on CUDA every compile after a helper's first got less-optimized PTX.  Performance, not correctness.
+        How it was found (put_temp_files_here/211/): pre-O3 IR of the two compiles byte-identical, post-O3
+        not (probe.lisp); O3 alone 3x in one process stable (opt-only.lisp); O3 / initialize-compiler / O3
+        flips it (bisect.lisp); TM non-NULL fresh, NULL after initialize-compiler, non-NULL once the guard
+        is cleared (reload.lisp).
+        FIX (src/compiler.lisp): %ensure-nvptx-target-initialized has no guard -- it calls the three
+        LLVMInitializeNVPTX* every time (LLVM's registration is idempotent); the defvar is gone.
+        %make-target-machine-for-module log:warns when an nvptx triple yields a NULL TM.
+        CHECKED: chap0_naive compiled 3x in one process: 10 / 10 / 10 global loads, PTX and O3 IR identical
+        (was 10 / 2).  Unit test tests/test-ptx-target-machine.lisp (reload LLVM-C as initialize-compiler
+        does; NVPTX TM still non-NULL; O3 of an NVPTX loop identical and runtime-unrolled) -- FAILS with the
+        old guard (control.lisp).  Unit all pass, negative 536/536, forward E2E 1992/1992,
+        145 / 147 --differentiate 19/19, 9/9.
+        Note: the reload also gives every compile a fresh LLVM global context -- left as is, it is what keeps
+        in-process compiles matching the CLI.
 

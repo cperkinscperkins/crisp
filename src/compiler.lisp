@@ -472,34 +472,47 @@ from a fixed !100."
 
 
 
-(defvar *nvptx-target-initialized* nil
-  "Guard so the NVPTX target is registered at most once per image.")
-
 (defun %ensure-nvptx-target-initialized ()
   "Register the NVPTX target/MC so LLVMGetTargetFromTriple can resolve
-   nvptx64-nvidia-cuda.  Idempotent."
-  (unless *nvptx-target-initialized*
-    (crisp.llvm-bindings::llvm-initialize-nvptx-target-info)
-    (crisp.llvm-bindings::llvm-initialize-nvptx-target)
-    (crisp.llvm-bindings::llvm-initialize-nvptx-target-mc)
-    (setf *nvptx-target-initialized* t)))
+   nvptx64-nvidia-cuda.  Called before every target machine is made.
+
+   BUG 211: there is NO Lisp-side 'already done' flag.  initialize-compiler's
+   use-foreign-library makes SBCL close and reopen LLVM-C.dll, which empties
+   LLVM's target registry; a flag that survived the reload stopped NVPTX from
+   being registered again, so every compile after the first in a process ran
+   O3 with a NULL target machine (no NVPTX TTI: no partial / runtime unroll).
+   LLVM's own registration is idempotent (RegisterTarget returns early for a
+   registered target; pass initializers run once), so calling it every time is
+   cheap and cannot go stale."
+  (log:debug "BUG 211: registering the NVPTX target (idempotent)")
+  (crisp.llvm-bindings::llvm-initialize-nvptx-target-info)
+  (crisp.llvm-bindings::llvm-initialize-nvptx-target)
+  (crisp.llvm-bindings::llvm-initialize-nvptx-target-mc))
 
 (defun %make-target-machine-for-module (module)
   "Best-effort TargetMachine from MODULE's triple: NVPTX -> a real TM (target-
    aware opt/TTI); an unregistered target (e.g. spir64) -> NULL, which is the
-   target-independent behavior opt fell back to on the SPV path anyway."
+   target-independent behavior opt fell back to on the SPV path anyway.
+
+   BUG 211: an nvptx triple that yields NO target machine is logged as a
+   warning -- O3 then silently loses NVPTX's tuning (it did, for every compile
+   after the first in a process, until BUG 211 was fixed)."
   (%ensure-nvptx-target-initialized)
   (let ((triple (crisp.llvm-bindings::llvm-get-target module)))
     (if (or (null triple) (zerop (length triple)))
         (cffi:null-pointer)
-        (cffi:with-foreign-objects ((tref :pointer) (err :pointer))
-          (setf (cffi:mem-ref err :pointer) (cffi:null-pointer))
-          (if (zerop (crisp.llvm-bindings::llvm-get-target-from-triple triple tref err))
-              (let ((tm (crisp.llvm-bindings::llvm-create-target-machine
-                         (cffi:mem-ref tref :pointer) triple "" ""
-                         2 0 0)))         ; opt=Default reloc=Default codemodel=Default
-                (if (cffi:null-pointer-p tm) (cffi:null-pointer) tm))
-              (cffi:null-pointer))))))
+        (let ((tm (cffi:with-foreign-objects ((tref :pointer) (err :pointer))
+                    (setf (cffi:mem-ref err :pointer) (cffi:null-pointer))
+                    (if (zerop (crisp.llvm-bindings::llvm-get-target-from-triple triple tref err))
+                        (let ((tm (crisp.llvm-bindings::llvm-create-target-machine
+                                   (cffi:mem-ref tref :pointer) triple "" ""
+                                   2 0 0)))         ; opt=Default reloc=Default codemodel=Default
+                          (if (cffi:null-pointer-p tm) (cffi:null-pointer) tm))
+                        (cffi:null-pointer)))))
+          (when (and (cffi:null-pointer-p tm) (search "nvptx" triple))
+            (log:warn "BUG 211: no LLVM target machine for ~a -- opt runs without NVPTX tuning" triple))
+          (log:debug "target machine for ~a: ~:[ok~;NULL~]" triple (cffi:null-pointer-p tm))
+          tm))))
 
 (defun %run-passes-in-process (input-ll-file output-ll-file passes-string)
   "Parse INPUT-LL-FILE into a fresh context, run PASSES-STRING (new pass manager)
