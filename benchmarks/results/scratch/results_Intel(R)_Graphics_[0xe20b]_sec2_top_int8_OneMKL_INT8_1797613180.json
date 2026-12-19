@@ -1,0 +1,245 @@
+{
+  "run_metadata": {
+    "timestamp": "2026-12-18T16:59:37.078652Z",
+    "hardware": {
+      "gpu_model": "Intel(R) Graphics [0xe20b]",
+      "arch_target": "bmg",
+      "environment": "docker",
+      "vram_bytes": 12455405158,
+      "sm_count": null,
+      "hardware_profile": "bmg",
+      "profile_matched": true,
+      "profile_provenance": "builtin",
+      "profile_source": null
+    },
+    "crisp_commit": "6ce079b3",
+    "cuda_version": null,
+    "driver_version": null
+  },
+  "benchmark_suite": "matmul",
+  "chapter": "sec2_top_int8",
+  "competitor": "OneMKL_INT8",
+  "precision": "fast",
+  "denormal_handling": "preserve",
+  "results": [
+    {
+      "configuration": {
+        "m": 256,
+        "n": 256,
+        "k": 256,
+        "warmup": 20,
+        "iters": 100,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 226.99,
+          "kernel_execution_ms": 0.0034300000000000003
+        },
+        "throughput": {
+          "tflops": 9.77693,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 512,
+        "n": 512,
+        "k": 512,
+        "warmup": 20,
+        "iters": 100,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 171.93,
+          "kernel_execution_ms": 0.00541
+        },
+        "throughput": {
+          "tflops": 49.63673,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 1024,
+        "n": 1024,
+        "k": 1024,
+        "warmup": 20,
+        "iters": 100,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 180.35,
+          "kernel_execution_ms": 0.01726
+        },
+        "throughput": {
+          "tflops": 124.39085,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 2048,
+        "n": 2048,
+        "k": 2048,
+        "warmup": 2,
+        "iters": 12,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 178.21,
+          "kernel_execution_ms": 0.10618000000000001
+        },
+        "throughput": {
+          "tflops": 161.79339000000002,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 4096,
+        "n": 4096,
+        "k": 4096,
+        "warmup": 2,
+        "iters": 5,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 212.96,
+          "kernel_execution_ms": 0.66352
+        },
+        "throughput": {
+          "tflops": 207.13610999999997,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 8192,
+        "n": 8192,
+        "k": 8192,
+        "warmup": 2,
+        "iters": 5,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 288.08,
+          "kernel_execution_ms": 4.929390000000001
+        },
+        "throughput": {
+          "tflops": 223.05218,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    },
+    {
+      "configuration": {
+        "m": 16384,
+        "n": 16384,
+        "k": 16384,
+        "warmup": 2,
+        "iters": 5,
+        "verified": true
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 2653.911590576172,
+          "all_compile_ms": 6981.399774551392
+        },
+        "runtime": {
+          "wall_time_ms": 596.63,
+          "kernel_execution_ms": 38.95642
+        },
+        "throughput": {
+          "tflops": 225.79313,
+          "bandwidth_gbps": null
+        },
+        "verification": {
+          "verified": true,
+          "mode": "spot_check",
+          "relative_error": null,
+          "max_abs_err": 0.0,
+          "samples": null
+        }
+      }
+    }
+  ],
+  "is_canonical": true,
+  "contender_class": null
+}

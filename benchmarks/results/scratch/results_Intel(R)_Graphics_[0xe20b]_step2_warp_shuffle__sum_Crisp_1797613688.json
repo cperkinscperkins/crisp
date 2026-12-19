@@ -1,0 +1,346 @@
+{
+  "run_metadata": {
+    "timestamp": "2026-12-18T17:07:56.225019Z",
+    "hardware": {
+      "gpu_model": "Intel(R) Graphics [0xe20b]",
+      "arch_target": "bmg",
+      "environment": "docker",
+      "vram_bytes": null,
+      "sm_count": null,
+      "hardware_profile": "bmg",
+      "profile_matched": true,
+      "profile_provenance": "builtin",
+      "profile_source": null
+    },
+    "crisp_commit": "6ce079b3",
+    "cuda_version": null,
+    "driver_version": null
+  },
+  "benchmark_suite": "reduction",
+  "chapter": "step2_warp_shuffle__sum",
+  "competitor": "Crisp",
+  "precision": "fast",
+  "denormal_handling": "ftz",
+  "results": [
+    {
+      "configuration": {
+        "elements": 262144,
+        "bytes": 1048576,
+        "size_mb": 1,
+        "workload": "sum",
+        "groups": 1024,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 6.344,
+        "jit_ms": 63.4738,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 35.78156505197868,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 0.10088599999999999,
+          "kernel_execution_ms": 0.006448000000000001
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 162.62034739454094
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 0.0,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    },
+    {
+      "configuration": {
+        "elements": 4194304,
+        "bytes": 16777216,
+        "size_mb": 16,
+        "workload": "sum",
+        "groups": 16384,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 94.744,
+        "jit_ms": 1.17966,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 38.92029882846805,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 0.213284,
+          "kernel_execution_ms": 0.094848
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 176.88529014844806
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 0.0,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    },
+    {
+      "configuration": {
+        "elements": 16777216,
+        "bytes": 67108864,
+        "size_mb": 64,
+        "workload": "sum",
+        "groups": 65536,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 497.12,
+        "jit_ms": 1.17484,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 29.250360553409852,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 0.742854,
+          "kernel_execution_ms": 0.5048159999999999
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 132.9372761560648
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 3.7465781820267515e-06,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    },
+    {
+      "configuration": {
+        "elements": 67108864,
+        "bytes": 268435456,
+        "size_mb": 256,
+        "workload": "sum",
+        "groups": 262144,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 1999.4,
+        "jit_ms": 1.12895,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 29.348670833550607,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 2.28408,
+          "kernel_execution_ms": 2.0125
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 133.38407751552796
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 1.7447131169243636e-05,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    },
+    {
+      "configuration": {
+        "elements": 268435456,
+        "bytes": 1073741824,
+        "size_mb": 1024,
+        "workload": "sum",
+        "groups": 1048576,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 8027.34,
+        "jit_ms": 1.57078,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 29.36815231595646,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 8.29566,
+          "kernel_execution_ms": 8.04466
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 133.47261711495574
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 6.2680670259978805e-06,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    },
+    {
+      "configuration": {
+        "elements": 805306368,
+        "bytes": 3221225472,
+        "size_mb": 3072,
+        "workload": "sum",
+        "groups": 3145728,
+        "local_size": [
+          256,
+          1,
+          1
+        ],
+        "warmup": 5,
+        "iters": 50,
+        "verified": true,
+        "kernel": "sum_warp_shuffle",
+        "step": "step2_warp_shuffle",
+        "kernel_best_us": 24108.0,
+        "jit_ms": 1.1867,
+        "device_reported": "Intel(R) Graphics [0xe20b]",
+        "peak_read_gbps": 454.480812,
+        "percent_of_peak": 29.36155830841889,
+        "ceiling_file": "ceiling_intel_hash_1791074983.json",
+        "groups_spec": "per-element",
+        "occupancy": null,
+        "max_resident": 0,
+        "launch_init_from_directive": [
+          "result"
+        ],
+        "rtol": 0.01
+      },
+      "metrics": {
+        "compile_time": {
+          "device_compile_ms": 424.93414878845215,
+          "all_compile_ms": 424.93414878845215
+        },
+        "runtime": {
+          "wall_time_ms": 24.4985,
+          "kernel_execution_ms": 24.139400000000002
+        },
+        "throughput": {
+          "tflops": null,
+          "bandwidth_gbps": 133.44264861595565
+        },
+        "verification": {
+          "verified": true,
+          "mode": "full",
+          "relative_error": 0.0003838322711440871,
+          "max_abs_err": null,
+          "samples": 2
+        }
+      }
+    }
+  ],
+  "is_canonical": false,
+  "contender_class": "Crisp"
+}
