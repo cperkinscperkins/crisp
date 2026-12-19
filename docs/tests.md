@@ -539,6 +539,13 @@ the default on Intel), **`:cuda`** (CUDA Driver API, PTX), and
 excluded from auto-selection (`*ad-auto-runtimes*`), so the bare directive
 keeps exactly its historical meaning and no spec silently changes vendor.
 
+**libdevice on CUDA** (endeavour 225): a kernel with a transcendental (`sin`, `cos`, `atan`, ...)
+compiles to PTX only with libdevice linked.  When a `:cuda` verify compile fails with exactly the
+"requires libdevice" error and `$CUDA_HOME/nvvm/libdevice/libdevice.10.bc` exists, the runner
+compiles again with it linked and says so (`VERIFY-AUTODIFF: forward compile needs libdevice; linking
+...`).  Every other compile is unchanged.  (An `FFI-LINK:` spec never reaches VERIFY-AUTODIFF -- it runs
+through the FFI path only -- so that directive is not a way to supply it.)
+
 That restriction was measured, not assumed. An earlier cut of endeavor 147
 let auto-selection reach for whatever the machine had; on the H100 pod
 `145/18-ring-staged-vjp-bmg` — an Intel spec, named `-bmg`, carrying a BMG

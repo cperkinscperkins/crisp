@@ -642,7 +642,7 @@ FNO layer (N = 256): Crisp fused 179 us, cuFFT three passes 61.6 us, cuFFTDx fus
 - Two H100 NVL rentals ($3.19/hr): together about 6 minutes.
 
 ### Still open
-- The H100 gap (above).  BUG 207, 211.  VERIFY-AUTODIFF on CUDA (needs the compiler on a pod).
+- The H100 gap (above).  BUG 207, 211.  (VERIFY-AUTODIFF on CUDA: done, below.)
 - The other SPIR-V collectives are still not convergent (BUG 210's note).
 - The fold of the overlay into src.
 
@@ -680,3 +680,21 @@ Checked:
 Left: a user's own template whose body names T, called on a complex local built from variables, still
 gives up (nothing says what T is) and the error still names the function as "not differentiable".
 writing-crisp section 17 says so, with the workaround.
+
+## 2026-12-18 (night) -- VERIFY-AUTODIFF on CUDA
+
+All 15 VERIFY-AUTODIFF specs of 225 checked on an H100 NVL, pinned to `[CUDA]` in a shipped copy only:
+PASS on every one, the same numbers as the BMG to the printed digits (18: 48 / 40; 31: 27.313715 /
+-54.627422 against 27.313599 / -54.62744; 33: -1.9498253 against -1.949787).  225 under --differentiate:
+41/41 on the pod.
+- 33 calls `cis` / `twiddle` (cos, sin, atan), which on PTX need libdevice, and the VERIFY-AUTODIFF compile
+  never linked it (an FFI-LINK spec skips VERIFY-AUTODIFF altogether).  **Call I made:** the spec runner
+  (overlay, tests/run-specs.lisp's `%vad-compile-spv`) retries a `:cuda` compile that fails with exactly
+  "requires libdevice", with `$CUDA_HOME/nvvm/libdevice/libdevice.10.bc` linked.  Checked locally first
+  (libdevice from the CUDA image: 33 compiles both ways, no `.extern` left), and on the pod it fired for
+  33's forward and backward compiles and nothing else.  docs/tests.md says so.
+- The pins are NOT committed: the runner reads one VERIFY-AUTODIFF line per spec, so a permanent CUDA
+  check needs a twin spec file per spec (the deliberate per-spec sweep 147 describes).  Worth doing for
+  the 225 gradient specs if we want CUDA AD coverage in every pod run; not done.
+- Rental: one H100 NVL, $3.19/hr, 3.5 minutes (about $0.19), confirmed gone, no pods left.  Driver:
+  put_temp_files_here/208/pod/on-pod.sh.
