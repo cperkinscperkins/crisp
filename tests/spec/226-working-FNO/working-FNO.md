@@ -166,3 +166,38 @@ Before folding: BUG 212's overlay is 32 forms.  Check whether part of it can be 
     (bias 5.7394376 against 5.739522); 06 w 0.60688007, v 0.023000013 -- the BMG's numbers to 6-7 digits.
 
 Steps 1 and 2 are done on both vendors.
+
+
+## 2026-12-20 -- the benchmark kernels, BMG tuning, and the first H100 numbers
+
+**Kernels** (`benchmarks/fno/`): `crisp/fno_spectral_in.crisp`, `crisp/fno_layer_out.crisp` (G = 1, real
+interface, Burgers shape, the grid's sample count B is the launcher's); `crisp/gen_layer_out.py` writes
+`fno_layer_out` with G output-channel pairs per workgroup (`g`), a single-tile loop (`loop`) and a
+register-blocked W v (`rb`).  Fixtures `fixture/fno_bench_{cuda,l0}.cpp` + `fno_common.h`: one hash fill, a
+double-precision CPU reference of the whole layer on 4 samples (X relative, u absolute), median of 100 after
+20 warm-up, kernel attributes (CUDA regs / local bytes; L0 spill / private / SIMD).  `pytorch/fno_layer_torch.py`:
+the reference FNO-1d layer (rfft, einsum into a zeroed spectrum, irfft, 1x1 conv, GELU), same fill.
+
+**BMG** (Docker, B = 64; details in put_temp_files_here/226/bench/bmg-findings.md): k1 70 us, k2 ~440 us.
+Ablation: W v is ~310 us of k2.  Grouping G pairs per workgroup is SLOWER (G = 4: 770); not spills (0
+everywhere, SIMD16), not code size (a one-FFT loop variant is slower still).  Register-blocked W v with G = 4:
+**278 us** (1.55x).  PyTorch XPU segfaults under WSL Docker: no BMG baseline.
+
+**Nsight Compute cannot run on RunPod** (ERR_NVGPUCTRPERM, endeavours 154/196) -- step 3's plan missed this.
+Measuring by ablation instead.
+
+**H100 NVL** (one rental, about 2 minutes, about 11 cents, pod confirmed gone), median of 3 runs, us:
+
+| B | Crisp G=1 | Crisp G=2 | Crisp G=4 | PyTorch eager | PyTorch compile |
+|---|---|---|---|---|---|
+| 20 | 82.4 | **78.9** | 114.2 | 214.4 | 303.7 |
+| 64 | 227.4 | **198.4** | 213.7 | 221.1 | 295.5 |
+| 256 | 796.9 | 709.2 | 779.9 | **477.1** | 516.4 |
+
+- Every Crisp row verifies.  **PyTorch does NOT**: max |u - u64| = 4.4e-4 (B = 20), 0.11 (64), 0.15 (256).
+  Unexplained (TF32 in cuDNN's conv is the first suspect, but 0.11 is too large for TF32 alone).  No PyTorch
+  number is publishable until that is understood.
+- torch.compile is slower than eager: inductor does not generate code for complex ops.
+- **The H100 bottleneck is k1, i.e. fft! itself**: at B = 256 k1 takes 224 us for ~67 MB of traffic (~300
+  GB/s of ~3.9 TB/s).  225's known gap (3-5x behind cuFFT).  k2 is ~480 us at G = 2.
+- Small batch: Crisp is 2.7x faster than eager PyTorch at B = 20 (two kernels against ~8 launches).
