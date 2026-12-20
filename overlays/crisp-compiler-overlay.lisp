@@ -1087,3 +1087,89 @@
                     (cl:return)))
                  (t (push s out)))))
     (nreverse out)))
+
+;; src/autodiff.lisp
+(defun %bug213-used-binding-names (bindings backward)
+  "BUG 213.  The names among BINDINGS (two-element (NAME VALUE) forms, in forward order; other forms
+   are skipped) whose PRIMAL VALUE the backward needs: those BACKWARD mentions, closed over the later
+   bindings that read them.  A tile read (%anf-t-49 (~ tile__real j)) used only through a later
+   binding of the same sequence, (sa (+ ... %anf-t-49)), is needed when sa is: the primal replay
+   re-evaluates sa from %anf-t-49, so the tile must be refilled.  The old test asked only whether
+   BACKWARD mentions %anf-t-49 itself, and it never does -- the replay read an empty tile, silently."
+  (let ((needed nil))
+    (dolist (b (reverse bindings) needed)
+      (when (and (consp b) (= (length b) 2) (symbolp (car b)) (car b))
+        (when (or (%vjp-form-mentions-any-p backward (list (car b)))
+                  (some (lambda (nb) (%vjp-form-mentions-any-p (second nb) (list (car b)))) needed))
+          (push b needed))))
+    (let ((names (mapcar #'car needed)))
+      (log:debug "213: ~d of ~d binding(s) needed by the backward (closed over later bindings)"
+                 (length names) (length bindings))
+      names)))
+
+;; src/autodiff.lisp
+(defun %ad-check-unresolved-primals (bindings body)
+  "Records a REPLAY REQUEST for each primal bound to an unresolvable scratch-tile read
+   that the backward BODY actually uses as a value.
+
+   Endeavour 149 changed this from an immediate ERROR to a request.  The error was
+   correct as far as it went -- silence here is what bug 037 was, an unavailable primal
+   read as zero -- but this scope cannot know whether an ENCLOSING one is able to refill
+   the tile.  So it registers the need and lets the walk answer it; the refusal now
+   happens at the top-level sequence, where the answer is finally known.
+
+   A tile whose primal is never consumed (a pure accumulator like C-tile, whose old
+   value matters only for its adjoint) is fine and must NOT be requested -- hence the
+   usage test rather than a blanket check.
+
+   BUG 213: 'uses' is closed over the later BINDINGS that read the tile-read binding
+   (%bug213-used-binding-names): a read consumed only through a later binding of the
+   same let is still needed, because the replay re-evaluates that binding."
+  (let ((used (%bug213-used-binding-names bindings body)))
+    (dolist (b bindings)
+      (when (and (consp b) (= (length b) 2)
+                 (%ad-tile-read-p (second b))
+                 *ad-scratch-syms*
+                 (gethash (second (second b)) *ad-scratch-syms*)
+                 (null (assoc (second (second b)) *ad-tile-src-map*))
+                 (member (first b) used))
+        (unless (%vjp-form-mentions-any-p body (list (first b)))
+          (log:debug "213: ~a is used only through a later binding; requesting replay of ~a"
+                     (first b) (second (second b))))
+        (log:debug "149: primal of ~a is unresolved; requesting replay" (second (second b)))
+        (pushnew (second (second b)) *ad-replay-pending*)))))
+
+;; src/autodiff.lisp
+(defun %225-plan-top-level-replay (flat-anf backward)
+  "Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal
+   replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,
+   and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice
+   and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist
+   ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first.
+   BUG 212: also plans the top-level statements that set!s a scalar a later statement reads
+   (%bug212-plan-top-level-statement-replay), in the same format.
+   BUG 213: 'uses' is closed over later top-level bindings (%bug213-used-binding-names)."
+  (append
+  (let* ((binding-p (lambda (f) (and (consp f) (= (length f) 2) (symbolp (car f)) (car f)
+                                     (not (member (symbol-name (car f)) '("FFT!" "IFFT!" "SET!")
+                                                  :test #'string=)))))
+         (used (%bug213-used-binding-names (remove-if-not binding-p flat-anf) backward))
+         (tiles (remove-duplicates
+                 (loop for f in flat-anf
+                       for v = (and (funcall binding-p f) (second f))
+                       when (and v (%ad-tile-read-p v)
+                                 *ad-scratch-syms* (gethash (second v) *ad-scratch-syms*)
+                                 (null (assoc (second v) *ad-tile-src-map*))
+                                 (member (first f) used))
+                         collect (second v))))
+         (slice (and tiles (%ad-replay-slice flat-anf tiles))))
+    (when slice
+      (%ad-replay-check-safe slice tiles)
+      (log:debug "225 (BUG 209): top-level primal replay of ~d statement(s) to refill ~a" (length slice) tiles)
+      (loop for stmt in slice
+            for pos = (position stmt flat-anf :test #'eq)
+            collect (cons (loop for k from (1- pos) downto 0
+                                for f = (nth k flat-anf)
+                                when (funcall binding-p f) collect (car f))
+                          stmt))))
+   (%bug212-plan-top-level-statement-replay flat-anf)))
