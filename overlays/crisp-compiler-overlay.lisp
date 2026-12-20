@@ -340,3 +340,750 @@
 
 
 (in-package :crisp.compiler)
+
+;;;; ----------------------------------------------------------------------
+;;;; BUG 212 (endeavour 226): a scalar set! in a loop / conditional / nested scope, read after it.
+;;;; ----------------------------------------------------------------------
+
+;; src/autodiff.lisp
+(defvar *bug212-replay-vars* nil
+  "BUG 212.  The version symbols %bug212-version-scalar-writes minted for a variable that a COMPOUND
+   statement (a loop or a conditional) set!s and a later statement reads.  Each was bound to the
+   variable's value just before that statement, so the backward must RE-RUN the statement (sliced to
+   its scalar computation) right after the binding for the version to hold its post-statement value
+   -- see %bug212-scope-statement-replay (nested scopes) and %bug212-plan-top-level-statement-replay (the
+   kernel's top-level sequence).  Reset by %bug212-version-scalar-writes for each backward kernel.")
+
+;; src/autodiff.lisp
+(defvar *bug212-version-counter* 0
+  "BUG 212.  Counter for the NAME%Rn version symbols %bug212-version-scalar-writes mints; reset per
+   backward kernel so the generated names are deterministic.")
+
+;; src/autodiff.lisp
+(defun %bug212-name= (sym name)
+  "BUG 212.  T when SYM is a symbol whose name is NAME (the AD walk sees :crisp-language symbols)."
+  (and sym (symbolp sym) (string-equal (symbol-name sym) name)))
+
+;; src/autodiff.lisp
+(defun %bug212-car-safe (x)
+  "BUG 212.  (car X) when X is a cons, else NIL."
+  (and (consp x) (car x)))
+
+;; src/autodiff.lisp
+(defun %bug212-head (form)
+  "BUG 212.  The upper-case operator name of FORM, or NIL when FORM is not a call on a symbol."
+  (and (consp form) (car form) (symbolp (car form)) (string-upcase (symbol-name (car form)))))
+
+;; src/autodiff.lisp
+(defun %bug212-conditional-head-p (form)
+  "BUG 212.  T when FORM is a conditional statement: if / when / unless / cond, with or without +."
+  (member (%bug212-head form) '("IF" "IF+" "WHEN" "WHEN+" "UNLESS" "UNLESS+" "COND" "COND+")
+          :test #'string=))
+
+;; src/autodiff.lisp
+(defun %bug212-compound-p (form)
+  "BUG 212.  T when FORM is a statement that holds other statements: a counted loop, a
+   conditional, a progn or a let."
+  (or (and (consp form) (%dotimes-family-head-p (car form)))
+      (%bug212-conditional-head-p form)
+      (member (%bug212-head form) '("PROGN" "LET") :test #'string=)))
+
+;; src/autodiff.lisp
+(defun %bug212-mentions-p (form sym)
+  "BUG 212.  T when SYM occurs anywhere in FORM (a cheap over-approximation of 'reads SYM')."
+  (cond ((eq form sym) t)
+        ((consp form) (or (%bug212-mentions-p (car form) sym) (%bug212-mentions-p (cdr form) sym)))
+        (t nil)))
+
+;; src/autodiff.lisp
+(defun %bug212-bound-within (form)
+  "BUG 212.  The symbols FORM binds anywhere inside it: let binding names and counted-loop
+   variables.  A set! of one of these is local to FORM."
+  (let ((acc nil))
+    (labels ((walk (f)
+               (when (consp f)
+                 (cond
+                   ((string= (or (%bug212-head f) "") "LET")
+                    (dolist (b (second f))
+                      (cond ((and (consp b) (symbolp (car b))) (pushnew (car b) acc))
+                            ((and b (symbolp b)) (pushnew b acc))))
+                    (mapc #'walk (cddr f)))
+                   ((%dotimes-family-head-p (car f))
+                    (when (and (consp (second f)) (symbolp (car (second f))))
+                      (pushnew (car (second f)) acc))
+                    (mapc #'walk (cddr f)))
+                   (t (loop for sub = f then (cdr sub) while (consp sub) do (walk (car sub))))))))
+      (walk form))
+    acc))
+
+;; src/autodiff.lisp
+(defun %bug212-set-targets (form)
+  "BUG 212.  The symbols FORM assigns with a bare (set! SYM v), at any depth."
+  (let ((acc nil))
+    (labels ((walk (f)
+               (when (consp f)
+                 (when (and (%bug212-name= (car f) "SET!") (symbolp (second f)) (second f)
+                            (not (keywordp (second f))))
+                   (pushnew (second f) acc))
+                 (loop for sub = f then (cdr sub) while (consp sub) do (walk (car sub))))))
+      (walk form))
+    acc))
+
+;; src/autodiff.lisp
+(defun %bug212-subst (form alist)
+  "BUG 212.  FORM with each variable in ALIST ((OLD . NEW) ...) replaced, respecting scope: a let
+   binding (sequential -- Crisp's let is) or a counted-loop variable that rebinds OLD hides it from
+   the rest of the bindings and the body.  Operator heads are never replaced."
+  (cond
+    ((null alist) form)
+    ((symbolp form) (let ((e (assoc form alist))) (if e (cdr e) form)))
+    ((atom form) form)
+    ((string= (or (%bug212-head form) "") "LET")
+     (let ((al alist) (new-bindings nil))
+       (dolist (b (second form))
+         (cond ((and (consp b) (symbolp (car b)))
+                (push (cons (car b) (mapcar (lambda (x) (%bug212-subst x al)) (cdr b))) new-bindings)
+                (setf al (remove (car b) al :key #'car)))
+               (t (push b new-bindings))))
+       (list* (car form) (nreverse new-bindings)
+              (mapcar (lambda (x) (%bug212-subst x al)) (cddr form)))))
+    ((and (%dotimes-family-head-p (car form)) (consp (second form)))
+     (let* ((binding (second form))
+            (var (car binding))
+            (al (remove var alist :key #'car)))
+       (list* (car form)
+              (cons var (mapcar (lambda (x) (%bug212-subst x alist)) (cdr binding)))
+              (mapcar (lambda (x) (%bug212-subst x al)) (cddr form)))))
+    ((and (symbolp (car form)) (car form))
+     (cons (car form) (mapcar (lambda (x) (%bug212-subst x alist)) (cdr form))))
+    (t (mapcar (lambda (x) (%bug212-subst x alist)) form))))
+
+;; src/autodiff.lisp
+(defun %bug212-fresh-version (var)
+  "BUG 212.  A fresh version symbol VAR%Rn, interned beside VAR."
+  (intern (format nil "~a%R~d" (symbol-name var) (incf *bug212-version-counter*))
+          (or (symbol-package var) (find-package :crisp-language))))
+
+;; src/autodiff.lisp
+(defun %bug212-versionable-p (var env)
+  "BUG 212.  T when VAR is a scalar local this pass may version: let-bound (in ENV, an alist
+   VAR -> INIT), and not a tile, scratch object or other MAKE-... allocation, nor a loop variable."
+  (let ((e (assoc var env)))
+    (and e
+         (not (eq (cdr e) :loop))
+         (let ((h (%bug212-head (cdr e))))
+           (not (and h (>= (length h) 5) (string= (subseq h 0 5) "MAKE-")))))))
+
+;; src/autodiff.lisp
+(defun %bug212-interior (form top env)
+  "BUG 212.  FORM with every statement sequence INSIDE it versioned (%bug212-seq).  TOP is true while
+   FORM is still in the kernel's top-level sequence (which flatten-anf-body flattens and BUG 100
+   versions): a let's body stays top-level, a loop's or conditional's body does not."
+  (let ((h (or (%bug212-head form) "")))
+    (cond
+      ((string= h "LET")
+       (let ((env2 env) (owned nil))
+         (dolist (b (second form))
+           (when (and (consp b) (symbolp (car b)))
+             (push (car b) owned)
+             (push (cons (car b) (second b)) env2)))
+         (list* (car form) (second form) (%bug212-seq (cddr form) top owned env2))))
+      ((and (%dotimes-family-head-p (car form)) (consp (second form)))
+       (let ((var (car (second form))))
+         (list* (car form) (second form)
+                (%bug212-seq (cddr form) nil (list var) (acons var :loop env)))))
+      ((member h '("WHEN" "WHEN+" "UNLESS" "UNLESS+") :test #'string=)
+       (list* (car form) (second form) (%bug212-seq (cddr form) nil nil env)))
+      ((member h '("IF" "IF+") :test #'string=)
+       (flet ((branch (b)
+                (if (null b)
+                    b
+                    (let ((s (%bug212-seq (list b) nil nil env)))
+                      (if (cdr s) (cons (intern "PROGN" (symbol-package (car form))) s) (car s))))))
+         (list* (car form) (second form) (branch (third form))
+                (when (cdddr form) (list (branch (fourth form)))))))
+      ((member h '("COND" "COND+") :test #'string=)
+       (cons (car form)
+             (mapcar (lambda (clause)
+                       (if (consp clause)
+                           (cons (car clause) (%bug212-seq (cdr clause) nil nil env))
+                           clause))
+                     (cdr form))))
+      ((string= h "PROGN")
+       (cons (car form) (%bug212-seq (cdr form) top nil env)))
+      (t form))))
+
+;; src/autodiff.lisp
+(defun %bug212-seq (stmts top owned env)
+  "BUG 212.  Versions the scalar writes of the statement sequence STMTS that BUG 100 cannot reach.
+   A statement that set!s a let-bound scalar V which a LATER statement of STMTS reads becomes
+       (set! V e) ; rest           ->  (let ((V%Rn e))  rest[V -> V%Rn]  [(set! V V%Rn)])
+       S ; rest   (S compound)     ->  (let ((V%Rn V))  S[V -> V%Rn]  rest[V -> V%Rn]  [(set! V V%Rn)])
+   The first is straight-line versioning -- BUG 100's rule, which BUG 100 applies only to the
+   kernel's top level (TOP true here: left to it).  The second gives the backward a binding to
+   re-run S after: V%Rn is pushed on *bug212-replay-vars*, and the replay hooks re-run S, sliced to
+   its scalar computation, right after the binding -- so a reader after S sees S's result, and a
+   reader before S still sees V.  The write-back (set! V V%Rn) is emitted when V is not bound by
+   the scope that owns STMTS (OWNED): the value must still reach the enclosing scope, or the next
+   iteration of an enclosing loop.  ENV is an alist VAR -> INIT of the let-bound variables in scope."
+  (let ((out nil))
+    (loop for (stmt . rest) on stmts
+          do (let* ((s (%bug212-interior stmt top env))
+                    (straight (and (not top) (%bug212-name= (%bug212-car-safe s) "SET!")
+                                   (symbolp (second s)) (second s)
+                                   (%bug212-versionable-p (second s) env)
+                                   (%bug212-mentions-p rest (second s))))
+                    (compound (and (not straight)
+                                   (%bug212-compound-p s)
+                                   (not (and top (string= (%bug212-head s) "LET")))
+                                   (let ((local (%bug212-bound-within s)))
+                                     (loop for v in (%bug212-set-targets s)
+                                           when (and (not (member v local))
+                                                     (%bug212-versionable-p v env)
+                                                     (%bug212-mentions-p rest v))
+                                             collect v)))))
+               (cond
+                 (straight
+                  (let* ((v (second s))
+                         (nv (%bug212-fresh-version v))
+                         (rest2 (%bug212-seq (%bug212-subst rest (list (cons v nv))) top
+                                          (if (eq owned :all) :all (cons nv owned))
+                                          (acons nv (third s) env))))
+                    (log:debug "212: versioning the straight-line write of ~a as ~a" v nv)
+                    (push `(,(intern "LET" (symbol-package (car s))) ((,nv ,(third s)))
+                            ,@rest2
+                            ,@(unless (or (eq owned :all) (member v owned))
+                                `((,(car s) ,v ,nv))))
+                          out)
+                    (cl:return)))
+                 (compound
+                  (let* ((pairs (mapcar (lambda (v) (cons v (%bug212-fresh-version v))) compound))
+                         (s2 (%bug212-subst s pairs))
+                         (env2 (append (mapcar (lambda (p) (cons (cdr p) (car p))) pairs) env))
+                         (rest2 (%bug212-seq (%bug212-subst rest pairs) top
+                                          (if (eq owned :all) :all (append (mapcar #'cdr pairs) owned))
+                                          env2))
+                         (set-sym (find-symbol "SET!" (or (symbol-package (car s)) :crisp-language)))
+                         (backs (loop for (v . nv) in pairs
+                                      unless (or (eq owned :all) (member v owned))
+                                        collect `(,(or set-sym (intern "SET!" :crisp-language)) ,v ,nv))))
+                    (dolist (p pairs) (push (cdr p) *bug212-replay-vars*))
+                    (log:debug "212: ~a set!s ~a, read after it: versioned as ~a, replayed after the binding"
+                               (%bug212-head s) compound (mapcar #'cdr pairs))
+                    (push `(,(intern "LET" (or (symbol-package (car s)) :crisp-language))
+                            ,(mapcar (lambda (p) (list (cdr p) (car p))) pairs)
+                            ,s2 ,@rest2 ,@backs)
+                          out)
+                    (cl:return)))
+                 (t (push s out)))))
+    (nreverse out)))
+
+;; src/autodiff.lisp
+(defun %bug212-version-scalar-writes (body)
+  "BUG 212.  The AD path's pre-ANF pass: versions every scalar set! that BUG 100's top-level
+   versioning cannot reach -- inside a loop, a conditional or a nested scope -- whose variable is
+   read after it (see %bug212-seq).  Before it, the backward replayed such a variable at its BINDING:
+       (let ((s 0.1)) (dotimes (i 4) (set! s (+ s (* (~ w i) (~ v i))))) (set! (~ u j) (* s s)))
+   gave d/dv = 2 * 0.1 * w (226/06).  Resets *bug212-replay-vars* and the version counter."
+  (setf *bug212-replay-vars* nil
+        *bug212-version-counter* 0)
+  (let ((new (%bug212-seq body t :all nil)))
+    (when *bug212-replay-vars*
+      (log:debug "212: statements to replay after ~a" *bug212-replay-vars*))
+    new))
+
+;; src/autodiff.lisp
+(defun %bug212-replay-pure-p (value)
+  "BUG 212.  T when the binding VALUE has no side effect: no store, atomic, transform or barrier."
+  (and (null (%ad-replay-fill-targets value))
+       (null (%bug212-set-targets value))
+       (labels ((no-barrier (f) (or (atom f)
+                                    (and (not (%ad-replay-barrier-p f))
+                                         (every #'no-barrier (remove-if-not #'consp f))))))
+         (no-barrier value))))
+
+;; src/autodiff.lisp
+(defun %bug212-slice (form)
+  "BUG 212.  FORM (a forward ANF statement) reduced to what recomputes its SCALAR results: let
+   bindings (each must be pure, or the replay refuses), counted loops (with the backward's plain
+   head), conditionals (plain heads), progn and bare (set! SYM v).  Everything else -- stores,
+   atomics, transforms, barriers, calls made as statements -- is dropped: it cannot change a local
+   scalar.  NIL when nothing is left."
+  (let ((h (or (%bug212-head form) "")))
+    (cond
+      ((string= h "LET")
+       (dolist (b (second form))
+         (when (and (consp b) (cdr b) (not (%bug212-replay-pure-p (car (last b)))))
+           (error 'crisp-compiler-error
+                  :message (format nil "cannot differentiate: the backward must re-run a statement to recover a value it set!s (BUG 212), but the statement binds ~(~a~) to ~(~s~), which has a side effect, so it cannot be re-run.  Compute that value outside the loop or conditional, or mark the kernel forward-only." (car b) (car (last b)))
+                  :source-location nil)))
+       (list* (car form) (second form) (remove nil (mapcar #'%bug212-slice (cddr form)))))
+      ((%dotimes-family-head-p (%bug212-car-safe form))
+       (let ((body (remove nil (mapcar #'%bug212-slice (cddr form)))))
+         (when body (list* (%dotimes-backward-head (car form)) (second form) body))))
+      ((member h '("IF" "IF+") :test #'string=)
+       (let ((a (and (third form) (%bug212-slice (third form))))
+             (b (and (cdddr form) (fourth form) (%bug212-slice (fourth form)))))
+         (when (or a b)
+           (list (intern "IF" (symbol-package (car form))) (second form) a b))))
+      ((member h '("WHEN" "WHEN+" "UNLESS" "UNLESS+") :test #'string=)
+       (let ((body (remove nil (mapcar #'%bug212-slice (cddr form)))))
+         (when body
+           (list* (intern (string-right-trim "+" h) (symbol-package (car form))) (second form) body))))
+      ((string= h "PROGN")
+       (let ((body (remove nil (mapcar #'%bug212-slice (cdr form)))))
+         (when body (cons (car form) body))))
+      ((and (string= h "SET!") (symbolp (second form)) (second form))
+       form)
+      (t nil))))
+
+;; src/autodiff.lisp
+(defun %bug212-replay-check (slice vars)
+  "BUG 212.  Refuses a replay SLICE (recomputing VARS) that cannot be re-run in the backward: one
+   that reads an &out parameter (the backward is a separate launch) or a hand-filled scratch tile
+   (empty in the backward; not replayed for this case yet).  A tile staged by load-tile-at is read
+   from its global source instead (%ad-rewrite-primal-tile-read).  Returns the slice to splice."
+  (let* ((reads (%ad-replay-read-syms slice))
+         (outs (intersection reads *ad-output-syms*))
+         (scratch (remove-if-not (lambda (s) (and *ad-scratch-syms* (gethash s *ad-scratch-syms*)
+                                                   (null (assoc s *ad-tile-src-map*))))
+                                 reads)))
+    (when outs
+      (error 'crisp-compiler-error
+             :message (format nil "cannot differentiate: the backward must re-run the statement that set!s ~{~(~a~)~^, ~} to recover ~:[its~;their~] value (BUG 212), but it reads ~{~(~a~)~^, ~}, an &out parameter, which no longer holds the forward's values in the backward launch.  Read from an input instead, or mark the kernel forward-only."
+                              vars (cdr vars) outs)
+             :source-location nil))
+    (when scratch
+      (error 'crisp-compiler-error
+             :message (format nil "cannot differentiate yet: the backward must re-run the statement that set!s ~{~(~a~)~^, ~} to recover ~:[its~;their~] value (BUG 212), and it reads the scratch tile ~{~(~a~)~^, ~}, which is not rebuilt for such a replay yet.  Read the values into the variable outside the tile, or mark the kernel forward-only."
+                              vars (cdr vars) scratch)
+             :source-location nil))
+    (labels ((rw (f)
+               (cond ((atom f) f)
+                     ((string= (or (%bug212-head f) "") "LET")
+                      (list* (car f) (%ad-rewrite-primal-bindings (second f)) (mapcar #'rw (cddr f))))
+                     (t (mapcar #'rw f)))))
+      (rw slice))))
+
+;; src/autodiff.lisp
+(defun %bug212-replay-for (vars forms)
+  "BUG 212.  The first statement of FORMS that set!s one of VARS, sliced and checked for replay
+   (%bug212-slice, %bug212-replay-check), or NIL when no statement of FORMS does."
+  (let ((stmt (find-if (lambda (f) (and (consp f) (intersection vars (%bug212-set-targets f)))) forms)))
+    (when stmt
+      (let ((slice (%bug212-slice stmt)))
+        (when slice
+          (%bug212-replay-check slice (intersection vars (%bug212-set-targets stmt))))))))
+
+;; src/autodiff.lisp
+(defun %bug212-scope-statement-replay (bindings body)
+  "BUG 212.  For a NESTED let whose BINDINGS include versions in *bug212-replay-vars*: the statement of
+   its forward BODY that set!s them, sliced, to re-run ahead of the scope's backward body (so every
+   reader, all of which follow that statement, sees its result).  A list of forms, or NIL."
+  (let ((vars (loop for b in bindings
+                    when (and (consp b) (member (car b) *bug212-replay-vars*)) collect (car b))))
+    (when vars
+      (let ((r (%bug212-replay-for vars body)))
+        (when r
+          (log:debug "212: nested scope re-runs the statement that set!s ~a" vars)
+          (list r))))))
+
+;; src/autodiff.lisp
+(defun %bug212-plan-top-level-statement-replay (flat-anf)
+  "BUG 212.  For the kernel's TOP-LEVEL sequence FLAT-ANF: each version in *bug212-replay-vars* bound
+   there gets the first later statement that set!s it, sliced, planned for the primal replay LET in
+   *225-top-level-replay*'s format ((B1 B2 ...) . STATEMENT) -- the top-level binding symbols before
+   the statement, nearest first -- so %ad-assemble-primal-replay splices it just after them."
+  (let ((binding-p (lambda (f) (and (consp f) (= (length f) 2) (symbolp (car f)) (car f)
+                                    (not (member (symbol-name (car f)) '("FFT!" "IFFT!" "SET!")
+                                                 :test #'string=)))))
+        (plan nil))
+    (loop for f in flat-anf
+          for pos from 0
+          when (and (consp f) (= (length f) 2) (member (car f) *bug212-replay-vars*))
+            do (let* ((v (car f))
+                      (later (nthcdr (1+ pos) flat-anf))
+                      (stmt (find-if (lambda (g) (and (consp g) (not (funcall binding-p g))
+                                                      (member v (%bug212-set-targets g))))
+                                     later)))
+                 (when stmt
+                   (let* ((spos (position stmt flat-anf :test #'eq))
+                          (slice (%bug212-slice stmt))
+                          (checked (and slice (%bug212-replay-check slice (list v)))))
+                     (when checked
+                       (log:debug "212: top-level replay of the statement that set!s ~a" v)
+                       (push (cons (loop for k from (1- spos) downto 0
+                                         for g = (nth k flat-anf)
+                                         when (funcall binding-p g) collect (car g))
+                                   checked)
+                             plan))))))
+    ;; one statement can set! several versions: plan it once
+    (nreverse (remove-duplicates plan :key #'cdr :test #'equal))))
+
+;; src/autodiff.lisp
+(defun %bug212-check-conditional-replay (then-form else-form backward-forms)
+  "BUG 212.  A conditional that set!s a replayed version (*bug212-replay-vars*) is re-run before its own
+   backward, so inside that backward the version already holds its value AFTER the conditional.  That
+   is exact when the branch's derivatives never read the version's primal (s := s + x); when they do
+   (s := s * x) the gradient would be silently wrong, so refuse -- BUG 105's rule for loops, applied
+   to a conditional."
+  (let* ((forms (remove nil (list then-form else-form)))
+         (sets (reduce #'union (mapcar #'%bug212-set-targets forms) :initial-value nil))
+         (replayed (intersection sets *bug212-replay-vars*)))
+    (when replayed
+      (let* ((tainted (%ad-loop-carried-tainted forms (set-difference sets replayed)))
+             (stale (%ad-stale-primal-reads backward-forms tainted)))
+        (log:debug "212: conditional set!s replayed ~a; tainted ~a; backward reads ~a" replayed tainted stale)
+        (when stale
+          (error 'crisp-compiler-error
+                 :message (format nil "Cannot differentiate this conditional: it updates ~{~(~a~)~^, ~} with set!, a later statement reads the result, and the gradient of the update itself depends on the value before it (as in s := s * x).  The backward pass has only the value after the conditional, so the gradient would be wrong.  An update like s := s + x is supported; to use this one, bind the new value to a fresh variable instead of set!-ing it."
+                                  (mapcar (lambda (s) (let ((n (symbol-name s))) (subseq n 0 (or (search "%R" n) (length n))))) stale))
+                 :source-location nil))))))
+
+;; src/macros.lisp
+(defun %generate-backward-kernel-ast-base (name params signature-types raw-body)
+  "Generates the def-kernel-exact AST for the backward (gradient) pass.
+   Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-
+   boundary accessor calls route adj into the SROA'd field's adj sym.
+   Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /
+   loop-vector-stride) in the kernel body so AD walks the expansion.
+   Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings
+   too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`
+   is bound in the backward body instead of dangling as \"Unknown variable M\".
+   Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and
+   get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
+   scratch vector per member.
+
+   BUG 212: the body is versioned by %bug212-version-scalar-writes before ANF (a scalar set! inside a
+   loop, a conditional or a nested scope, read after it).
+
+   Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the
+   signature types, inlines AoS member reads and scalarizes struct values, then calls this."
+  (multiple-value-bind (inputs input-types outputs output-types)
+      (%split-kernel-inputs-outputs params signature-types)
+    ;; BUG 187: a <P>_GRAD parameter would BE the generated gradient name of P.
+    (%187-refuse-grad-name-collisions name (append inputs outputs))
+    (let* ((pkg (symbol-package name))
+           (bwd-name (intern (format nil "~a_GRAD" (symbol-name name)) pkg)))
+      (multiple-value-bind (flat-inputs flat-input-types record-reassembly-bindings
+                                        rec-grad-out-params rec-grad-out-types
+                                        record-subs-ht record-type-ht grad-cell-syms
+                                        struct-shadow-info)
+          (%expand-record-kernel-inputs inputs input-types pkg)
+        (let* ((expanded-body
+                 ;; Endeavour 223: (~ ws i), ws a soa member VIEW, back to (m~ sv i) -- see
+                 ;; %223-canonicalize-soa-member-views.  Needs the OUTPUTS too (views of a soa &out).
+                 ;; Endeavour 223: get-struct copies of a soa INPUT -> member reads (inputs only:
+                 ;; a copy of an input can never go stale), then member views (inputs and outputs).
+                 (%223-canonicalize-soa-member-views
+                  (%223-canonicalize-soa-get-struct
+                   (%223-canonicalize-scratch-soa-vectors
+                    (%bkg-prepare-body (%223-canonicalize-loop-soa-stride
+                                       raw-body (append inputs outputs) (append input-types output-types))
+                                      record-subs-ht record-type-ht inputs input-types))
+                   inputs input-types)
+                  (append inputs outputs) (append input-types output-types))))
+          (multiple-value-bind (bwd-params bwd-types diff-flat-inputs diff-flat-input-types)
+              (%compute-backward-kernel-params flat-inputs flat-input-types outputs output-types
+                                               record-subs-ht rec-grad-out-params rec-grad-out-types pkg inputs)
+            (%bkg-refuse-if-nothing-differentiable name flat-inputs flat-input-types
+                                                   diff-flat-inputs struct-shadow-info)
+            (multiple-value-bind (exploded-params exploded-types bwd-cell-reassembly-bindings)
+                (%explode-kernel-args bwd-params bwd-types)
+              (let* ((augmented-diff-flat-inputs
+                      (append diff-flat-inputs
+                        (mapcar #'first struct-shadow-info)))
+                     (augmented-diff-flat-input-types
+                      (append diff-flat-input-types
+                        (loop for entry in struct-shadow-info
+                              for p = (first entry)
+                              collect (nth (position p flat-inputs :test #'eq)
+                                           flat-input-types)))))
+                (if (and (null augmented-diff-flat-inputs)
+                         (null struct-shadow-info))
+                    (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                      nil)
+                    ;; Endeavor 146 Gap 3: lower with-warp-specialization BEFORE anf-transform.
+                    ;; anf-transform knows a fixed set of control forms (IF, DOTIMES,
+                    ;; WITH-PRECISION ...) whose bodies it must NOT hoist.  with-warp-
+                    ;; specialization is not among them, so its role bodies were lifted out
+                    ;; into the flat statement sequence and the warp gating VANISHED:
+                    ;;     (%ANF-T-6  (SET! (~ C W L) %ANF-T-5))   ; producer body, unconditional
+                    ;;     (%ANF-T-7  (:PRODUCER %ANF-T-6))
+                    ;;     (WITH-WARP-SPECIALIZATION %ANF-T-3 %ANF-T-7 %ANF-T-11)
+                    ;; A backward built from that would run BOTH role bodies in every warp.
+                    ;; The reported symptom was only "Function CONSUMER is not differentiable";
+                    ;; the damage underneath it was worse and silent.
+                    ;;
+                    ;; Lowering here — with the ANALYZER's own %lower-warp-specialization —
+                    ;; hands anf-transform an ordinary let/if it already treats as control flow,
+                    ;; so nothing downstream needs to know the construct exists.  This is the AD
+                    ;; path only; the forward still analyses the original form.
+                    (let* ((anf-body (mapcar #'anf-transform
+                                             (%bug212-version-scalar-writes
+                                              (%ad-canonicalize-warp-specialization expanded-body))))
+                           (versioned (multiple-value-list
+                                       ;; BUG 100: version in-place scalar writes
+                                       (%ad-version-in-place-writes (flatten-anf-body anf-body))))
+                           (flat-anf (first versioned))
+                           (replay-statements (second versioned))
+                           ;; 145 P1: was an inline 2-element-only LOOP here.
+                           ;; BUG 037: staged-tile primal reads resolve to their global source.
+                           (forward-bindings
+                            (let ((*ad-tile-src-map* (%mma-ad-tile-source-map flat-anf)))
+                              (%ad-rewrite-primal-bindings
+                               (%collect-forward-primal-bindings flat-anf anf-body))))
+                           (struct-shadow-ht (%bkg-struct-shadow-table struct-shadow-info flat-anf))
+                           (kernel-record-param-field-adjs-ht
+                            (%bkg-record-param-field-adjs-table record-subs-ht pkg))
+                           (raw-backward-walk
+                            (let ((*struct-kernel-param-shadows* struct-shadow-ht)
+                                  (*record-param-field-adjs* kernel-record-param-field-adjs-ht))
+                              (generate-backward-walk flat-anf
+                                                      augmented-diff-flat-inputs outputs
+                                                      augmented-diff-flat-input-types output-types
+                                                      :kernel-pkg pkg)))
+                           (backward-walk
+                            (%bkg-fix-up-walk raw-backward-walk grad-cell-syms struct-shadow-info))
+                           (all-reassembly (append bwd-cell-reassembly-bindings record-reassembly-bindings)))
+                      (%bkg-kernel-form bwd-name bwd-params bwd-types exploded-params exploded-types
+                                        `((let (,@all-reassembly)
+                                            ,(%ad-assemble-primal-replay forward-bindings replay-statements
+                                                                         backward-walk))))))))))))))
+
+;; src/autodiff.lisp
+(defun %gfw-process-let (form emit-fn process-form-fn bindings augmented-bindings body)
+  "BUG 037: the replayed primal bindings now read staged tiles from their ORIGINAL GLOBAL source
+   instead of from the (empty) tile, and an unrecoverable primal that the backward actually uses
+   is a hard error rather than a silent zero.
+
+   BUG 041 (endeavor 147): every SLM scratch object this LET allocates is
+   zeroed before the backward body runs.  See the header note above
+   %ad-backward-slm-zero-forms -- shared memory is not guaranteed zero on any
+   backend, and under CUDA it demonstrably is not.
+
+   ENDEAVOUR 149: if a primal this LET could not resolve is filled by statements in
+   THIS scope's forward body, re-run them here, ahead of the backward body.  The
+   replay is spliced in directly and never handed to PROCESS-FORM-FN -- it is primal
+   recomputation, not something to differentiate a second time.
+
+   BUG 212: when this let binds a version %bug212-version-scalar-writes minted for a statement that
+   set!s a scalar, that statement is re-run (sliced) here too, after the tile replay, so the
+   backward body sees the scalar's value after it (%bug212-scope-statement-replay)."
+  (declare (ignore form))
+  (let ((local-forms nil)
+        (inherited-replay-requests (copy-list *ad-replay-pending*)))
+    (flet ((local-emit (f) (push f local-forms)))
+      (dolist (b (reverse body))
+        (funcall process-form-fn b #'local-emit))
+      (dolist (b (reverse bindings))
+        (when (and (consp b) (= (length b) 2) (symbolp (car b)))
+              (funcall process-form-fn b #'local-emit))))
+    (let* ((backward-body (nreverse local-forms))
+           (emitted-bindings (%ad-rewrite-primal-bindings augmented-bindings))
+           (zero-forms (%ad-backward-slm-zero-forms emitted-bindings)))
+      (%ad-check-unresolved-primals augmented-bindings backward-body)
+      (let ((replay (%ad-replay-forms-for-scope body inherited-replay-requests))
+            ;; BUG 212: re-run the statement that set!s a version this let binds
+            (stmt-replay (%bug212-scope-statement-replay bindings body)))
+        (funcall emit-fn `(let ,emitted-bindings
+                            ,@zero-forms
+                            ,@replay
+                            ,@stmt-replay
+                            ,@backward-body))))))
+
+;; src/autodiff.lisp
+(defun %gfw-process-if (form emit-fn process-form-fn cond-form then-form else-form)
+  "Backward of (if COND THEN ELSE): each branch walked on its own, emitted under the same condition.
+   BUG 212: refuses a conditional that set!s a replayed version when a branch's derivative reads the
+   value before the update (%bug212-check-conditional-replay)."
+  (declare (ignore form))
+  (let ((then-local nil)
+        (else-local nil))
+    (when then-form
+          (funcall process-form-fn then-form (lambda (f) (push f then-local))))
+    (when (and else-form (not (null else-form)))
+          (funcall process-form-fn else-form (lambda (f) (push f else-local))))
+    (%bug212-check-conditional-replay then-form else-form (append then-local else-local))
+    (let ((then-body (cond
+                      ((null then-local) nil)
+                      ((= (length then-local) 1) (first then-local))
+                      (t `(progn ,@(nreverse then-local)))))
+          (else-body (cond
+                      ((null else-local) nil)
+                      ((= (length else-local) 1) (first else-local))
+                      (t `(progn ,@(nreverse else-local))))))
+      (funcall emit-fn
+        (if else-body
+            `(if ,cond-form ,(or then-body 'nil) ,else-body)
+            `(if ,cond-form ,(or then-body 'nil)))))))
+
+;; src/autodiff.lisp
+(defun %225-plan-top-level-replay (flat-anf backward)
+  "Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal
+   replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,
+   and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice
+   and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist
+   ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first.
+   BUG 212: also plans the top-level statements that set!s a scalar a later statement reads
+   (%bug212-plan-top-level-statement-replay), in the same format."
+  (append
+  (let* ((binding-p (lambda (f) (and (consp f) (= (length f) 2) (symbolp (car f)) (car f)
+                                     (not (member (symbol-name (car f)) '("FFT!" "IFFT!" "SET!")
+                                                  :test #'string=)))))
+         (tiles (remove-duplicates
+                 (loop for f in flat-anf
+                       for v = (and (funcall binding-p f) (second f))
+                       when (and v (%ad-tile-read-p v)
+                                 *ad-scratch-syms* (gethash (second v) *ad-scratch-syms*)
+                                 (null (assoc (second v) *ad-tile-src-map*))
+                                 (%vjp-form-mentions-any-p backward (list (first f))))
+                         collect (second v))))
+         (slice (and tiles (%ad-replay-slice flat-anf tiles))))
+    (when slice
+      (%ad-replay-check-safe slice tiles)
+      (log:debug "225 (BUG 209): top-level primal replay of ~d statement(s) to refill ~a" (length slice) tiles)
+      (loop for stmt in slice
+            for pos = (position stmt flat-anf :test #'eq)
+            collect (cons (loop for k from (1- pos) downto 0
+                                for f = (nth k flat-anf)
+                                when (funcall binding-p f) collect (car f))
+                          stmt))))
+   (%bug212-plan-top-level-statement-replay flat-anf)))
+
+;; src/autodiff.lisp
+(defun %bug212-user-name (sym)
+  "BUG 212.  The name the user wrote for SYM: a version symbol V%Rn minted by
+   %bug212-version-scalar-writes (or a chain of them) prints as V."
+  (let* ((n (symbol-name sym))
+         (k (search "%R" n)))
+    (if k (subseq n 0 k) n)))
+
+;; src/autodiff.lisp
+(defun %ad-check-loop-carried-primals (binding body local-vars backward-forms)
+  "Endeavour 178.  Refuse a loop whose backward body reads a loop-carried primal.  The backward
+   replays a loop in FORWARD order and does not re-run the loop's SET!s, so such a primal is STALE:
+   the gradient would be silently wrong.  A linear fold (p := p + x) reads none and passes.
+   BUG 212: the message names the user's variable, not the version symbol (p%R1) BUG 212's pass made."
+  (let ((tainted (%ad-loop-carried-tainted body local-vars)))
+    (when tainted
+      (let ((stale (%ad-stale-primal-reads backward-forms tainted)))
+        (log:debug "178: loop ~a carries ~a; backward reads ~a" binding tainted stale)
+        (when stale
+          (error 'crisp-compiler-error
+                 :message (format nil "Cannot differentiate this loop: ~{~(~a~)~^, ~} ~:[is~;are~] updated by set! across iterations (loop ~(~a~)), and the gradient of the loop body depends on ~:[its~;their~] value at each iteration.  The backward pass replays a loop without those per-iteration values, so the gradient would be wrong.  A running sum (set! p (+ p x)) is supported; a running product, min or max is not yet."
+                                  (mapcar #'%bug212-user-name stale) (cdr stale) (write-to-string binding :pretty nil) (cdr stale))
+                 :source-location nil))))))
+
+;; src/autodiff.lisp
+(defun %bug212-interior (form top env)
+  "BUG 212.  FORM with every statement sequence INSIDE it versioned (%bug212-seq).  TOP is true while
+   FORM is still in the kernel's top-level sequence (which flatten-anf-body flattens and BUG 100
+   versions): a let's body stays top-level, a loop's or conditional's body does not.  An atom (a
+   section marker such as :epilogue) is returned as it is."
+  (let ((h (or (%bug212-head form) "")))
+    (cond
+      ((atom form) form)               ; a section marker (:epilogue ...) or a bare symbol
+      ((string= h "LET")
+       (let ((env2 env) (owned nil))
+         (dolist (b (second form))
+           (when (and (consp b) (symbolp (car b)))
+             (push (car b) owned)
+             (push (cons (car b) (second b)) env2)))
+         (list* (car form) (second form) (%bug212-seq (cddr form) top owned env2))))
+      ((and (%dotimes-family-head-p (car form)) (consp (second form)))
+       (let ((var (car (second form))))
+         (list* (car form) (second form)
+                (%bug212-seq (cddr form) nil (list var) (acons var :loop env)))))
+      ((member h '("WHEN" "WHEN+" "UNLESS" "UNLESS+") :test #'string=)
+       (list* (car form) (second form) (%bug212-seq (cddr form) nil nil env)))
+      ((member h '("IF" "IF+") :test #'string=)
+       (flet ((branch (b)
+                (if (null b)
+                    b
+                    (let ((s (%bug212-seq (list b) nil nil env)))
+                      (if (cdr s) (cons (intern "PROGN" (symbol-package (car form))) s) (car s))))))
+         (list* (car form) (second form) (branch (third form))
+                (when (cdddr form) (list (branch (fourth form)))))))
+      ((member h '("COND" "COND+") :test #'string=)
+       (cons (car form)
+             (mapcar (lambda (clause)
+                       (if (consp clause)
+                           (cons (car clause) (%bug212-seq (cdr clause) nil nil env))
+                           clause))
+                     (cdr form))))
+      ((string= h "PROGN")
+       (cons (car form) (%bug212-seq (cdr form) top nil env)))
+      (t form))))
+
+;; src/autodiff.lisp
+(defun %bug212-seq (stmts top owned env)
+  "BUG 212.  Versions the scalar writes of the statement sequence STMTS that BUG 100 cannot reach.
+   A statement that set!s a let-bound scalar V which a LATER statement of STMTS reads becomes
+       (set! V e) ; rest           ->  (let ((V%Rn e))  rest[V -> V%Rn]  [(set! V V%Rn)])
+       S ; rest   (S compound)     ->  (let ((V%Rn V))  S[V -> V%Rn]  rest[V -> V%Rn]  [(set! V V%Rn)])
+   The first is straight-line versioning -- BUG 100's rule, which BUG 100 applies only to the
+   kernel's top level (TOP true here: left to it).  The second gives the backward a binding to
+   re-run S after: V%Rn is pushed on *bug212-replay-vars*, and the replay hooks re-run S, sliced to
+   its scalar computation, right after the binding -- so a reader after S sees S's result, and a
+   reader before S still sees V.  The write-back (set! V V%Rn) is emitted when V is not bound by
+   the scope that owns STMTS (OWNED): the value must still reach the enclosing scope, or the next
+   iteration of an enclosing loop.  ENV is an alist VAR -> INIT of the let-bound variables in scope.
+   Nothing is versioned across a section marker (a keyword statement such as :epilogue): wrapping
+   the rest of the sequence would move the marker into a different let."
+  (let ((out nil))
+    (loop for (stmt . rest) on stmts
+          do (let* ((s (%bug212-interior stmt top env))
+                    ;; a section marker (:epilogue ..) later in the sequence: wrapping the rest in a
+                    ;; new let would move it to another scope, so this sequence is left as it is
+                    (marker (some #'keywordp rest))
+                    (straight (and (not top) (not marker) (%bug212-name= (%bug212-car-safe s) "SET!")
+                                   (symbolp (second s)) (second s)
+                                   (%bug212-versionable-p (second s) env)
+                                   (%bug212-mentions-p rest (second s))))
+                    (compound (and (not straight) (not marker)
+                                   (%bug212-compound-p s)
+                                   (not (and top (string= (%bug212-head s) "LET")))
+                                   (let ((local (%bug212-bound-within s)))
+                                     (loop for v in (%bug212-set-targets s)
+                                           when (and (not (member v local))
+                                                     (%bug212-versionable-p v env)
+                                                     (%bug212-mentions-p rest v))
+                                             collect v)))))
+               (when (and marker (%bug212-compound-p s) (%bug212-set-targets s))
+                 (log:debug "212: not versioning across a section marker after ~a" (%bug212-head s)))
+               (cond
+                 (straight
+                  (let* ((v (second s))
+                         (nv (%bug212-fresh-version v))
+                         (rest2 (%bug212-seq (%bug212-subst rest (list (cons v nv))) top
+                                          (if (eq owned :all) :all (cons nv owned))
+                                          (acons nv (third s) env))))
+                    (log:debug "212: versioning the straight-line write of ~a as ~a" v nv)
+                    (push `(,(intern "LET" (symbol-package (car s))) ((,nv ,(third s)))
+                            ,@rest2
+                            ,@(unless (or (eq owned :all) (member v owned))
+                                `((,(car s) ,v ,nv))))
+                          out)
+                    (cl:return)))
+                 (compound
+                  (let* ((pairs (mapcar (lambda (v) (cons v (%bug212-fresh-version v))) compound))
+                         (s2 (%bug212-subst s pairs))
+                         (env2 (append (mapcar (lambda (p) (cons (cdr p) (car p))) pairs) env))
+                         (rest2 (%bug212-seq (%bug212-subst rest pairs) top
+                                          (if (eq owned :all) :all (append (mapcar #'cdr pairs) owned))
+                                          env2))
+                         (set-sym (find-symbol "SET!" (or (symbol-package (car s)) :crisp-language)))
+                         (backs (loop for (v . nv) in pairs
+                                      unless (or (eq owned :all) (member v owned))
+                                        collect `(,(or set-sym (intern "SET!" :crisp-language)) ,v ,nv))))
+                    (dolist (p pairs) (push (cdr p) *bug212-replay-vars*))
+                    (log:debug "212: ~a set!s ~a, read after it: versioned as ~a, replayed after the binding"
+                               (%bug212-head s) compound (mapcar #'cdr pairs))
+                    (push `(,(intern "LET" (or (symbol-package (car s)) :crisp-language))
+                            ,(mapcar (lambda (p) (list (cdr p) (car p))) pairs)
+                            ,s2 ,@rest2 ,@backs)
+                          out)
+                    (cl:return)))
+                 (t (push s out)))))
+    (nreverse out)))

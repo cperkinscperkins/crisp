@@ -115,3 +115,18 @@ and the pack are right); GELU with the spectral path removed fails with the SAME
 5.4805074 = 16 * GELU'(-0.2), the bias alone.  Minimal: `(set! s (+ s (* w v)))` in a dotimes, then
 `(* s s)` -- the backward sees s at its binding.  Full entry in plan/bugs.md.  This is a general A|D
 gap, not FFT: every dense layer (a weighted sum, then an activation) has this shape.
+
+## 2026-12-20 -- BUG 212 fixed (overlay); BUG 213 found
+
+- **BUG 212**, confirmed from the dumped backward and wider than loops: a `set!` inside a `when`, and a
+  straight-line `set!` in a nested scope, were silently wrong too.  Fixed by a pre-ANF pass on the AD
+  path that versions such writes (`V%Rn`) and replays the compound statement right after the version's
+  binding.  Details and checks in plan/bugs.md.  226/06 passes; full `--differentiate` (CI's flags)
+  1997/1998.
+- **BUG 213** (found by 05 once 212 was fixed): 05's remaining error is the scratch tile read after
+  `ifft!` -- `(sa (+ bias (real~ tile j)))` -- seen by the backward as ZERO.  After ANF the read is its own
+  binding, and SA, a later binding of the same let, is what the backward uses; 149's replay request
+  looks only for the read's own symbol.  Probe p5 (no loop at all) shows it alone.  Not fixed yet --
+  waiting on Chris.
+- Tooling: put_temp_files_here/226/dump-bwd2.lisp prints every backward kernel AST of a real
+  in-process `--differentiate` compile; bt.lisp gets a backtrace through compile-files.
