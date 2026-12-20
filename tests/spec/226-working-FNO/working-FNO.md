@@ -130,3 +130,39 @@ gap, not FFT: every dense layer (a weighted sum, then an activation) has this sh
   waiting on Chris.
 - Tooling: put_temp_files_here/226/dump-bwd2.lisp prints every backward kernel AST of a real
   in-process `--differentiate` compile; bt.lisp gets a backtrace through compile-files.
+
+
+## 2026-12-20 -- BUG 213 fixed (overlay); 05 passes; a stop rule
+
+BUG 213 (a tile read used only through a later binding of the same let was never replayed) is fixed in
+the overlay by closing the usage test over later bindings.  226/05 -- the whole fused layer: fft!, mode
+mixing, Hermitian pack, ifft!, W v, bias, GELU -- now has a verified gradient on BMG.  Unit 398/398;
+full CI-style --differentiate 1998/1998.
+
+Chris asked whether we are thrashing.  The test we agreed: is a bug in the MATH or in the DATA MOVEMENT?
+212 was math (a running sum used nonlinearly; any user hits it) and had to be fixed.  213 was data
+movement, but a silent-wrong hole in an existing check, and a two-function fix.
+
+STOP RULE for the rest of 226: a further gradient bug in data movement (replay / tiles / scratch) is not
+chased.  It is made to REFUSE loudly, and the FNO kernel is restructured along the math instead -- the
+pre-activation as its own &out, or a semantic VJP for the spectral convolution (dY = rfft(dy) truncated,
+then the mixing adjoint), the same escape that makes fft! differentiable.
+
+Before folding: BUG 212's overlay is 32 forms.  Check whether part of it can be a refusal instead.
+
+
+## 2026-12-20 -- step 1 at the Burgers shape; steps 1 and 2 on CUDA
+
+- **07** `fno_layer_out_burgers`: spec 03 at N = 1024, C = 64, M = 16, 2 samples (64 workgroups of 128).
+  Inputs at FNO-like scales (X x64 like an rfft of a 1024-point field; R, W / 8) so the spectral part of
+  the pre-activation matters.  PASS on BMG, bad 0.  Positive control (mode 15 dropped from the pack):
+  bad 129976 / 131072.  Passes under --differentiate.
+- **CUDA pod run** (RTX A4000, sm_86, $0.25/hr, about 8 minutes, about 3 cents; pod confirmed gone, no
+  pods left).  Driver: put_temp_files_here/226/pod/on-pod.sh (forward batch built locally, as 225's;
+  then the compiler built on the pod for VERIFY-AUTODIFF pinned to [CUDA] in shipped copies only).
+  - Forward 01, 02, 03, 07 on metal: 4 / 4 PASS.  (erf needs libdevice on PTX: added to the batch's
+    libdevice trigger; the VERIFY-AUTODIFF compiles retried with libdevice as 225's runner does.)
+  - --differentiate over 226: 7 / 7.  VERIFY-AUTODIFF on CUDA: 04 v -0.41421354; 05 all five inputs
+    (bias 5.7394376 against 5.739522); 06 w 0.60688007, v 0.023000013 -- the BMG's numbers to 6-7 digits.
+
+Steps 1 and 2 are done on both vendors.

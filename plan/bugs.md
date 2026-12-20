@@ -5703,7 +5703,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (s := s * x in a when) and r2 (BUG 105 product) refused.  Unit 398/398.  --differentiate as CI
         runs it (--use-binary --skip-unit-tests): 1997/1998, the one failure 226/05 = BUG 213.
 
-[ ] 213 A SCRATCH-TILE READ USED ONLY THROUGH A LATER BINDING OF THE SAME LET IS NOT REPLAYED: THE BACKWARD READS AN EMPTY TILE.
+[/] 213 FIXED (overlay, pending fold; 2026-12-20) -- A SCRATCH-TILE READ USED ONLY THROUGH A LATER BINDING OF THE SAME LET IS NOT REPLAYED: THE BACKWARD READS AN EMPTY TILE.
 
         MEASURED 2026-12-20 (endeavour 226, BMG, VERIFY-AUTODIFF).  Probe p5 (put_temp_files_here/226/probes/),
         226/05 with the W v loop removed -- inside an outer dotimes, after ifft!:
@@ -5720,3 +5720,8 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Linear uses need no primal, which is why 225's specs (squares of the read itself) passed.
         LIKELY FIX: close the test over the let's own bindings -- a binding whose value mentions the read
         (transitively, in order) counts as a use of it -- in both places.
+        FIX (overlay): %bug213-used-binding-names closes the usage test over later bindings (walked last to
+        first: a binding is needed if the backward mentions it or a needed later binding's value does).
+        Used by %ad-check-unresolved-primals and %225-plan-top-level-replay.
+        CHECKED: 226/05 PASSES on BMG (xs, rs, w, bias, v all within 2.2e-5); unit 398/398; full CI-style
+        --differentiate 1998/1998.  The top-level variant is fixed by the same change but not separately probed.
