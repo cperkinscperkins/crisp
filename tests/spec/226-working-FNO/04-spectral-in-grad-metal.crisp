@@ -1,0 +1,42 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: v=64@-0.5:0.0173 at.v=59 output-aos=xs:16 group=4 groups=4 h=0.25 atol=2e-3 expect.v=-0.41421
+;;
+;; Endeavour 226, step 2: the gradient of the first half of an FNO-1d layer, through its real
+;; interface.  v[b, c, n] at (b C + c) N + n in; the kept modes X[b, c, k] at (b C + c) M + k out.
+;; N = 8, C = 4 (2 pairs), M = 2, 2 samples: a workgroup per (sample, channel pair), 4 in all.
+;; Two-for-one as in spec 01: thread k < M reads mode k AND mode N - k out of the tile -- another
+;; thread's value, through scratch, after fft!.
+;; f = sum of every member of every X.  Each X[c, k] is the DFT of channel c, so
+;; df/dv[c, n] = sum_{k<M} (cos(2 pi nk/N) - sin(2 pi nk/N)).  At index 59 (b 1, c 3, n 3):
+;; 1 + (cos(3 pi/4) - sin(3 pi/4)) = 1 - sqrt 2 = -0.41421.  Linear, so h = 0.25 is exact.
+
+(def-kernel fno_spectral_in (v &out xs)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 16)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 2ul))
+        (p (- wg (* 2ul b)))
+        (ca (+ (* 4ul b) (* 2ul p)))
+        (cb (+ ca 1ul))
+        (t0 (get-local-id 0)))
+    ;; z = v[b, 2p] + i v[b, 2p+1]
+    (dotimes (r 2)
+      (let ((n (+ t0 (* (to-ulong r) 4ul))))
+        (set! (real~ tile n) (~ v (+ (* 8ul ca) n)))
+        (set! (imag~ tile n) (~ v (+ (* 8ul cb) n)))))
+    (fft! tile)
+    ;; two-for-one: thread k < M owns mode k
+    (when (< t0 2ul)
+      (let ((k t0)
+            (nk (logand (- 8ul k) 7ul))
+            (zr (real~ tile k))
+            (zi (imag~ tile k))
+            (wr (real~ tile nk))
+            (wi (imag~ tile nk)))
+        (set! (real~ xs (+ (* 2ul ca) k)) (* 0.5 (+ zr wr)))
+        (set! (imag~ xs (+ (* 2ul ca) k)) (* 0.5 (- zi wi)))
+        (set! (real~ xs (+ (* 2ul cb) k)) (* 0.5 (+ zi wi)))
+        (set! (imag~ xs (+ (* 2ul cb) k)) (* 0.5 (- wr zr)))))))

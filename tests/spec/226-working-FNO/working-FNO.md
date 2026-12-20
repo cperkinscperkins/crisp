@@ -1,0 +1,117 @@
+This endeavor is sort of two things.
+
+We want to have a nice working FNO example, with benchmarking, using the new in-kernel differentiable FFT support that was added. 
+
+Right now our FFT compares well with MKL, but is being beat strongly by the CUDA  lib ( cuFDX?  I forget its name)
+
+ So that might mean:
+- adding an example as a test
+- adding the example to the docs, perhaps the "beauty contestant" (maybe)
+- benchmarking this on both Intel and NVidia.  
+- - Which might mean different optimized versions.
+- - and a new benchmark category with it's own report, and linked to from the main benchmarks.
+- expanding / exploring the :batch support on an H100 for optimium performance.
+
+
+
+## 2026-12-19 -- the direction (agreed)
+
+### Scope
+- **Level 1 (this endeavour):** a real FNO-1d layer as Crisp kernels -- correct on metal (BMG and
+  CUDA), correct gradients (VERIFY-AUTODIFF), benchmarked against PyTorch and written up.
+- **Level 2 (a follow-up endeavour):** training an FNO end to end -- data, the stacked network,
+  the loop, an optimizer.  Host-side plumbing, not compiler work.  Not here.
+
+### Where 225 left us
+- **BMG:** Crisp and oneMKL are flat at ~171-194 us for N = 64..4096 (2^22 points, ~390 GB/s):
+  both are memory-bound.  The FFT itself needs no tuning on Intel; the win there is fusion
+  (225's toy FNO: 2.45x over oneMKL's three passes).
+- **H100:** cuFFT is flat at ~25 us; Crisp grows 82 -> 139 us with N.  Crisp is compute- or
+  latency-bound, not memory-bound.  That gap is ours.  (Those fixtures were built by the
+  `crisp-compile` CLI, so BUG 211 did not touch them.)
+- 225's spec 30 is a toy: one channel, a weight per mode.  A real FNO layer mixes channels.
+
+### The layer (Li et al., FNO-1d)
+Input v[b, i, n] real: batch b, channel i < C (the width), point n < N.  M kept modes.
+
+    u[b, o, n] = GELU( sum_i W[o, i] v[b, i, n] + bias[o] + K(v)[b, o, n] )
+    K(v)[b, o]  = irfft( Y[b, o, k] ),  Y[b, o, k] = sum_i R[i, o, k] X[b, i, k]  for k < M, else 0
+    X[b, i, k]  = rfft(v[b, i])[k]
+
+R is complex (C x C x M), W real (C x C), bias real (C).  GELU is the exact erf form
+(`erf` exists).
+
+**The benchmark shape is 1-D Burgers** -- N = 1024, C = 64, M = 16 -- the first FNO result
+everyone knows.  Batch sizes to be swept (Burgers trains at 20).  Specs use small shapes so the
+naive references and VERIFY-AUTODIFF stay fast.
+
+### Real input without an rfft: two-for-one
+Two real channels go into one complex FFT: z = a + i b.  Then, with Z = fft(z),
+A_k = (Z_k + conj(Z_{N-k})) / 2 and B_k = (Z_k - conj(Z_{N-k})) / (2i).  The inverse is the same
+trick backwards: put Ya_k + i Yb_k at k and conj(Ya_k) + i conj(Yb_k) at N - k (k = 1..M-1,
+DC real), ifft, and the real and imaginary parts are the two real outputs.  User code, no
+compiler work, and an idiom worth showing in the docs.  A built-in `rfft` stays "later".
+
+### Two kernels
+One sample's activations at the Burgers shape are 64 x 1024 complex = 512 KB: no single
+workgroup holds them, so the layer is two kernels.  Neither ever writes the full spectrum to
+global memory -- that is the win over PyTorch's rfft -> einsum -> irfft.
+
+1. **`fno_spectral_in`** -- a workgroup per (sample, channel pair): load two channels, `fft!`,
+   split two-for-one, write only the M kept modes X[b, i, k < M].  (8 KB per sample at Burgers.)
+2. **`fno_layer_out`** -- a workgroup per (sample, group of output channels): mix the modes
+   (reads all of X[b] -- small and shared), pack Hermitian, `ifft!`, add W v + bias (reads v[b]),
+   GELU, write u.  The group size trades re-reads of v[b] against shared memory; a parameter.
+
+Each kernel's gradient is checked on its own (VERIFY-AUTODIFF); the host chains them.
+
+Known alternative, not pursued here: at small M the truncated DFT is itself a matmul
+(N x 2M), which runs on tensor cores; fused FFT-GEMM-iFFT work (e.g. TurboFNO, 2025 -- to check)
+is prior art to compare with on H100.  This endeavour is about `fft!`.
+
+### Steps
+0. This direction.
+1. **Forward.**  Specs for both kernels at small shapes, then at the Burgers shape, each against
+   a naive in-kernel reference, on BMG and CUDA.  Compiler gaps go in bugs.md as they show.
+2. **Gradients.**  VERIFY-AUTODIFF for `fno_spectral_in` (wrt v) and `fno_layer_out` (wrt R, W,
+   bias, X, v).  Expect gaps here: the two-for-one split reads another thread's mode (N - k)
+   out of the scratch tile.
+3. **H100: measure.**  One pod rental with Nsight Compute on the 225 FFT fixtures (N = 64, 256,
+   4096) and the FNO kernels: bank conflicts, occupancy, stall reasons.  Theories from 225:
+   one transform per workgroup, the first-stage bank conflict, the bit-reversal swap, two
+   barriers per exchange.
+4. **H100: fix.**  `:batch` (D11) and/or the layout, depending on step 3.  Re-bench.
+5. **Benchmark category.**  `benchmarks/fno/` + `benchmarks/REPORT-fno.md`, linked from the main
+   report.  Baseline: the PyTorch FNO layer on the same GPU (H100; BMG via Docker if PyTorch XPU
+   runs there -- to check), plus 225's FFT rows vs cuFFT / cuFFTDx / oneMKL.
+6. **Docs.**  The worked example (chapter / writing-crisp.md); the beauty contestant if it earns
+   it.
+
+### Calls I made (Chris deferred the size to me)
+- Burgers N = 1024, C = 64, M = 16 as the benchmark shape.
+- Two-for-one instead of a built-in rfft.
+- Two kernels, with the channel mix fused into the second.
+
+## 2026-12-19 -- steps 1 and 2 begun: the two kernels, small shapes (BMG)
+
+### Specs (ci-stop moved to 226-working-FNO)
+- **01** `fno_spectral_in_small`: two-for-one split at N = 64, C = 4, M = 8, 2 samples, against a naive
+  DFT in the kernel.  PASS.  Positive control (one sign flipped): bad 28 / 32.  The first input,
+  `& 15`, was periodic in 16 points, so only modes 0 and 4 carried signal and the control caught
+  only 4: the input is now a full-period permutation (`& 63`).
+- **02** the same at the Burgers shape (N = 1024, C = 64, M = 16).  PASS; control: bad 960 / 1024.
+- **03** `fno_layer_out_small`: mix, Hermitian pack, `ifft!`, W v + bias, GELU (exact, `erf`), against
+  the layer done naively.  PASS; control (mirror-mode sign): bad 497 / 512.
+- **04** `fno_spectral_in` through its real interface, VERIFY-AUTODIFF wrt v.  PASS [l0]:
+  analytical -0.41421354, expected 1 - sqrt 2.  So `fft!`'s VJP through the two-for-one read of
+  ANOTHER thread's mode (N - k) out of the scratch tile works.
+- **05** `fno_layer_out` through its real interface, VERIFY-AUTODIFF wrt X, R, W, bias, v.  FAIL --
+  BUG 212 (below).
+- **06** the minimal BUG 212 repro.  FAIL (TDD).
+
+### BUG 212 -- found by 05
+Bisected with probes (put_temp_files_here/226/probes/): without GELU 05 PASSES (so the ifft! adjoint
+and the pack are right); GELU with the spectral path removed fails with the SAME bias gradient,
+5.4805074 = 16 * GELU'(-0.2), the bias alone.  Minimal: `(set! s (+ s (* w v)))` in a dotimes, then
+`(* s s)` -- the backward sees s at its binding.  Full entry in plan/bugs.md.  This is a general A|D
+gap, not FFT: every dense layer (a weighted sum, then an activation) has this shape.

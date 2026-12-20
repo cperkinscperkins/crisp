@@ -5656,3 +5656,24 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Note: the reload also gives every compile a fresh LLVM global context -- left as is, it is what keeps
         in-process compiles matching the CLI.
 
+
+[ ] 212 A RUNNING SUM BUILT IN A LOOP, USED NONLINEARLY AFTER THE LOOP, GETS A SILENTLY WRONG GRADIENT.
+
+        MEASURED 2026-12-19 (endeavour 226, BMG, VERIFY-AUTODIFF).  226/06:
+            (let ((j ..) (s 0.1))
+              (dotimes (ii 4) (let ((i ..)) (set! s (+ s (* (~ w i) (~ v (+ (* 4ul j) i)))))))
+              (set! (~ u j) (* s s)))
+        v: analytical 0.1 = 2 * 0.1 * w2 (s at its BINDING), numerical and python 0.023.  Same with the
+        square through a def-function, and with the accumulator inside an outer dotimes (probes m1-m3,
+        put_temp_files_here/226/probes/).  226/05 (the FNO layer's second kernel: W v accumulated over
+        channels, then GELU) is wrong in every input for the same reason: its bias gradient is exactly
+        16 * GELU'(bias), the value before the loop.
+        CAUSE (a hypothesis, consistent with every number): the backward's primal replay re-binds the
+        forward's LET bindings and splices in only BUG 100's reductions and BUG 209's tile fills; a loop
+        that set!s a variable is never re-run, so a read AFTER the loop sees the binding.  BUG 103 made
+        the loop's own adjoint right for a running sum and BUG 105 refuses a loop whose BODY needs the
+        per-iteration value (%ad-check-loop-carried-primals); neither looks at readers after the loop,
+        so this is neither refused nor right.  docs: the AD chapter says a reassignment inside a loop
+        body "is not verified yet".
+        IMPACT: any dot product / weighted sum written as a loop accumulator and then fed to a nonlinear
+        op -- every dense layer.  Linear uses (P1: no GELU) are right.
