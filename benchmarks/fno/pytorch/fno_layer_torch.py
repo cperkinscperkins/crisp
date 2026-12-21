@@ -9,6 +9,9 @@ Checked against the same layer in float64 on the CPU, on 4 samples: max |u - u64
 Prints one JSON line per variant, in fno_common.h's format (k1/k2 are not separable here: null).
 
 usage: python fno_layer_torch.py [--device cuda|xpu|cpu] [--batch 64] [--warmup 20] [--iters 100] [--no-compile]
+                                 [--no-tf32] [--diag]
+  --no-tf32  turns TF32 off in cuDNN (conv1d) and cuBLAS (matmul) -- on by default in cuDNN
+  --diag     also prints the max error of each stage (rfft modes, irfft, conv1d) against float64
 """
 import argparse
 import json
@@ -49,6 +52,18 @@ def layer(v, R, W, bias):
     return F.gelu(y + F.conv1d(v, W.unsqueeze(-1), bias))
 
 
+def stages(v, R, W, bias):
+    """The layer's intermediate values: the kept rfft modes, the irfft output, the 1x1 convolution."""
+    x_ft = torch.fft.rfft(v)[:, :, :M]
+    B = v.shape[0]
+    out_ft = torch.zeros(B, C, N // 2 + 1, dtype=x_ft.dtype, device=v.device)
+    out_ft[:, :, :M] = torch.einsum("bix,iox->box", x_ft, R)
+    dc_real = out_ft.clone()
+    dc_real[:, :, 0] = dc_real[:, :, 0].real.to(dc_real.dtype)   # a real signal's spectrum has a real DC bin
+    return {"rfft_modes": x_ft, "einsum": out_ft[:, :, :M], "irfft": torch.fft.irfft(out_ft, n=N),
+            "irfft_dc_real": torch.fft.irfft(dc_real, n=N), "conv1d": F.conv1d(v, W.unsqueeze(-1), bias)}
+
+
 def timed(fn, dev, warmup, iters):
     if dev == "cpu":  # a smoke test of the script, not a benchmark
         import time
@@ -80,14 +95,25 @@ def main():
     ap.add_argument("--warmup", type=int, default=20)
     ap.add_argument("--iters", type=int, default=100)
     ap.add_argument("--no-compile", action="store_true")
+    ap.add_argument("--no-tf32", action="store_true")
+    ap.add_argument("--diag", action="store_true")
     a = ap.parse_args()
     dev, B = a.device, a.batch
+    if a.no_tf32:
+        torch.backends.cudnn.allow_tf32 = False
+        torch.backends.cuda.matmul.allow_tf32 = False
     v, R, W, bias = problem(B)
     tv, tR, tW, tb = (torch.from_numpy(x).to(dev) for x in (v, R, W, bias))
     samples = sorted({0, B // 3, (2 * B) // 3, B - 1})
     with torch.no_grad():
         ref = layer(*(torch.from_numpy(x[samples] if x is v else x).to(torch.complex128 if np.iscomplexobj(x) else torch.float64)
                       for x in (v, R, W, bias))).numpy()
+        if a.diag:
+            ref_parts = stages(*(torch.from_numpy(x[samples] if x is v else x).to(
+                torch.complex128 if np.iscomplexobj(x) else torch.float64) for x in (v, R, W, bias)))
+            parts = stages(tv, tR, tW, tb)
+            print(json.dumps({"diag": {k: float(f"{float((parts[k][samples].cpu().to(ref_parts[k].dtype) - ref_parts[k]).abs().max()):.3e}")
+                                       for k in parts}, "batch": B, "no_tf32": a.no_tf32}))
         name = {"cuda": torch.cuda.get_device_name, "xpu": lambda: torch.xpu.get_device_name()}.get(dev, lambda: "cpu")()
         variants = [("PyTorch_eager", lambda: layer(tv, tR, tW, tb))]
         if not a.no_compile:
@@ -102,7 +128,7 @@ def main():
             err = float(np.abs(out[samples].double().cpu().numpy() - ref).max())
             print(json.dumps({"impl": impl, "device": name, "n": N, "c": C, "m": M, "batch": B,
                               "k1_us": None, "k2_us": None, "layer_us": round(t, 3),
-                              "torch": torch.__version__, "u_max_abs_err": float(f"{err:.3e}")}))
+                              "torch": torch.__version__, "no_tf32": a.no_tf32, "u_max_abs_err": float(f"{err:.3e}")}))
 
 
 if __name__ == "__main__":

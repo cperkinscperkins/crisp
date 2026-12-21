@@ -201,3 +201,89 @@ Measuring by ablation instead.
 - **The H100 bottleneck is k1, i.e. fft! itself**: at B = 256 k1 takes 224 us for ~67 MB of traffic (~300
   GB/s of ~3.9 TB/s).  225's known gap (3-5x behind cuFFT).  k2 is ~480 us at G = 2.
 - Small batch: Crisp is 2.7x faster than eager PyTorch at B = 20 (two kernels against ~8 launches).
+
+## 2026-12-20 -- step 4: where fft!'s H100 time went, and the fix (a swizzled working layout, PTX only)
+
+### Probes (put_temp_files_here/226/fftprobe/, findings.md)
+A probe-only copy of `%225-fft-expansion` with switches (never in the overlays), N = 1024, W = 128,
+4096 transforms (32 MB in + 32 MB out), median us:
+
+| variant | BMG | H100 NVL |
+|---|---|---|
+| copy only (no fft!) | 169.6 | 25.4 |
+| shipped (radix 8) | 176.6 | 122.6 |
+| radix 4 / radix 2 | 175.6 / 196.4 | 122.8 / 131.9 |
+| no bit-reversal pass | 172.6 | 83.2 |
+| twiddles folded away | 173.3 | 112.4 |
+| XOR-swizzled index | 214.5 | 54.3 |
+| W = 64 / 256 | -- | 125.8 / 123.6 |
+| cuFFT | -- | 25.2 |
+
+- **BMG: fft! is 4% over a copy.  Memory-bound; nothing to gain.**
+- **H100: shared-memory bank conflicts are most of the gap** (about 68 us of 97), then the in-place
+  bit-reversal swap pass (about 39 us, scattered and conflicting), then the twiddle loads (about 10 us).
+  My estimate of the conflicts (about 20 us) was badly wrong; measuring first paid.
+- **Threads per transform does not matter (W = 64 .. 256), so `:batch` is NOT the lever at N = 1024.**
+  D11 stays reserved.
+- Every shared and global access is a scalar 32-bit load / store (real and imag apart), not yet
+  looked at.
+
+### The fix (overlay; `;; src/analysis/ops.lisp`)
+- `%225-fft-expansion` (redefined) works in a SWIZZLED layout: element i at
+  i XOR ((i >> 4) & m), m = min(15, N/16 - 1).
+- The swap pass becomes a register-held permute: each thread loads its N/W elements in natural order,
+  a barrier, then writes each to swz(reverse(e)).
+- Without the 16-bit exchange buffer, a register-held un-swizzle closes the transform.
+  **The tile the user sees is unchanged.**  With the exchange buffer, the last stage already writes
+  the tile in natural order.
+- `%226-fft-swizzle-p`; `*226-fft-swizzle*` (:ptx, the default / T / NIL);
+  `*226-fft-swizzle-max-held*` (16: above N/W = 16 elements per thread, 225's layout).
+- **PTX only by default: on the BMG it is slower at every size** (N = 64 173.7 -> 283.5,
+  1024 178.2 -> 218.8, 4096 195.4 -> 274.0 us; the extra passes cost and there were no conflicts to
+  win).  SPIR-V output is byte-identical to before (checked: md5 of the N = 1024 kernel).
+
+### Results, H100 NVL (every row verified against a double DFT)
+
+| fft! us | 225 layout | swizzled | cuFFT |
+|---|---|---|---|
+| N = 64 | 81.2 | 57.3 | 25.1 |
+| N = 256 | 95.7 | 44.2 | 25.3 |
+| N = 1024 | 122.7 | 57.3 | 25.2 |
+| N = 4096 | 139.7 | 101.7 | 29.8 |
+
+FNO layer, B = 20 / 64 / 256, us:
+
+| kernels | B = 20 | B = 64 | B = 256 |
+|---|---|---|---|
+| G = 2, 225 fft! (the first H100 table) | 79.2 | 196.1 | 712.0 |
+| rb2, 225 fft! | 75.5 | 170.4 | 613.4 |
+| **rb2, swizzled fft!** | **52.5** | **114.5** | **462.7** |
+| PyTorch eager (TF32 off, same pod) | 185.9 | 231.0 | 554.1 |
+
+The spectral kernel (k1) at B = 256: 224.5 -> 94.7 us.  **Crisp is now ahead at every batch size.**
+(PyTorch eager moves 15-30% between rentals: 214 / 221 / 477 in the first, with TF32 on.)
+
+### PyTorch's wrong answer: explained
+`--diag` (each stage against float64): with TF32 on, conv1d is off by 4e-4 (B = 20's error).
+At B >= 64, irfft alone is off by 0.1, with its input right to 7e-5.  Zeroing the DC bin's imaginary
+part before irfft takes it to 7e-7.  The reference FNO code hands irfft a spectrum no real signal has
+(einsum makes the DC bin complex).  The CPU FFT and Crisp ignore that imaginary part; cuFFT's
+large-batch C2R does not.  For REPORT-fno.md: time PyTorch as written, and say what it computes.
+
+### Checks
+- Unit: all pass.  Negative: 536/536.  E2E 225-fft 41/41, 226-working-FNO 7/7 (BMG, default).
+- **Swizzle FORCED on for SPIR-V** (`fftprobe/run-specs-swz.lisp`), so the BMG runs the new layout
+  through every path (half / bfloat16 exchange, planar, ifft!, the semantic VJP): 225 41/41 and
+  226 7/7, forward and under --differentiate.  VERIFY-AUTODIFF 14 + 3 PASS, none fail.
+- **CUDA (RTX A4000, sm_86): 31/31** metal specs of 225 + 226 with the shipped default.  16 of them
+  take the swizzled path; the rest are N < 32 or do not call fft!.
+- VERIFY-AUTODIFF on CUDA: not run.  The gradient's expansion is the same Crisp, checked on L0
+  above.
+- Rentals: H100 NVL x2 (about 2 min each), A4000 (3 min); every pod confirmed gone, none left.
+
+### Calls I made
+- The layout fix, not `:batch`: the probes say threads per transform is not it.
+- The swizzle on PTX only (`:ptx` default), because it costs on the BMG.
+- Register-held permutes capped at 16 elements per thread; above that, 225's code.
+- Not done yet: 64-bit (v2) shared accesses, and the twiddles (about 10 us).  The H100 gap to
+  cuFFT is now 1.8x to 3.4x.
