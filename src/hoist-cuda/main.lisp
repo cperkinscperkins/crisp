@@ -897,11 +897,24 @@ overrides the runtime SM-count query in the grid-size heuristic."
                          1)))
           (values (* count elem-bytes) :cell)))))
 
+(defconstant +cuda-shared-tensor-align+ 16
+  "Endeavour 226: the byte boundary every LOCAL scratch TENSOR starts on in the dynamic shared window.
+   The PTX kernel entry ASSUMES it (crisp.compiler::*226-shared-tensor-align*, which must not exceed it),
+   so LLVM may merge a (complex float)'s two halves into one 64-bit access; the C API's crisp_launch lays
+   tensors out by the same rule.")
+
+(defun %cuda-shared-tensor-offset (running)
+  "Endeavour 226: the offset of the next LOCAL scratch tensor when the tensors before it end at RUNNING
+   bytes: RUNNING rounded up to +cuda-shared-tensor-align+."
+  (* +cuda-shared-tensor-align+ (ceiling running +cuda-shared-tensor-align+)))
+
 (defun %cuda-shared-layout (declared-sig aliases)
   "THE single source of truth for the CUDA hoister's dynamic-shared layout.
 
    Returns (values TENSOR-BYTES CELL-BASE TOTAL-BYTES).  Scratch tensors are packed from
    offset 0 exactly as BUG 034 laid them out; cells follow, starting at CELL-BASE.
+   Endeavour 226: each tensor starts on a 16-byte boundary (%cuda-shared-tensor-offset); TENSOR-BYTES is
+   where the last one ends.
 
    CELL-BASE is rounded up to 8 so a double or int64 cell lands naturally aligned even
    when the tensors ahead of it total an odd multiple of 4.  TOTAL-BYTES includes that
@@ -918,7 +931,9 @@ overrides the runtime SM-count query in the grid-size heuristic."
           (multiple-value-bind (bytes region) (%cuda-local-param-bytes param param-type)
             (when bytes
               (if (eq region :tensor)
-                  (incf tensor-bytes bytes)
+                  ;; Endeavour 226: each tensor starts on a +cuda-shared-tensor-align+ boundary (the PTX
+                  ;; kernel entry ASSUMES it), exactly as %cuda-emit-local-scratch-tensor-arg places it.
+                  (setf tensor-bytes (+ (%cuda-shared-tensor-offset tensor-bytes) bytes))
                   (incf cell-bytes bytes)))))))
     (let ((cell-base (* 8 (ceiling tensor-bytes 8))))
       (values tensor-bytes
@@ -1055,8 +1070,9 @@ overrides the runtime SM-count query in the grid-size heuristic."
              (bytesize (* length elem-bytes))
              ;; Bug 034: this tile's slice of the shared blob starts at the running
              ;; offset; advance it past this tile for the next one.
-             (offset   *cuda-shared-scratch-offset*))
-        (setf *cuda-shared-scratch-offset* (+ *cuda-shared-scratch-offset* bytesize))
+             ;; Endeavour 226: rounded up to a 16-byte boundary, as %cuda-shared-layout sizes it.
+             (offset   (%cuda-shared-tensor-offset *cuda-shared-scratch-offset*)))
+        (setf *cuda-shared-scratch-offset* (+ offset bytesize))
         (format stream "~%    // LOCAL scratch tensor: ~a (rank=~d, ~a, ~d elems, ~d bytes, shared offset ~d)~%"
                 param-name rank elem-str length bytesize offset)
         ;; Arg: ptr (distinct shared-mem byte offset - bug 034)

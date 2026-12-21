@@ -1391,3 +1391,327 @@
                     append (list (fused-stage s0 r (null more)) sync)
                     do (incf s0 r))
             ,@(when (and swizzle-p (not xch)) (list (exit-pass) sync))))))))
+
+;; ---- Endeavour 226 step 4b: fft! reads one twiddle per layer from an interleaved table (PTX) ----
+;; src/analysis/ops.lisp
+(defparameter *226-fft-twiddle-base* :ptx
+  "Endeavour 226 step 4b: where fft! / ifft! read one twiddle per radix-2 layer from an interleaved (cos, sin)
+   table and make the layer's others with exact constants (%226-fft-twiddle-base-p, %225-fft-expansion): :ptx
+   (the default) when *target-backend* is :ptx, T on every target, NIL nowhere.")
+
+;; src/analysis/ops.lisp
+(defun %226-fft-twiddle-base-p ()
+  "Endeavour 226 step 4b: T if this fft! expansion reads its twiddles one per layer from the interleaved table
+   (*226-fft-twiddle-base* is on for this target)."
+  (let ((on (if (eq *226-fft-twiddle-base* :ptx) (eq *target-backend* :ptx) *226-fft-twiddle-base*)))
+    (log:debug "226: one twiddle read per layer on ~(~a~) (switch ~s): ~:[no~;yes~]"
+               *target-backend* *226-fft-twiddle-base* on)
+    (and on t)))
+
+;; src/analysis/ops.lisp
+(defun %225-fft-expansion (tile n w type inverse scale re-acc im-acc &key xch store-type)
+  "Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads
+   (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of
+   the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the
+   place (the planar form's (~ re-tile i)).  Natural-order output.
+     sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at
+     radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is
+     the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),
+     loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of
+     m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.
+   The groups of one fused stage are disjoint, so a thread reads and writes its own group with no
+   barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The
+   twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer
+   makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan).
+   Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds
+   STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute
+   into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through
+   (to-<store-type> ...): the only rounding to 16 bits is that final store.
+   Endeavour 226 step 4: the working layout is SWIZZLED (%226-fft-swizzle-p): element i lives at
+   i XOR ((i >> 4) & m), m = min(15, N/16 - 1), which takes the fused stages' shared-memory accesses from up
+   to 16-way bank conflicts to the 2 wavefronts a 64-bit access needs (measured on the H100: 122.6 -> ~55 us
+   at N = 1024).  The in-place bit-reversal swap becomes a register-held permute: each thread loads its N/W
+   elements (natural order, conflict-free), a barrier, then writes each to swz(reverse(e)).  Without XCH a
+   register-held un-swizzle closes the transform (load swz(e), barrier, write e), so the tile the user sees
+   is in natural order as before.  With XCH the last stage already writes the tile in natural order.
+   Endeavour 226 step 4b: with %226-fft-twiddle-base-p the twiddles come from ONE interleaved table (cos k,
+   sin k at 2k, 2k + 1: a single 64-bit read) and each radix-2 layer t of a fused stage reads only W_N^(pos
+   stride); its other butterflies multiply that by the exact constant W_(2^(t+1))^j (j = m mod 2^t, a swap
+   at the quarter turns).  A radix-8 stage reads 3 twiddles instead of 7 (measured on the H100: the twiddle
+   reads were ~11 of fft!'s 57 us at N = 1024)."
+  (let* ((id (incf *225-fft-counter*))
+         (log2n (1- (integer-length n)))
+         (max-r (1- (integer-length (max 2 *225-fft-max-radix*))))
+         (plan (%225-fft-stage-plan log2n max-r))
+         (lid (%225-cl (format nil "%FFT~D-LID" id)))
+         (tname (format nil "~(~a~)_~d~:[~;_inv~]" type n inverse))
+         (tkey (if (eq type 'double) :double :float))
+         (swizzle-p (%226-fft-swizzle-p n w))
+         (tw-base-p (%226-fft-twiddle-base-p))
+         (swz-mask (min 15 (1- (floor n 16)))))
+    (log:debug "225: fft expansion N = ~d, W = ~d, ~(~a~), fused stages ~s, exchange ~a (~(~a~) storage)"
+               n w type plan xch store-type)
+    (log:debug "226: fft expansion N = ~d, W = ~d: swizzled working layout ~:[off~;on (mask ~d)~]" n w swizzle-p swz-mask)
+    (log:debug "226: fft expansion N = ~d: twiddles ~:[two tables, one read per butterfly~;one interleaved table, one read per layer~]" n tw-base-p)
+    (multiple-value-bind (tre tim) (%225-twiddle-tables n inverse)
+      (labels ((s (name) (%225-cl (format nil "%FFT~D-~A" id name)))
+               (op (name) (%225-cl name))
+               (re (i) (if (functionp re-acc) (funcall re-acc i) (list re-acc tile i)))
+               (im (i) (if (functionp im-acc) (funcall im-acc i) (list im-acc tile i)))
+               ;; the working storage of the stages: XCH when given (step 4), else the tile
+               (swz (i)
+                 ;; 226: the working index of element I (identity unless swizzle-p)
+                 (if swizzle-p
+                     (list (op "LOGXOR") i
+                           (list (op "LOGAND") (list (op "SHIFT-RIGHT") i (%225-ul 4)) (%225-ul swz-mask)))
+                     i))
+               (xre (i) (if xch (list (op "~") xch (swz i)) (re (swz i))))
+               (xim (i) (if xch (list (op "~") xch (list (op "+") (swz i) (%225-ul n))) (im (swz i))))
+               (rev (e)
+                 `(,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n))))
+               (held-move (tag src-re src-im dst-re dst-im dst-index)
+                 ;; 226: every thread loads its N/W elements e = lid + jW into registers (SRC-RE / SRC-IM of
+                 ;; e), a barrier, then writes each to (DST-INDEX e) through DST-RE / DST-IM.  Out of place in
+                 ;; effect, in one buffer: the barrier separates every read from every write.
+                 (let* ((rounds (ceiling n w))
+                        (guard (< n w))
+                        (es (loop for j below rounds collect (s (format nil "~a-E~D" tag j))))
+                        (vrs (loop for j below rounds collect (s (format nil "~a-VR~D" tag j))))
+                        (vis (loop for j below rounds collect (s (format nil "~a-VI~D" tag j)))))
+                   `(,(op "LET")
+                     (,@(loop for j below rounds
+                              for e in es for vr in vrs for vi in vis
+                              append (list (list e (if guard
+                                                       `(,(op "LOGAND") ,lid ,(%225-ul (1- n)))
+                                                       `(,(op "+") ,lid ,(%225-ul (* j w)))))
+                                           (list vr (funcall src-re e))
+                                           (list vi (funcall src-im e)))))
+                     (,(op "SYNC-WORKGROUP"))
+                     ,@(loop for e in es for vr in vrs for vi in vis
+                             append (let ((writes `((,(op "SET!") ,(funcall dst-re (funcall dst-index e)) ,vr)
+                                                     (,(op "SET!") ,(funcall dst-im (funcall dst-index e)) ,vi))))
+                                       (if guard
+                                           (list `(,(op "WHEN") (,(op "<") ,lid ,(%225-ul n)) ,@writes))
+                                           writes))))))
+               (entry-pass ()
+                 ;; 226: natural tile -> swizzled, bit-reversed working layout
+                 (held-move "IN" #'re #'im #'xre #'xim #'rev))
+               (exit-pass ()
+                 ;; 226: swizzled working layout -> the natural tile
+                 (held-move "OUT" #'xre #'xim #'re #'im #'identity))
+               (lit (x) (%225-real-literal x type))
+               (over-threads (count var body-fn)
+                 ;; VAR runs over 0 .. COUNT-1, W at a time, with a guard when W does not divide it.
+                 (let ((rounds (ceiling count w)))
+                   (if (= rounds 1)
+                       `(,(op "LET") ((,var ,lid))
+                         ,(if (< count w)
+                              `(,(op "WHEN") (,(op "<") ,var ,(%225-ul count)) ,(funcall body-fn))
+                              (funcall body-fn)))
+                       (let ((j (s "J")))
+                         `(,(op "DOTIMES") (,j ,rounds)
+                           (,(op "LET") ((,var (,(op "+") ,lid
+                                                (,(op "*") (,(op "TO-ULONG") ,j) ,(%225-ul w)))))
+                            ,(funcall body-fn)))))))
+               (table (k name values)
+                 `(,(op "%225-CONST-TABLE-REF") ,k ,tkey ,(format nil "__crisp_fft_~a_~a" name tname)
+                   ,@values))
+               (table-cs (k part)
+                 ;; 226: the interleaved table (cos k, sin k) at 2k, 2k + 1 -- one 64-bit read
+                 `(,(op "%225-CONST-TABLE-REF")
+                   ,(if (zerop part)
+                        `(,(op "*") ,k ,(%225-ul 2))
+                        `(,(op "+") (,(op "*") ,k ,(%225-ul 2)) ,(%225-ul 1)))
+                   ,tkey ,(format nil "__crisp_fft_cs_~a" tname)
+                   ,@(loop for a in tre for b in tim append (list a b))))
+               (const-times (cr ci xr xi)
+                 ;; 226: (cr + i ci)(xr + i xi) for an exact constant; the quarter turns are a swap
+                 (cond ((and (= cr 0) (= ci -1)) (values xi `(,(op "*") ,(lit -1d0) ,xr)))
+                       ((and (= cr 0) (= ci 1)) (values `(,(op "*") ,(lit -1d0) ,xi) xr))
+                       (t (values `(,(op "-") (,(op "*") ,(lit cr) ,xr) (,(op "*") ,(lit ci) ,xi))
+                                  `(,(op "+") (,(op "*") ,(lit ci) ,xr) (,(op "*") ,(lit cr) ,xi))))))
+               (fused-stage (s0 r last)
+                 ;; r radix-2 stages starting at stage s0, fused in registers
+                 (let* ((half (expt 2 s0))
+                        (m-count (expt 2 r))
+                        (b (s (format nil "B~D" s0)))
+                        (pos (s (format nil "POS~D" s0)))
+                        (base (s (format nil "BASE~D" s0)))
+                        (vr (loop for m below m-count collect (s (format nil "S~D-VR~D" s0 m))))
+                        (vi (loop for m below m-count collect (s (format nil "S~D-VI~D" s0 m))))
+                        (idx (lambda (m) `(,(op "+") ,base ,(%225-ul (* m half))))))
+                   (over-threads
+                    (floor n m-count) b
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,pos (,(op "LOGAND") ,b ,(%225-ul (1- half))))
+                         (,base (,(op "+") (,(op "*") (,(op "SHIFT-RIGHT") ,b ,(%225-ul s0))
+                                             ,(%225-ul (* m-count half)))
+                                 ,pos))
+                         ,@(loop for m below m-count
+                                 append (list (list (nth m vr) (xre (funcall idx m)))
+                                              (list (nth m vi) (xim (funcall idx m))))))
+                        ;; the r radix-2 stages, in registers
+                        ,@(loop for tt below r
+                                append
+                                (loop for m below m-count
+                                      when (not (logbitp tt m))
+                                        append
+                                        (let* ((m2 (+ m (expt 2 tt)))
+                                               (stride (floor n (expt 2 (+ s0 tt 1))))
+                                               (k (s (format nil "S~D-T~D-K~D" s0 tt m)))
+                                               (wr (s (format nil "S~D-T~D-WR~D" s0 tt m)))
+                                               (wi (s (format nil "S~D-T~D-WI~D" s0 tt m)))
+                                               (tr (s (format nil "S~D-T~D-TR~D" s0 tt m)))
+                                               (ti (s (format nil "S~D-T~D-TI~D" s0 tt m)))
+                                               (ar (nth m vr)) (ai (nth m vi))
+                                               (br (nth m2 vr)) (bi (nth m2 vi)))
+                                          (list
+                                           `(,(op "LET")
+                                             ,(if tw-base-p
+                                                  ;; 226: W_N^(pos stride) from the table -- the same read for
+                                                  ;; every butterfly of the layer, so it is CSE'd -- times the
+                                                  ;; exact W_N^(j half stride) = W_(2^(tt+1))^j, j = m mod 2^tt
+                                                  (let* ((j (mod m (expt 2 tt)))
+                                                         (cidx (* j (floor n (expt 2 (+ tt 1)))))
+                                                         (w0r (s (format nil "S~D-T~D-W0R~D" s0 tt m)))
+                                                         (w0i (s (format nil "S~D-T~D-W0I~D" s0 tt m))))
+                                                    (multiple-value-bind (er ei)
+                                                        (if (zerop j)
+                                                            (values w0r w0i)
+                                                            (const-times (nth cidx tre) (nth cidx tim) w0r w0i))
+                                                      `((,k (,(op "*") ,pos ,(%225-ul stride)))
+                                                        (,w0r ,(table-cs k 0))
+                                                        (,w0i ,(table-cs k 1))
+                                                        (,wr ,er)
+                                                        (,wi ,ei)
+                                                        (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                                        (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br))))))
+                                                  `((,k (,(op "*") (,(op "+") ,pos ,(%225-ul (* (mod m (expt 2 tt)) half)))
+                                                         ,(%225-ul stride)))
+                                                    (,wr ,(table k "re" tre))
+                                                    (,wi ,(table k "im" tim))
+                                                    (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                                    (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br)))))
+                                             ;; the m2 half first: it needs the OLD a
+                                             (,(op "SET!") ,br (,(op "-") ,ar ,tr))
+                                             (,(op "SET!") ,bi (,(op "-") ,ai ,ti))
+                                             (,(op "SET!") ,ar (,(op "+") ,ar ,tr))
+                                             (,(op "SET!") ,ai (,(op "+") ,ai ,ti)))))))
+                        ;; write back (scaled after the last fused stage)
+                        ,@(loop for m below m-count
+                                append (flet ((out (x) (if (and last (/= scale 1d0))
+                                                           `(,(op "*") ,(lit scale) ,x)
+                                                           x)))
+                                         (if (and last xch)
+                                             ;; step 4: the one rounding to STORE-TYPE
+                                             (let ((to (op (format nil "TO-~A" store-type))))
+                                               (list `(,(op "SET!") ,(re (funcall idx m)) (,to ,(out (nth m vr))))
+                                                     `(,(op "SET!") ,(im (funcall idx m)) (,to ,(out (nth m vi))))))
+                                             (list `(,(op "SET!") ,(xre (funcall idx m)) ,(out (nth m vr)))
+                                                   `(,(op "SET!") ,(xim (funcall idx m)) ,(out (nth m vi))))))))))))
+               (permute-pass ()
+                 ;; step 4: tile[e] -> XCH[reverse(e)], up-converted; out of place, so no swap
+                 (let ((e (s "E")) (r (s "R")))
+                   (over-threads
+                    n e
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,r (,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n)))))
+                        (,(op "SET!") ,(xre r) (,(op "TO-FLOAT") ,(re e)))
+                        (,(op "SET!") ,(xim r) (,(op "TO-FLOAT") ,(im e))))))))
+               (swap-pass ()
+                 (let ((e (s "E")) (r (s "R")) (xr (s "XR")) (xi (s "XI")) (yr (s "YR")) (yi (s "YI")))
+                   (over-threads
+                    n e
+                    (lambda ()
+                      `(,(op "LET")
+                        ((,r (,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n)))))
+                        (,(op "WHEN") (,(op "<") ,e ,r)
+                         (,(op "LET") ((,xr ,(re e)) (,xi ,(im e)) (,yr ,(re r)) (,yi ,(im r)))
+                          (,(op "SET!") ,(re e) ,yr) (,(op "SET!") ,(im e) ,yi)
+                          (,(op "SET!") ,(re r) ,xr) (,(op "SET!") ,(im r) ,xi)))))))))
+        (let ((sync `(,(op "SYNC-WORKGROUP"))))
+          `(,(op "LET") ((,lid (,(op "GET-LOCAL-ID") 0)))
+            ,sync
+            ,(cond (xch (permute-pass)) (swizzle-p (entry-pass)) (t (swap-pass)))
+            ,sync
+            ,@(loop with s0 = 0
+                    for (r . more) on plan
+                    append (list (fused-stage s0 r (null more)) sync)
+                    do (incf s0 r))
+            ,@(when (and swizzle-p (not xch)) (list (exit-pass) sync))))))))
+
+;; ---- Endeavour 226 step 4b: a PTX shared scratch TENSOR's offset is a multiple of 16 ----
+;; src/codegen.lisp
+(defparameter *226-shared-tensor-align* 16
+  "Endeavour 226 step 4b: the byte alignment every launcher gives a LOCAL scratch tensor's offset in the
+   dynamic shared window (hoist-cuda %cuda-shared-layout / %cuda-emit-local-scratch-tensor-arg, the C API's
+   crisp_launch shared offsets), and which the PTX kernel entry therefore ASSUMES (%226-assume-offset-aligned).
+   Known alignment lets LLVM merge a (complex float)'s two 32-bit halves into one 64-bit shared access:
+   fft! 56.6 -> 44.6 us at N = 1024 on the H100.  NIL: assume nothing (the pre-226 code).")
+
+;; src/codegen.lisp
+(defun %226-assume-offset-aligned (builder module offset align)
+  "Endeavour 226 step 4b: emit  llvm.assume((OFFSET & (ALIGN-1)) == 0)  for the i64 OFFSET.  The known low
+   bits flow through the window base (declared 128-aligned) into every address made from it, so LLVM's
+   alignment inference and load/store vectorizer can use them.  A launcher that broke the rule would get a
+   misaligned-address fault from the vector access, never a silent re-addressing."
+  (let* ((i64 (llvm-int64-type))
+         (fn-ty (cffi:with-foreign-object (params :pointer 1)
+                  (setf (cffi:mem-aref params :pointer 0) (crisp.llvm-bindings::llvm-int1-type))
+                  (crisp.llvm-bindings::llvm-function-type (crisp.llvm-bindings::llvm-void-type) params 1 nil)))
+         (existing (crisp.llvm-bindings::llvm-get-named-function module "llvm.assume"))
+         (fn (if (and existing (not (cffi:null-pointer-p existing)))
+                 existing
+                 (crisp.llvm-bindings::llvm-add-function module "llvm.assume" fn-ty)))
+         (low (crisp.llvm-bindings::llvm-build-and builder offset (llvm-const-int i64 (1- align) nil) "smem_off_low"))
+         (ok (crisp.llvm-bindings::llvm-build-icmp builder crisp.llvm-bindings::+llvm-int-eq+ low
+                                                    (llvm-const-int i64 0 nil) "smem_off_aligned")))
+    (cffi:with-foreign-object (args :pointer 1)
+      (setf (cffi:mem-aref args :pointer 0) ok)
+      (crisp.llvm-bindings::llvm-build-call2 builder fn-ty fn args 1 ""))
+    (log:debug "226: shared scratch tensor offset assumed ~d-aligned" align)
+    offset))
+
+;; src/codegen.lisp
+(defun %ptx-entry-restore-shared-ptrs-for-implode
+    (builder components type-spec module is-entry-point)
+  "Counterpart to the demoter: at the receive site, the kernel's LLVM param at a demoted slot
+   is now an i64.  IMPLODE-VALUE expects a pointer in the original addrspace there, so
+   inttoptr each demoted component back before packing.
+
+   Endeavor 152 fix B: for addrspace 3 (SHARED) the incoming i64 is a byte OFFSET chosen by
+   the hoister, not an address.  The executing CTA's dynamic shared-memory window base is
+   added to it first, so the result is CTA-relative.  addrspace 5 (thread-local) is left
+   exactly as it was -- it has no window base to speak of.
+   Endeavour 226 step 4b: a scratch TENSOR's (vector / matrix / tensor) offset is ASSUMED to be a multiple of
+   *226-shared-tensor-align* (every launcher lays them out so); a cell's is not."
+  (if (and (eq *target-backend* :ptx) is-entry-point)
+      (let ((expected-types (get-expanded-types type-spec module))
+            (smem-base nil)
+            (tensor-p (and (consp type-spec) (symbolp (first type-spec))
+                           (member (symbol-name (first type-spec)) '("TENSOR" "VECTOR" "MATRIX")
+                                   :test #'string-equal))))
+        (loop for comp in components
+              for exp-ty in expected-types
+              collect (if (and (llvm-type-kind-is-pointer? exp-ty)
+                               (%ptx-entry-illegal-addrspace-p
+                                (llvm-get-pointer-address-space exp-ty)))
+                          (let ((as (llvm-get-pointer-address-space exp-ty)))
+                            (log:info "PTX kernel-entry receive: inttoptr i64 -> addrspace(~A) ptr" as)
+                            (if (= as 3)
+                                (let* ((base (or smem-base
+                                                 (setf smem-base
+                                                       (%ptx-dynamic-smem-base builder module))))
+                                       (off  (if (and tensor-p *226-shared-tensor-align*)
+                                                 (%226-assume-offset-aligned builder module comp
+                                                                             *226-shared-tensor-align*)
+                                                 comp))
+                                       (abs  (llvm-build-add builder base off "smem_abs")))
+                                  (log:debug "shared param is a hoister OFFSET; rebased on the CTA's window (type ~s, tensor ~a)"
+                                             type-spec (and tensor-p t))
+                                  (llvm-build-int-to-ptr builder abs exp-ty "demoted_param_to_ptr"))
+                                (llvm-build-int-to-ptr builder comp exp-ty "demoted_param_to_ptr")))
+                          comp)))
+      components))

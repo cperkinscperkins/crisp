@@ -61,7 +61,8 @@ int main(int argc, char** argv) {
   auto sl = scratch_list(argc, argv, G);
   std::vector<std::array<uint64_t, 6>> tiles(sl.size());   // laid out back to back in dynamic shared memory
   uint64_t smem2 = 0;
-  for (size_t t = 0; t < sl.size(); t++) { tiles[t] = {smem2, sl[t].first, 0, 1, sl[t].second, sl[t].second}; smem2 += sl[t].first; }
+  // each tile starts on 16 bytes: the PTX kernel ASSUMES it (Endeavour 226, as the CUDA hoist and the C API lay them out)
+  for (size_t t = 0; t < sl.size(); t++) { smem2 = (smem2 + 15) / 16 * 16; tiles[t] = {smem2, sl[t].first, 0, 1, sl[t].second, sl[t].second}; smem2 += sl[t].first; }
   std::array<uint64_t, 6> tile1 = {0, N * 8, 0, 1, N, N};
   std::vector<Arg> a1 = {vec(v, p.v.size() * 4, p.v.size()), vec(xs, p.xs_count() * 8, p.xs_count())};
   std::vector<Arg> a2 = {vec(xs, p.xs_count() * 8, p.xs_count()), vec(rs, p.rs.size() * 4, p.rs.size() / 2),

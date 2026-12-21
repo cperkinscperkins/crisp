@@ -287,3 +287,65 @@ large-batch C2R does not.  For REPORT-fno.md: time PyTorch as written, and say w
 - Register-held permutes capped at 16 elements per thread; above that, 225's code.
 - Not done yet: 64-bit (v2) shared accesses, and the twiddles (about 10 us).  The H100 gap to
   cuFFT is now 1.8x to 3.4x.
+
+## 2026-12-20 -- step 4b: 64-bit shared accesses and one twiddle read per layer (PTX)
+
+Chris: "look at those last two (32-bit shared mem access and twiddles)... If you made a discovery, go ahead
+and make the improvement."
+
+### Probe (H100 NVL, N = 1024, B = 4096, us, median of 3)
+| variant | us |
+|---|---|
+| swizzled fft! as shipped in step 4 | 56.6 |
+| + 64-bit shared accesses (IR edit: base rebased on the 128-aligned window) | 44.6 |
+| twiddle reads replaced by literals (timing only) | 45.7 |
+| both | 33.9 |
+| cuFFT | 24.9 |
+
+Why every shared access was 32-bit: the tile's base is inttoptr(window + the launcher's offset), and nothing
+said the offset was aligned -- hoist-cuda and the C API packed scratch tensors at plain cumulative byte
+offsets -- so LLVM could not merge a (complex float)'s two halves.
+
+### The two changes
+1. **Shared scratch tensors start on 16 bytes.**  hoist-cuda (%cuda-shared-layout and
+   %cuda-emit-local-scratch-tensor-arg, via +cuda-shared-tensor-align+ / %cuda-shared-tensor-offset) and the
+   C API (crisp_launch) round each LOCAL scratch TENSOR's offset up to 16; cells are unchanged.  The PTX kernel
+   entry (%ptx-entry-restore-shared-ptrs-for-implode, overlay) emits llvm.assume((offset & 15) == 0) for a
+   tensor's offset (*226-shared-tensor-align*).  A launcher that broke the rule gets a misaligned-address fault
+   from the vector access, never silent aliasing.  benchmarks/fno/fixture/fno_bench_cuda.cpp follows the rule.
+   EVERY PTX kernel with a shared scratch tensor is affected, not only fft!.
+2. **One twiddle read per radix-2 layer.**  fft! reads W_N^(pos stride) from ONE interleaved (cos, sin) table
+   (a single 64-bit read) and makes the layer's other butterflies with the exact constant W_(2^(t+1))^j (a swap
+   at the quarter turns): a radix-8 stage reads 3 twiddles, not 7.  *226-fft-twiddle-base*, :ptx by default
+   like the swizzle; SPIR-V is byte-identical to 225's (md5 3331a6f5).
+
+### Results (H100 NVL, us, median of 3, every run verified against the fixtures' references)
+| N | step 4 | step 4b | cuFFT |
+|---|---|---|---|
+| 64 | 56.6 | 49.4 | 24.7 |
+| 256 | 43.5 | 32.7 | 24.8 |
+| 1024 | 56.5 | 42.0 | 24.8 |
+| 4096 | 101.3 | 77.6 | 29.3 |
+
+FNO layer, rb2 (k1 + k2): B 20: 51.9 -> 48.3; B 64: 113.9 -> 104.2; B 256: 466.3 -> 433.3 (k1 at B 256:
+94.1 -> 66.8; k2 is not fft!-bound).  The twiddle change bought less than the literal probe promised (44.6 ->
+42.0, not -> 33.9): what the twiddles cost is not mostly the number of reads.
+
+### Checks
+- New exe: fft.crisp PTX byte-identical to the H100-verified candidate; SPIR-V byte-identical to 225's.
+- Unit ALL PASSED; negative 536/536; E2E 225 41/41, 226 7/7, 074-scratch 5/5, 162-scratch 3/3, 190-compile-api
+  10/10, 224-complex 24/24; C API tests (tests/api, rebuilt crisp.dll) 43 OK.
+- BMG with the twiddle path FORCED on: 225 41/41, 226 7/7, 225 --differentiate 41/41 (15 VERIFY-AUTODIFF PASS).
+- CUDA metal A/B on an H100 (pod oxhvocrrk41o3d, ~2 min): the 108 scratch-using metal specs that build for
+  sm_90a (B200-only and BMG-only ones left out), each with the assume ON, and with it OFF wherever the PTX
+  differs (59).  0 regressions: 34 pairs pass both ways, 25 fail both ways; of the 49 whose PTX does not
+  change, 41 pass and 8 fail with offsets identical to the old layout.  Those 33 CUDA failures predate 226
+  (CUDA runs of specs whose metal home is L0: MMA expectations, 175's workgroup reductions, wgmma "invalid
+  argument") -- noted, not chased here.
+- Rentals: 3 pods (H100 NVL x3), ~45 s + ~1.5 min + ~2 min, each confirmed gone; none left on the account.
+
+### Calls I made
+- Shipped the shared alignment as a LAYOUT RULE (launchers) + an ASSUME (kernel), not an `and -16` mask: a
+  mask would silently re-address when a launcher broke the rule; the assume turns it into a fault.
+- Twiddle path gated to PTX like the swizzle: the BMG is memory-bound in fft! and keeps byte-identical code.
+- Did not chase the 33 pre-existing CUDA metal failures; they are the same with and without the change.
