@@ -479,10 +479,15 @@
    Endeavor 152 fix B: for addrspace 3 (SHARED) the incoming i64 is a byte OFFSET chosen by
    the hoister, not an address.  The executing CTA's dynamic shared-memory window base is
    added to it first, so the result is CTA-relative.  addrspace 5 (thread-local) is left
-   exactly as it was -- it has no window base to speak of."
+   exactly as it was -- it has no window base to speak of.
+   Endeavour 226 step 4b: a scratch TENSOR's (vector / matrix / tensor) offset is ASSUMED to be a multiple of
+   *226-shared-tensor-align* (every launcher lays them out so); a cell's is not."
   (if (and (eq *target-backend* :ptx) is-entry-point)
       (let ((expected-types (get-expanded-types type-spec module))
-            (smem-base nil))
+            (smem-base nil)
+            (tensor-p (and (consp type-spec) (symbolp (first type-spec))
+                           (member (symbol-name (first type-spec)) '("TENSOR" "VECTOR" "MATRIX")
+                                   :test #'string-equal))))
         (loop for comp in components
               for exp-ty in expected-types
               collect (if (and (llvm-type-kind-is-pointer? exp-ty)
@@ -494,8 +499,13 @@
                                 (let* ((base (or smem-base
                                                  (setf smem-base
                                                        (%ptx-dynamic-smem-base builder module))))
-                                       (abs  (llvm-build-add builder base comp "smem_abs")))
-                                  (log:debug "shared param is a hoister OFFSET; rebased on the CTA's window")
+                                       (off  (if (and tensor-p *226-shared-tensor-align*)
+                                                 (%226-assume-offset-aligned builder module comp
+                                                                             *226-shared-tensor-align*)
+                                                 comp))
+                                       (abs  (llvm-build-add builder base off "smem_abs")))
+                                  (log:debug "shared param is a hoister OFFSET; rebased on the CTA's window (type ~s, tensor ~a)"
+                                             type-spec (and tensor-p t))
                                   (llvm-build-int-to-ptr builder abs exp-ty "demoted_param_to_ptr"))
                                 (llvm-build-int-to-ptr builder comp exp-ty "demoted_param_to_ptr")))
                           comp)))
@@ -9509,3 +9519,37 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
             (cffi:mem-aref ix :pointer 1) idx)
       (let ((ptr (crisp.llvm-bindings:llvm-build-in-bounds-gep2 builder arr-ty g ix 2 "ctab_ptr")))
         (crisp.llvm-bindings:llvm-build-load2 builder elem ptr "ctab_val")))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 226 -- working FNO (folded from the overlay, 2026-12-20)
+;;;; See tests/spec/226-working-FNO/working-FNO.md.
+;;;; ----------------------------------------------------------------------
+
+(defparameter *226-shared-tensor-align* 16
+  "Endeavour 226 step 4b: the byte alignment every launcher gives a LOCAL scratch tensor's offset in the
+   dynamic shared window (hoist-cuda %cuda-shared-layout / %cuda-emit-local-scratch-tensor-arg, the C API's
+   crisp_launch shared offsets), and which the PTX kernel entry therefore ASSUMES (%226-assume-offset-aligned).
+   Known alignment lets LLVM merge a (complex float)'s two 32-bit halves into one 64-bit shared access:
+   fft! 56.6 -> 44.6 us at N = 1024 on the H100.  NIL: assume nothing (the pre-226 code).")
+
+(defun %226-assume-offset-aligned (builder module offset align)
+  "Endeavour 226 step 4b: emit  llvm.assume((OFFSET & (ALIGN-1)) == 0)  for the i64 OFFSET.  The known low
+   bits flow through the window base (declared 128-aligned) into every address made from it, so LLVM's
+   alignment inference and load/store vectorizer can use them.  A launcher that broke the rule would get a
+   misaligned-address fault from the vector access, never a silent re-addressing."
+  (let* ((i64 (llvm-int64-type))
+         (fn-ty (cffi:with-foreign-object (params :pointer 1)
+                  (setf (cffi:mem-aref params :pointer 0) (crisp.llvm-bindings::llvm-int1-type))
+                  (crisp.llvm-bindings::llvm-function-type (crisp.llvm-bindings::llvm-void-type) params 1 nil)))
+         (existing (crisp.llvm-bindings::llvm-get-named-function module "llvm.assume"))
+         (fn (if (and existing (not (cffi:null-pointer-p existing)))
+                 existing
+                 (crisp.llvm-bindings::llvm-add-function module "llvm.assume" fn-ty)))
+         (low (crisp.llvm-bindings::llvm-build-and builder offset (llvm-const-int i64 (1- align) nil) "smem_off_low"))
+         (ok (crisp.llvm-bindings::llvm-build-icmp builder crisp.llvm-bindings::+llvm-int-eq+ low
+                                                    (llvm-const-int i64 0 nil) "smem_off_aligned")))
+    (cffi:with-foreign-object (args :pointer 1)
+      (setf (cffi:mem-aref args :pointer 0) ok)
+      (crisp.llvm-bindings::llvm-build-call2 builder fn-ty fn args 1 ""))
+    (log:debug "226: shared scratch tensor offset assumed ~d-aligned" align)
+    offset))

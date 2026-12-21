@@ -78,6 +78,10 @@
           *225-SCAN-SOA-TILES*
           *225-SCRATCH-TILES*
           *225-TOP-LEVEL-REPLAY*
+          *226-FFT-SWIZZLE*
+          *226-FFT-SWIZZLE-MAX-HELD*
+          *226-FFT-TWIDDLE-BASE*
+          *226-SHARED-TENSOR-ALIGN*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*
@@ -109,6 +113,8 @@
           *BRAND-DEFINITIONS*
           *BRAND-INSTANCE-CACHE*
           *BRAND-INSTANCE-TYPES*
+          *BUG212-REPLAY-VARS*
+          *BUG212-VERSION-COUNTER*
           *CACHED-INT32-TYPE*
           *CACHED-INT64-TYPE*
           *CALL-GRAPH*

@@ -1296,6 +1296,9 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one
    scratch vector per member.
 
+   BUG 212: the body is versioned by %bug212-version-scalar-writes before ANF (a scalar set! inside a
+   loop, a conditional or a nested scope, read after it).
+
    Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the
    signature types, inlines AoS member reads and scalarizes struct values, then calls this."
   (multiple-value-bind (inputs input-types outputs output-types)
@@ -1359,7 +1362,8 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
                     ;; so nothing downstream needs to know the construct exists.  This is the AD
                     ;; path only; the forward still analyses the original form.
                     (let* ((anf-body (mapcar #'anf-transform
-                                             (%ad-canonicalize-warp-specialization expanded-body)))
+                                             (%bug212-version-scalar-writes
+                                              (%ad-canonicalize-warp-specialization expanded-body))))
                            (versioned (multiple-value-list
                                        ;; BUG 100: version in-place scalar writes
                                        (%ad-version-in-place-writes (flatten-anf-body anf-body))))

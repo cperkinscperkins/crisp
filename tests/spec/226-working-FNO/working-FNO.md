@@ -391,3 +391,28 @@ FNO layer, rb2 (k1 + k2): B 20: 51.9 -> 48.3; B 64: 113.9 -> 104.2; B 256: 466.3
 - The overlay (BUGs 212 / 213, the swizzle, the twiddle reads, the shared-alignment assume) into src;
   then reference.md and call_graph.md regenerated.
 - The 33 CUDA metal specs that fail with and without 4b's change (step 4b checks) are unexamined.
+
+## fold (2026-12-20)
+The compiler overlay folded into src/ by script (`put_temp_files_here/226-fold/`: inventory.py, fold.py,
+empty_overlay.py on 225's fold_lib; LIVE copies by offset, never retyped). 45 forms, 41 live, no capture
+wrappers, so a straight replace + append and the overlay emptied in the same step.
+- **Replaced in place (8):** `%generate-backward-kernel-ast-base` (macros); `%gfw-process-let`, `%gfw-process-if`,
+  `%ad-check-loop-carried-primals`, `%ad-check-unresolved-primals`, `%225-plan-top-level-replay` (autodiff);
+  `%225-fft-expansion` (analysis/ops); `%ptx-entry-restore-shared-ptrs-for-implode` (codegen).
+- **New (32):** autodiff.lisp 25 (the `*bug212-*` specials, `%bug212-*`, `%bug213-used-binding-names`);
+  analysis/ops.lisp 5 (`*226-fft-swizzle*`, `*226-fft-swizzle-max-held*`, `*226-fft-twiddle-base*` and their
+  predicates); codegen.lisp 2 (`*226-shared-tensor-align*`, `%226-assume-offset-aligned`). Every user of a
+  `*bug212-*` special is in the autodiff block, so no special needed an earlier home.
+- **Dropped:** 4 dead copies (`%bug212-interior`, `%bug212-seq`, `%225-plan-top-level-replay`, `%225-fft-expansion`).
+- `scripts/gen-specials.lisp`: +6 proclamations (exactly the six new specials), nothing removed; the generated
+  file has no hand-folded tail now.
+
+**Proof.** IR corpus (every non-error spec, its TEST-WITH flags, + `--differentiate`; 2660 jobs: 1896 .ll,
+303 .ptx, 2952 SPIR-V texts) byte-compared against the last overlay build: 0 changed, after the fold and again
+after gen-specials. The only file-set differences were the parallel tool-invocation flake, one per side
+(091/06 before, 175/06 after); each re-run alone matched the side that succeeded. Hoist corpus (305
+`--hoist=cuda` jobs): 0 changed. Build warnings 3, as before. Unit ALL PASSED; negative 536/536; E2E 222 23/23,
+223 16/16, 224 24/24, 225 41/41, 226 7/7, 074 5/5, 162 3/3, 190 10/10; `--differentiate` 224 24/24, 225 41/41,
+226 7/7. reference.md, call_graph.md and the globals matrices regenerated.
+
+Still open: the 33 CUDA metal specs that fail with and without step 4b's change.
