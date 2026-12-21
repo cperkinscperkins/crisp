@@ -86,6 +86,10 @@ benchmarks/
     _iso/  _kdepth/             # underscore keeps them out of the report; several hold
                                 # deliberately-wrong kernels used to isolate one effect.
 
+  fno/                          # An FNO-1d layer on the in-kernel fft! (Endeavour 226): crisp/ kernels,
+                                # fixture/ CUDA + Level Zero timers, pytorch/ the reference layer.
+                                # Run by hand (fno/README.md); results in REPORT-fno.md, not results/.
+
   results/                      # Canonical JSON benchmark results
   results/scratch/              # Runs the report NEVER reads (see --scratch)
 scripts/
@@ -239,6 +243,7 @@ The `.json` files are machine-readable but hard to digest. To build the comparis
 #   benchmarks/REPORT.md            -- the index: devices, headlines, links
 #   benchmarks/REPORT-matmul.md     -- the matmul suite
 #   benchmarks/REPORT-reduction.md  -- the reduction suite
+# (benchmarks/REPORT-fno.md is written by hand -- see fno/README.md -- and --all leaves it alone.)
 python scripts/crisp_bench/report.py --all
 
 # One suite, or the index alone

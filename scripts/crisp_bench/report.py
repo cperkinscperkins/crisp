@@ -1769,6 +1769,10 @@ def render_index(data: dict, provenance: dict) -> List[str]:
          "| reduction | [REPORT-reduction.md](REPORT-reduction.md) | reduction ladder, Phase-2 strategy "
          "rollup, multi-variable workloads vs SYCL/oneDPL/oneMKL and CUB/Thrust/cuBLAS; % of MEASURED "
          "peak bandwidth; compile time |",
+         # Endeavour 226: hand-written from fixture runs, not generated from benchmarks/results/
+         "| fno | [REPORT-fno.md](REPORT-fno.md) | an FNO-1d layer (1-D Burgers shape) built on the in-kernel, "
+         "differentiable `fft!`: the whole layer vs PyTorch, and `fft!` vs cuFFT; written by hand from "
+         "verified fixture runs (not generated) |",
          ""]
     L.append("## Devices\n")
     L.append("| device | data captured | Crisp commit | environment | hardware profile |")

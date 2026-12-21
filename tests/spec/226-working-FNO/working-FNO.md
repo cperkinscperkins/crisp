@@ -349,3 +349,25 @@ FNO layer, rb2 (k1 + k2): B 20: 51.9 -> 48.3; B 64: 113.9 -> 104.2; B 256: 466.3
   mask would silently re-address when a launcher broke the rule; the assume turns it into a fault.
 - Twiddle path gated to PTX like the swizzle: the BMG is memory-bound in fft! and keeps byte-identical code.
 - Did not chase the 33 pre-existing CUDA metal failures; they are the same with and without the change.
+
+## 2026-12-20 -- step 5: REPORT-fno.md
+
+- **benchmarks/REPORT-fno.md** (hand-written; the index row is in report.py's render_index, so `--all` keeps
+  the link) and **benchmarks/fno/README.md** (layout, build, run).  benchmarks/README.md's tree and report list
+  mention both.
+- Checked in what the report measures: `crisp/fno_layer_out_rb2.crisp` and `_rb4.crisp` (= gen_layer_out.py
+  rb 2 / rb 4, byte-identical to the measured ones), and `fno/fft/` -- 225's fft! timers, the cuFFT and oneMKL
+  peers, gen_kernels.py and its four kernels (byte-identical to 225's).
+- **Fresh numbers, all on the current build** (put_temp_files_here/226/report/): BMG in Docker (G1 / rb2 / rb4
+  x B 20 / 64 / 256 x 3, all verify); H100 NVL, ONE pod (f5d2vxxkvfd4zl, ~2.3 min, confirmed gone, none left)
+  for Crisp and PyTorch 2.4.1 eager / torch.compile / eager without TF32 / --diag.
+- Headline, H100, best Crisp vs PyTorch eager as written: B 20 47.9 vs 213.6 (4.5x); B 64 95.6 vs 224.0
+  (2.3x); B 256 406.6 vs 472.3 (1.16x).  rb4 is now the best kernel 2 on the H100 too at B >= 64.
+- BMG best: 91.7 / 343.9 / 1305.3 us.  No BMG peer (PyTorch XPU segfaults in WSL Docker; no oneMKL layer).
+
+### Calls I made
+- Hand-written report, not a crisp_bench suite: the FNO runs are fixture + pod jobs with one PyTorch peer; a
+  harness integration (sweeps, results JSON, a report section) is its own piece of work if wanted.
+- PyTorch timed AS WRITTEN (TF32 default) for the headline, its error in the same row, and the DC-bin
+  explanation under it; TF32-off times given in a bullet.
+- fft! BMG row = 225's numbers, cited as such: the SPIR-V is byte-identical since.
