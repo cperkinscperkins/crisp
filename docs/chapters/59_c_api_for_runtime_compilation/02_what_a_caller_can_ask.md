@@ -56,6 +56,9 @@ which only the runtime knows, so the caller passes `crisp_launch_set_resident_gr
 `cuOccupancyMaxActiveBlocksPerMultiprocessor` x SMs; Level Zero: hardware threads / threads per
 group) and a declared `:occupancy` is applied to it; `:exact`, `:one-thread-per` and `:set-to`.  A
 kernel that declares no geometry gets 1 x 1 x 1 and `crisp_launch_declared` = 0: choosing a grid is
-then the caller's business.  PTX local scratch (offsets into the dynamic shared block) is not yet
-done 📝.
+then the caller's business.  PTX local scratch lives in one dynamic shared block:
+`crisp_launch_shared_bytes` is its size and `crisp_launch_param_shared_offset` each scratch parameter's
+byte offset in it, which is what that parameter's pointer slot gets.  Scratch tensors start on 16-byte
+boundaries -- the kernel relies on it for 64-bit shared-memory accesses -- so a caller that lays the
+block out itself must keep that rule.
 

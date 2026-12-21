@@ -371,3 +371,23 @@ FNO layer, rb2 (k1 + k2): B 20: 51.9 -> 48.3; B 64: 113.9 -> 104.2; B 256: 466.3
 - PyTorch timed AS WRITTEN (TF32 default) for the headline, its error in the same row, and the DC-bin
   explanation under it; TF32-off times given in a bullet.
 - fft! BMG row = 225's numbers, cited as such: the SPIR-V is byte-identical since.
+
+## 2026-12-20 -- step 6: docs
+
+- **Design doc, FFT chapter** (docs/ideal_001.md, re-split with scripts/split-docs.lisp):
+  - *How it is lowered*: the NVIDIA twiddles (interleaved table, one read per layer), the bit reversal (the
+    swap pass on Intel; the swizzled working layout with register-held entry / exit passes on NVIDIA, why
+    NVIDIA only, the N / W <= 16 limit), 64-bit shared accesses and the 16-byte launch rule behind them, and
+    where `fft!` stands against cuFFT / oneMKL.
+  - *Precision*: what the twiddle-times-constant construction adds (one rounding for some; still ~1e-7).
+  - New *Real input: two signals in one transform*: the two-for-one split and its inverse, with
+    `fno_spectral_in` (the checked-in benchmark kernel, verbatim) as the example.
+- **Design doc, C API chapter**: "PTX local scratch ... not yet done" was stale (190 has
+  crisp_launch_shared_bytes / crisp_launch_param_shared_offset); now describes them and the 16-byte rule.
+- **c-api/include/crisp.h**: crisp_launch_param_shared_offset's comment states the 16-byte tensor rule.
+- **docs/writing-crisp.md §18**: two-for-one for real input; where the speed stands; the NVIDIA layout.
+
+### Left for the fold
+- The overlay (BUGs 212 / 213, the swizzle, the twiddle reads, the shared-alignment assume) into src;
+  then reference.md and call_graph.md regenerated.
+- The 33 CUDA metal specs that fail with and without 4b's change (step 4b checks) are unexamined.

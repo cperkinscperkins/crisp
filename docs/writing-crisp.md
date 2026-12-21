@@ -810,6 +810,12 @@ it.  Design doc: the *Fast Fourier Transform* chapter.
   into and out of the tile member by member -- `(set! (real~ tile i) (real~ xs i))` -- because under
   `--differentiate` a whole complex element is not copied (224).  `tests/spec/225-fft/31` checks the
   gradient of an FNO layer with respect to its weights on metal.
+- Real input: put two real signals in one complex tile (z = a + i b) and split the spectrum afterwards
+  (A_k = (Z_k + conj Z_{N-k}) / 2, B_k = (Z_k - conj Z_{N-k}) / 2i) -- no `rfft` yet.  The design doc's
+  *Real input* section and `benchmarks/fno/crisp/fno_spectral_in.crisp` show it.
+- Speed (endeavour 226, `benchmarks/REPORT-fno.md`): BMG at oneMKL's batched transform; H100 1.3-2.6x behind
+  cuFFT on its own, and an FNO-1d layer built on it 1.16-4.5x faster than the PyTorch reference.  On NVIDIA
+  the transform works in a swizzled shared-memory layout; the tile is in natural order before and after.
 - The prelude has the pieces for your own variants: `cis`, `twiddle`, `fft-butterfly`, `reverse-index`
   and `op-bit-reverse`.
 - Speed, batched 2^22 points, one transform per workgroup.  BMG: within 1% of oneMKL at N = 64 .. 1024, 90%

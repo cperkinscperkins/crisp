@@ -14,5 +14,7 @@
 - **Twiddle factors** are computed at compile time, in double, and rounded to the compute type.
   They are exact where the mathematics is exact: w^0 = 1 and the quarter turns (-i, -1, i) have no
   rounding error, so an FFT of small integers at N = 4 is exact.  The error of the whole transform
-  grows like O(eps * log N).
+  grows like O(eps * log N).  On NVIDIA most twiddles are a table entry times an exact constant (see
+  *How it is lowered*): one more rounding for some of them, the same O(eps * log N); measured max relative
+  error ~1e-7 in float at N = 64 .. 4096, as before.
 
