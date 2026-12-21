@@ -4107,24 +4107,79 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
    Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds
    STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute
    into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through
-   (to-<store-type> ...): the only rounding to 16 bits is that final store."
+   (to-<store-type> ...): the only rounding to 16 bits is that final store.
+   Endeavour 226 step 4: the working layout is SWIZZLED (%226-fft-swizzle-p): element i lives at
+   i XOR ((i >> 4) & m), m = min(15, N/16 - 1), which takes the fused stages' shared-memory accesses from up
+   to 16-way bank conflicts to the 2 wavefronts a 64-bit access needs (measured on the H100: 122.6 -> ~55 us
+   at N = 1024).  The in-place bit-reversal swap becomes a register-held permute: each thread loads its N/W
+   elements (natural order, conflict-free), a barrier, then writes each to swz(reverse(e)).  Without XCH a
+   register-held un-swizzle closes the transform (load swz(e), barrier, write e), so the tile the user sees
+   is in natural order as before.  With XCH the last stage already writes the tile in natural order.
+   Endeavour 226 step 4b: with %226-fft-twiddle-base-p the twiddles come from ONE interleaved table (cos k,
+   sin k at 2k, 2k + 1: a single 64-bit read) and each radix-2 layer t of a fused stage reads only W_N^(pos
+   stride); its other butterflies multiply that by the exact constant W_(2^(t+1))^j (j = m mod 2^t, a swap
+   at the quarter turns).  A radix-8 stage reads 3 twiddles instead of 7 (measured on the H100: the twiddle
+   reads were ~11 of fft!'s 57 us at N = 1024)."
   (let* ((id (incf *225-fft-counter*))
          (log2n (1- (integer-length n)))
          (max-r (1- (integer-length (max 2 *225-fft-max-radix*))))
          (plan (%225-fft-stage-plan log2n max-r))
          (lid (%225-cl (format nil "%FFT~D-LID" id)))
          (tname (format nil "~(~a~)_~d~:[~;_inv~]" type n inverse))
-         (tkey (if (eq type 'double) :double :float)))
+         (tkey (if (eq type 'double) :double :float))
+         (swizzle-p (%226-fft-swizzle-p n w))
+         (tw-base-p (%226-fft-twiddle-base-p))
+         (swz-mask (min 15 (1- (floor n 16)))))
     (log:debug "225: fft expansion N = ~d, W = ~d, ~(~a~), fused stages ~s, exchange ~a (~(~a~) storage)"
                n w type plan xch store-type)
+    (log:debug "226: fft expansion N = ~d, W = ~d: swizzled working layout ~:[off~;on (mask ~d)~]" n w swizzle-p swz-mask)
+    (log:debug "226: fft expansion N = ~d: twiddles ~:[two tables, one read per butterfly~;one interleaved table, one read per layer~]" n tw-base-p)
     (multiple-value-bind (tre tim) (%225-twiddle-tables n inverse)
       (labels ((s (name) (%225-cl (format nil "%FFT~D-~A" id name)))
                (op (name) (%225-cl name))
                (re (i) (if (functionp re-acc) (funcall re-acc i) (list re-acc tile i)))
                (im (i) (if (functionp im-acc) (funcall im-acc i) (list im-acc tile i)))
                ;; the working storage of the stages: XCH when given (step 4), else the tile
-               (xre (i) (if xch (list (op "~") xch i) (re i)))
-               (xim (i) (if xch (list (op "~") xch (list (op "+") i (%225-ul n))) (im i)))
+               (swz (i)
+                 ;; 226: the working index of element I (identity unless swizzle-p)
+                 (if swizzle-p
+                     (list (op "LOGXOR") i
+                           (list (op "LOGAND") (list (op "SHIFT-RIGHT") i (%225-ul 4)) (%225-ul swz-mask)))
+                     i))
+               (xre (i) (if xch (list (op "~") xch (swz i)) (re (swz i))))
+               (xim (i) (if xch (list (op "~") xch (list (op "+") (swz i) (%225-ul n))) (im (swz i))))
+               (rev (e)
+                 `(,(op "SHIFT-RIGHT") (,(op "OP-BIT-REVERSE") ,e) ,(%225-ul (- 64 log2n))))
+               (held-move (tag src-re src-im dst-re dst-im dst-index)
+                 ;; 226: every thread loads its N/W elements e = lid + jW into registers (SRC-RE / SRC-IM of
+                 ;; e), a barrier, then writes each to (DST-INDEX e) through DST-RE / DST-IM.  Out of place in
+                 ;; effect, in one buffer: the barrier separates every read from every write.
+                 (let* ((rounds (ceiling n w))
+                        (guard (< n w))
+                        (es (loop for j below rounds collect (s (format nil "~a-E~D" tag j))))
+                        (vrs (loop for j below rounds collect (s (format nil "~a-VR~D" tag j))))
+                        (vis (loop for j below rounds collect (s (format nil "~a-VI~D" tag j)))))
+                   `(,(op "LET")
+                     (,@(loop for j below rounds
+                              for e in es for vr in vrs for vi in vis
+                              append (list (list e (if guard
+                                                       `(,(op "LOGAND") ,lid ,(%225-ul (1- n)))
+                                                       `(,(op "+") ,lid ,(%225-ul (* j w)))))
+                                           (list vr (funcall src-re e))
+                                           (list vi (funcall src-im e)))))
+                     (,(op "SYNC-WORKGROUP"))
+                     ,@(loop for e in es for vr in vrs for vi in vis
+                             append (let ((writes `((,(op "SET!") ,(funcall dst-re (funcall dst-index e)) ,vr)
+                                                     (,(op "SET!") ,(funcall dst-im (funcall dst-index e)) ,vi))))
+                                       (if guard
+                                           (list `(,(op "WHEN") (,(op "<") ,lid ,(%225-ul n)) ,@writes))
+                                           writes))))))
+               (entry-pass ()
+                 ;; 226: natural tile -> swizzled, bit-reversed working layout
+                 (held-move "IN" #'re #'im #'xre #'xim #'rev))
+               (exit-pass ()
+                 ;; 226: swizzled working layout -> the natural tile
+                 (held-move "OUT" #'xre #'xim #'re #'im #'identity))
                (lit (x) (%225-real-literal x type))
                (over-threads (count var body-fn)
                  ;; VAR runs over 0 .. COUNT-1, W at a time, with a guard when W does not divide it.
@@ -4142,6 +4197,20 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                (table (k name values)
                  `(,(op "%225-CONST-TABLE-REF") ,k ,tkey ,(format nil "__crisp_fft_~a_~a" name tname)
                    ,@values))
+               (table-cs (k part)
+                 ;; 226: the interleaved table (cos k, sin k) at 2k, 2k + 1 -- one 64-bit read
+                 `(,(op "%225-CONST-TABLE-REF")
+                   ,(if (zerop part)
+                        `(,(op "*") ,k ,(%225-ul 2))
+                        `(,(op "+") (,(op "*") ,k ,(%225-ul 2)) ,(%225-ul 1)))
+                   ,tkey ,(format nil "__crisp_fft_cs_~a" tname)
+                   ,@(loop for a in tre for b in tim append (list a b))))
+               (const-times (cr ci xr xi)
+                 ;; 226: (cr + i ci)(xr + i xi) for an exact constant; the quarter turns are a swap
+                 (cond ((and (= cr 0) (= ci -1)) (values xi `(,(op "*") ,(lit -1d0) ,xr)))
+                       ((and (= cr 0) (= ci 1)) (values `(,(op "*") ,(lit -1d0) ,xi) xr))
+                       (t (values `(,(op "-") (,(op "*") ,(lit cr) ,xr) (,(op "*") ,(lit ci) ,xi))
+                                  `(,(op "+") (,(op "*") ,(lit ci) ,xr) (,(op "*") ,(lit cr) ,xi))))))
                (fused-stage (s0 r last)
                  ;; r radix-2 stages starting at stage s0, fused in registers
                  (let* ((half (expt 2 s0))
@@ -4180,12 +4249,31 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                                                (br (nth m2 vr)) (bi (nth m2 vi)))
                                           (list
                                            `(,(op "LET")
-                                             ((,k (,(op "*") (,(op "+") ,pos ,(%225-ul (* (mod m (expt 2 tt)) half)))
-                                                   ,(%225-ul stride)))
-                                              (,wr ,(table k "re" tre))
-                                              (,wi ,(table k "im" tim))
-                                              (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
-                                              (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br))))
+                                             ,(if tw-base-p
+                                                  ;; 226: W_N^(pos stride) from the table -- the same read for
+                                                  ;; every butterfly of the layer, so it is CSE'd -- times the
+                                                  ;; exact W_N^(j half stride) = W_(2^(tt+1))^j, j = m mod 2^tt
+                                                  (let* ((j (mod m (expt 2 tt)))
+                                                         (cidx (* j (floor n (expt 2 (+ tt 1)))))
+                                                         (w0r (s (format nil "S~D-T~D-W0R~D" s0 tt m)))
+                                                         (w0i (s (format nil "S~D-T~D-W0I~D" s0 tt m))))
+                                                    (multiple-value-bind (er ei)
+                                                        (if (zerop j)
+                                                            (values w0r w0i)
+                                                            (const-times (nth cidx tre) (nth cidx tim) w0r w0i))
+                                                      `((,k (,(op "*") ,pos ,(%225-ul stride)))
+                                                        (,w0r ,(table-cs k 0))
+                                                        (,w0i ,(table-cs k 1))
+                                                        (,wr ,er)
+                                                        (,wi ,ei)
+                                                        (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                                        (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br))))))
+                                                  `((,k (,(op "*") (,(op "+") ,pos ,(%225-ul (* (mod m (expt 2 tt)) half)))
+                                                         ,(%225-ul stride)))
+                                                    (,wr ,(table k "re" tre))
+                                                    (,wi ,(table k "im" tim))
+                                                    (,tr (,(op "-") (,(op "*") ,wr ,br) (,(op "*") ,wi ,bi)))
+                                                    (,ti (,(op "+") (,(op "*") ,wr ,bi) (,(op "*") ,wi ,br)))))
                                              ;; the m2 half first: it needs the OLD a
                                              (,(op "SET!") ,br (,(op "-") ,ar ,tr))
                                              (,(op "SET!") ,bi (,(op "-") ,ai ,ti))
@@ -4227,12 +4315,13 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
         (let ((sync `(,(op "SYNC-WORKGROUP"))))
           `(,(op "LET") ((,lid (,(op "GET-LOCAL-ID") 0)))
             ,sync
-            ,(if xch (permute-pass) (swap-pass))
+            ,(cond (xch (permute-pass)) (swizzle-p (entry-pass)) (t (swap-pass)))
             ,sync
             ,@(loop with s0 = 0
                     for (r . more) on plan
                     append (list (fused-stage s0 r (null more)) sync)
-                    do (incf s0 r))))))))
+                    do (incf s0 r))
+            ,@(when (and swizzle-p (not xch)) (list (exit-pass) sync))))))))
 
 (defun analyze-225-fft (expr env context location)
   "Endeavour 225 (step 3): (fft! tile &key (norm :backward) (batch 1)) and (ifft! tile ...).  Checks
@@ -4317,3 +4406,41 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                                (lambda (i) (list tilde re i))
                                (lambda (i) (list tilde im i)))
        env context location))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 226 -- working FNO (folded from the overlay, 2026-12-20)
+;;;; See tests/spec/226-working-FNO/working-FNO.md.
+;;;; ----------------------------------------------------------------------
+
+(defparameter *226-fft-swizzle* :ptx
+  "Endeavour 226 step 4: where fft! / ifft! work in a swizzled shared-memory layout (%226-fft-swizzle-p,
+   %225-fft-expansion): :ptx (the default) when *target-backend* is :ptx, T on every target, NIL nowhere.
+   Measured at N = 64 .. 4096: on the H100 it removes the bank conflicts that were most of fft!'s time; on
+   the BMG fft! was already at the memory floor and the swizzle's extra passes cost 5-60%.")
+
+(defparameter *226-fft-swizzle-max-held* 16
+  "Endeavour 226 step 4: the most elements per thread (N/W) the swizzled layout's register-held permutes
+   may keep; above it fft! keeps 225's in-place swap pass and natural layout.")
+
+(defparameter *226-fft-twiddle-base* :ptx
+  "Endeavour 226 step 4b: where fft! / ifft! read one twiddle per radix-2 layer from an interleaved (cos, sin)
+   table and make the layer's others with exact constants (%226-fft-twiddle-base-p, %225-fft-expansion): :ptx
+   (the default) when *target-backend* is :ptx, T on every target, NIL nowhere.")
+
+(defun %226-fft-swizzle-p (n w)
+  "Endeavour 226 step 4: T if the fft! of N points by W threads uses the swizzled working layout: the switch
+   is on for this target (*226-fft-swizzle*), N >= 32 (below it there is no bit above 4 to XOR in), and each thread holds at most
+   *226-fft-swizzle-max-held* elements in the register-held permutes."
+  (let ((on (and (if (eq *226-fft-swizzle* :ptx) (eq *target-backend* :ptx) *226-fft-swizzle*)
+                 (>= n 32) (<= (ceiling n w) *226-fft-swizzle-max-held*))))
+    (log:debug "226: swizzle for N = ~d, W = ~d on ~(~a~) (switch ~s): ~:[no~;yes~]"
+               n w *target-backend* *226-fft-swizzle* on)
+    (and on t)))
+
+(defun %226-fft-twiddle-base-p ()
+  "Endeavour 226 step 4b: T if this fft! expansion reads its twiddles one per layer from the interleaved table
+   (*226-fft-twiddle-base* is on for this target)."
+  (let ((on (if (eq *226-fft-twiddle-base* :ptx) (eq *target-backend* :ptx) *226-fft-twiddle-base*)))
+    (log:debug "226: one twiddle read per layer on ~(~a~) (switch ~s): ~:[no~;yes~]"
+               *target-backend* *226-fft-twiddle-base* on)
+    (and on t)))

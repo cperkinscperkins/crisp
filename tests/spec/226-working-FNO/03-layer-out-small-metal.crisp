@@ -1,0 +1,132 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 226, step 1: the second half of an FNO-1d layer.  From the kept modes X of the input
+;; (what spec 01's kernel writes) to the layer's output:
+;;   Y[b, o, k] = sum_i R[i, o, k] X[b, i, k]                    the channel mix, k < M
+;;   y[b, o]    = irfft(Y[b, o])                                 1/N, modes >= M are zero
+;;   u[b, o, n] = GELU( sum_i W[o, i] v[b, i, n] + bias[o] + y[b, o, n] )
+;; Small shape: N = 64, C = 4, M = 8, 2 samples: a workgroup per (sample, output-channel pair).
+;; Two-for-one backwards: the pair's two real outputs come out of ONE complex ifft!.  Position n
+;; of the tile holds Ya + i Yb for n < M, conj(Ya) + i conj(Yb) at N - n, (Re Ya + i Re Yb) at
+;; DC (irfft ignores the DC imaginary part), zero elsewhere; after ifft! the real part is
+;; channel a and the imaginary part channel b.  Inputs synthesized, s8(x) = ((x & 7) - 3.5) / 8:
+;;   X = s8(3k + 5i + 7b) + i s8(5k + 3i + b + 1)    R = s8(k + 2i + 3o) + i s8(3k + i + 5o + 2)
+;;   W[o, i] = s8(3o + 5i + 1)    bias[o] = s8(o + 4)    v = (((n (2i + 3) + 5b) & 63) - 31.5) / 64
+;; Checked against the layer done naively: y[j] = (1/N) (Re Y0 + 2 sum_{k=1}^{M-1} Re(Y_k e^(2 pi i jk/N))).
+;; bad counts outputs off by more than 1e-4 + 1e-4 |u|.
+
+(def-function s8 (x)
+  (declare #'(ulong => float))
+  (* (- (to-float (logand x 7ul)) 3.5) 0.125))
+
+(def-function xre (b i k)
+  (declare #'(ulong ulong ulong => float))
+  (s8 (+ (* 3ul k) (* 5ul i) (* 7ul b))))
+
+(def-function xim (b i k)
+  (declare #'(ulong ulong ulong => float))
+  (s8 (+ (* 5ul k) (* 3ul i) b 1ul)))
+
+(def-function rre (i o k)
+  (declare #'(ulong ulong ulong => float))
+  (s8 (+ k (* 2ul i) (* 3ul o))))
+
+(def-function rim (i o k)
+  (declare #'(ulong ulong ulong => float))
+  (s8 (+ (* 3ul k) i (* 5ul o) 2ul)))
+
+(def-function wmat (o i)
+  (declare #'(ulong ulong => float))
+  (s8 (+ (* 3ul o) (* 5ul i) 1ul)))
+
+(def-function vin (b i n)
+  (declare #'(ulong ulong ulong => float))
+  (* (- (to-float (logand (+ (* n (+ (* 2ul i) 3ul)) (* 5ul b)) 63ul)) 31.5) 0.015625))
+
+(def-function gelu (s)
+  (declare #'(float => float))
+  (* 0.5 s (+ 1.0 (erf (* s 0.70710677)))))
+
+(def-kernel fno_layer_out_small (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 128)
+           (local-size :set-to 32))
+  (let ((tile (make-scratch-vector (complex float) 64))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 2ul))
+        (q (- wg (* 2ul b)))
+        (oa (* 2ul q))
+        (ob (+ oa 1ul))
+        (t0 (get-local-id 0)))
+    ;; the mix, and the Hermitian pack: each thread owns tile positions t0 and t0 + 32
+    (dotimes (r 2)
+      (let ((n (+ t0 (* (to-ulong r) 32ul)))
+            (k (if (< n 32ul) n (- 64ul n)))
+            (yar 0.0)
+            (yai 0.0)
+            (ybr 0.0)
+            (ybi 0.0))
+        (dotimes (ii 4)
+          (let ((i (to-ulong ii))
+                (xr (xre b i k))
+                (xi (xim b i k)))
+            (set! yar (+ yar (- (* (rre i oa k) xr) (* (rim i oa k) xi))))
+            (set! yai (+ yai (+ (* (rre i oa k) xi) (* (rim i oa k) xr))))
+            (set! ybr (+ ybr (- (* (rre i ob k) xr) (* (rim i ob k) xi))))
+            (set! ybi (+ ybi (+ (* (rre i ob k) xi) (* (rim i ob k) xr))))))
+        (set! (real~ tile n)
+              (if (= n 0ul) yar
+                  (if (< n 8ul) (- yar ybi)
+                      (if (> n 56ul) (+ yar ybi) 0.0))))
+        (set! (imag~ tile n)
+              (if (= n 0ul) ybr
+                  (if (< n 8ul) (+ yai ybr)
+                      (if (> n 56ul) (- ybr yai) 0.0))))))
+    (ifft! tile)
+    ;; the pointwise part, and the check
+    (dotimes (r 2)
+      (let ((j (+ t0 (* (to-ulong r) 32ul)))
+            (sa (+ (s8 (+ oa 4ul)) (real~ tile j)))
+            (sb (+ (s8 (+ ob 4ul)) (imag~ tile j)))
+            ;; the naive reference
+            (ra (s8 (+ oa 4ul)))
+            (rb (s8 (+ ob 4ul)))
+            (ya 0.0)
+            (yb 0.0))
+        (dotimes (ii 4)
+          (let ((i (to-ulong ii))
+                (vv (vin b i j)))
+            (set! sa (+ sa (* (wmat oa i) vv)))
+            (set! sb (+ sb (* (wmat ob i) vv)))
+            (set! ra (+ ra (* (wmat oa i) vv)))
+            (set! rb (+ rb (* (wmat ob i) vv)))))
+        (dotimes (kk 8)
+          (let ((k (to-ulong kk))
+                (angle (* 6.2831855 (/ (to-float (logand (* j k) 63ul)) 64.0)))
+                (c (cos angle))
+                (s (sin angle))
+                (m (if (= k 0ul) 1.0 2.0))
+                (yar 0.0)
+                (yai 0.0)
+                (ybr 0.0)
+                (ybi 0.0))
+            (dotimes (ii 4)
+              (let ((i (to-ulong ii))
+                    (xr (xre b i k))
+                    (xi (xim b i k)))
+                (set! yar (+ yar (- (* (rre i oa k) xr) (* (rim i oa k) xi))))
+                (set! yai (+ yai (+ (* (rre i oa k) xi) (* (rim i oa k) xr))))
+                (set! ybr (+ ybr (- (* (rre i ob k) xr) (* (rim i ob k) xi))))
+                (set! ybi (+ ybi (+ (* (rre i ob k) xi) (* (rim i ob k) xr))))))
+            (set! ya (+ ya (* m (- (* yar c) (* yai s)))))
+            (set! yb (+ yb (* m (- (* ybr c) (* ybi s)))))))
+        (let ((ua (gelu sa))
+              (ub (gelu sb))
+              (wa (gelu (+ ra (/ ya 64.0))))
+              (wb (gelu (+ rb (/ yb 64.0)))))
+          (when (> (abs (- ua wa)) (+ 1e-4 (* 1e-4 (abs wa))))
+            (atomic-add! (~ bad) 1u))
+          (when (> (abs (- ub wb)) (+ 1e-4 (* 1e-4 (abs wb))))
+            (atomic-add! (~ bad) 1u)))))))

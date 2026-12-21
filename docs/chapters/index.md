@@ -236,7 +236,8 @@
 - [Building blocks (the prelude) ✅](35_fast_fourier_transform_fft/06_building_blocks_the_prelude.md)
 - [How it is lowered ✅](35_fast_fourier_transform_fft/07_how_it_is_lowered.md)
 - [Limits and refusals ✅](35_fast_fourier_transform_fft/08_limits_and_refusals.md)
-- [Not here (yet)](35_fast_fourier_transform_fft/09_not_here_yet.md)
+- [Real input: two signals in one transform ✅](35_fast_fourier_transform_fft/09_real_input_two_signals_in_one_transform.md)
+- [Not here (yet)](35_fast_fourier_transform_fft/10_not_here_yet.md)
 
 ## Fused Softmax 📝
 

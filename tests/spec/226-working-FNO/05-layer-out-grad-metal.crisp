@@ -1,0 +1,73 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF: aos=xs,rs xs.real=16@-0.4:0.05 xs.imag=16@0.3:-0.04 rs.real=32@-0.5:0.03 rs.imag=32@0.45:-0.025 w=16@-0.3:0.04 bias=[0.1 -0.2 0.05 0.15] v=64@-0.5:0.0173 at.xs=13 at.rs=22 at.w=6 at.bias=1 at.v=41 output-vec=64 group=4 groups=4 h=1e-2 atol=2e-3
+;;
+;; Endeavour 226, step 2: the gradient of the second half of an FNO-1d layer, through its real
+;; interface -- the gradients training needs (R, W, bias) and the one the layer below needs (X, v).
+;;   Y[b, o, k] = sum_i R[i, o, k] X[b, i, k]      u[b, o, n] = GELU(sum_i W[o, i] v[b, i, n] + bias[o] + irfft(Y[b, o])[n])
+;; Layouts: X[b, i, k] at (b C + i) M + k, R[i, o, k] at (i C + o) M + k, W[o, i] at o C + i,
+;; v and u [b, c, n] at (b C + c) N + n.  N = 8, C = 4, M = 2, 2 samples: a workgroup per (sample,
+;; output-channel pair), the pair's two real outputs from one complex ifft! (two-for-one, spec 03).
+;; f = sum of u; checked against central differences (GELU makes it nonlinear, h = 1e-2).
+
+(def-function gelu (s)
+  (declare #'(float => float))
+  (* 0.5 s (+ 1.0 (erf (* s 0.70710677)))))
+
+(def-kernel fno_layer_out (xs rs w bias v &out u)
+  (declare #'((vector (complex float) :address-space :global :align :compact)
+              (vector (complex float) :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              (vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact))
+           (global-size :set-to 16)
+           (local-size :set-to 4))
+  (let ((tile (make-scratch-vector (complex float) 8))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 2ul))
+        (q (- wg (* 2ul b)))
+        (oa (* 2ul q))
+        (ob (+ oa 1ul))
+        (t0 (get-local-id 0)))
+    ;; the mix and the Hermitian pack: each thread owns tile positions t0 and t0 + 4
+    (dotimes (r 2)
+      (let ((n (+ t0 (* (to-ulong r) 4ul)))
+            (k (if (< n 4ul) n (- 8ul n)))
+            (live (or (< n 2ul) (> n 6ul)))
+            (yar 0.0)
+            (yai 0.0)
+            (ybr 0.0)
+            (ybi 0.0))
+        (when live
+          (dotimes (ii 4)
+            (let ((i (to-ulong ii))
+                  (xi (+ (* 2ul (+ (* 4ul b) i)) k))
+                  (ra (+ (* 2ul (+ (* 4ul i) oa)) k))
+                  (rb (+ (* 2ul (+ (* 4ul i) ob)) k))
+                  (xr (real~ xs xi))
+                  (xm (imag~ xs xi)))
+              (set! yar (+ yar (- (* (real~ rs ra) xr) (* (imag~ rs ra) xm))))
+              (set! yai (+ yai (+ (* (real~ rs ra) xm) (* (imag~ rs ra) xr))))
+              (set! ybr (+ ybr (- (* (real~ rs rb) xr) (* (imag~ rs rb) xm))))
+              (set! ybi (+ ybi (+ (* (real~ rs rb) xm) (* (imag~ rs rb) xr)))))))
+        (set! (real~ tile n)
+              (if (= n 0ul) yar
+                  (if (< n 2ul) (- yar ybi)
+                      (if (> n 6ul) (+ yar ybi) 0.0))))
+        (set! (imag~ tile n)
+              (if (= n 0ul) ybr
+                  (if (< n 2ul) (+ yai ybr)
+                      (if (> n 6ul) (- ybr yai) 0.0))))))
+    (ifft! tile)
+    ;; W v + bias + the spectral part, GELU
+    (dotimes (r 2)
+      (let ((j (+ t0 (* (to-ulong r) 4ul)))
+            (sa (+ (~ bias oa) (real~ tile j)))
+            (sb (+ (~ bias ob) (imag~ tile j))))
+        (dotimes (ii 4)
+          (let ((i (to-ulong ii))
+                (vv (~ v (+ (* 8ul (+ (* 4ul b) i)) j))))
+            (set! sa (+ sa (* (~ w (+ (* 4ul oa) i)) vv)))
+            (set! sb (+ sb (* (~ w (+ (* 4ul ob) i)) vv)))))
+        (set! (~ u (+ (* 8ul (+ (* 4ul b) oa)) j)) (gelu sa))
+        (set! (~ u (+ (* 8ul (+ (* 4ul b) ob)) j)) (gelu sb))))))

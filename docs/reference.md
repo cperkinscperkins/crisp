@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-19T20:55:14.738549Z
+Generated on 2026-12-21T06:22:00.840733Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -3934,7 +3934,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%225-FFT-EXPANSION`
 - **Args**: `(TILE N W TYPE INVERSE SCALE RE-ACC IM-ACC &KEY XCH STORE-TYPE)`
 
-  > Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads  >    (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of  >    the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the  >    place (the planar form's (~ re-tile i)).  Natural-order output.  >      sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at  >      radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is  >      the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),  >      loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of  >      m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.  >    The groups of one fused stage are disjoint, so a thread reads and writes its own group with no  >    barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The  >    twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer  >    makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan).  >    Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds  >    STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute  >    into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through  >    (to-<store-type> ...): the only rounding to 16 bits is that final store.
+  > Endeavour 225: the Crisp code of an in-place DIT FFT of TILE's N points by a workgroup of W threads  >    (W a power of two), element type TYPE (float / double).  RE-ACC / IM-ACC are the accessor symbols of  >    the real and imaginary parts, (real~ tile i) / (imag~ tile i) -- or functions of i returning the  >    place (the planar form's (~ re-tile i)).  Natural-order output.  >      sync -> swap (e, reverse(e)) for e < reverse(e) -> sync -> per FUSED stage (radix 2^r, starting at  >      radix-2 stage s, half = 2^s): each thread takes groups b = 0 .. N/2^r - 1, W at a time; group b is  >      the 2^r elements  base + m half  (m = 0 .. 2^r - 1), base = 2^r half (b >> s) + (b mod half),  >      loaded into registers; then for t = 0 .. r-1 the radix-2 stage s+t pairs m with m + 2^t (bit t of  >      m clear) with twiddle W_N^k, k = (pos + (m mod 2^t) half) * N / 2^(s+t+1); then written back -> sync.  >    The groups of one fused stage are disjoint, so a thread reads and writes its own group with no  >    barrier in between.  SCALE multiplies the last fused stage's results (omitted when 1).  The  >    twiddles go to %225-const-table-ref as RAW doubles with the type keyword (the table's analyzer  >    makes them literals of TYPE).  *225-fft-max-radix* picks the fusion (%225-fft-stage-plan).  >    Step 4 (C9): with XCH -- a float scratch vector of 2N, re at i and im at N + i -- the tile holds  >    STORE-TYPE (half / bfloat16) and TYPE is float.  The bit reversal is then an out-of-place permute  >    into XCH (converting up), every stage works in XCH, and the LAST stage writes the tile through  >    (to-<store-type> ...): the only rounding to 16 bits is that final store.  >    Endeavour 226 step 4: the working layout is SWIZZLED (%226-fft-swizzle-p): element i lives at  >    i XOR ((i >> 4) & m), m = min(15, N/16 - 1), which takes the fused stages' shared-memory accesses from up  >    to 16-way bank conflicts to the 2 wavefronts a 64-bit access needs (measured on the H100: 122.6 -> ~55 us  >    at N = 1024).  The in-place bit-reversal swap becomes a register-held permute: each thread loads its N/W  >    elements (natural order, conflict-free), a barrier, then writes each to swz(reverse(e)).  Without XCH a  >    register-held un-swizzle closes the transform (load swz(e), barrier, write e), so the tile the user sees  >    is in natural order as before.  With XCH the last stage already writes the tile in natural order.  >    Endeavour 226 step 4b: with %226-fft-twiddle-base-p the twiddles come from ONE interleaved table (cos k,  >    sin k at 2k, 2k + 1: a single 64-bit read) and each radix-2 layer t of a fused stage reads only W_N^(pos  >    stride); its other butterflies multiply that by the exact constant W_(2^(t+1))^j (j = m mod 2^t, a swap  >    at the quarter turns).  A radix-8 stage reads 3 twiddles instead of 7 (measured on the H100: the twiddle  >    reads were ~11 of fft!'s 57 us at N = 1024).
 
 
 ---
@@ -3949,6 +3949,37 @@ Generated on 2026-12-19T20:55:14.738549Z
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
   > Endeavour 225 (step 3, A|D): (%225-fft-planar! RE IM &key inverse (norm :backward)) -- the transform of  >    the complex tile held as two scratch VECTORS, RE (real parts) and IM (imaginary parts), in place.  >    Internal: --differentiate's per-member split of a complex scratch tile (%223-rewrite-scratch-soa)  >    writes it in place of (fft! tile), and its VJP (registered below) is itself one of these on the  >    adjoint vectors.  Same expansion as fft!, through (~ RE i) / (~ IM i).  >    Step 4: half / bfloat16 vectors go through the fp32 exchange buffer (%225-fft-with-exchange).
+
+
+---
+### DEFPARAMETER `*226-FFT-SWIZZLE*`
+
+  > Endeavour 226 step 4: where fft! / ifft! work in a swizzled shared-memory layout (%226-fft-swizzle-p,  >    %225-fft-expansion): :ptx (the default) when *target-backend* is :ptx, T on every target, NIL nowhere.  >    Measured at N = 64 .. 4096: on the H100 it removes the bank conflicts that were most of fft!'s time; on  >    the BMG fft! was already at the memory floor and the swizzle's extra passes cost 5-60%.
+
+
+---
+### DEFPARAMETER `*226-FFT-SWIZZLE-MAX-HELD*`
+
+  > Endeavour 226 step 4: the most elements per thread (N/W) the swizzled layout's register-held permutes  >    may keep; above it fft! keeps 225's in-place swap pass and natural layout.
+
+
+---
+### DEFPARAMETER `*226-FFT-TWIDDLE-BASE*`
+
+  > Endeavour 226 step 4b: where fft! / ifft! read one twiddle per radix-2 layer from an interleaved (cos, sin)  >    table and make the layer's others with exact constants (%226-fft-twiddle-base-p, %225-fft-expansion): :ptx  >    (the default) when *target-backend* is :ptx, T on every target, NIL nowhere.
+
+
+---
+### DEFUN `%226-FFT-SWIZZLE-P`
+- **Args**: `(N W)`
+
+  > Endeavour 226 step 4: T if the fft! of N points by W threads uses the swizzled working layout: the switch  >    is on for this target (*226-fft-swizzle*), N >= 32 (below it there is no bit above 4 to XOR in), and each thread holds at most  >    *226-fft-swizzle-max-held* elements in the register-held permutes.
+
+
+---
+### DEFUN `%226-FFT-TWIDDLE-BASE-P`
+
+  > Endeavour 226 step 4b: T if this fft! expansion reads its twiddles one per layer from the interleaved table  >    (*226-fft-twiddle-base* is on for this target).
 
 
 ---
@@ -5468,7 +5499,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%AD-CHECK-LOOP-CARRIED-PRIMALS`
 - **Args**: `(BINDING BODY LOCAL-VARS BACKWARD-FORMS)`
 
-  > Endeavour 178.  Refuse a loop whose backward body reads a loop-carried primal.  The backward  >    replays a loop in FORWARD order and does not re-run the loop's SET!s, so such a primal is STALE:  >    the gradient would be silently wrong.  A linear fold (p := p + x) reads none and passes.
+  > Endeavour 178.  Refuse a loop whose backward body reads a loop-carried primal.  The backward  >    replays a loop in FORWARD order and does not re-run the loop's SET!s, so such a primal is STALE:  >    the gradient would be silently wrong.  A linear fold (p := p + x) reads none and passes.  >    BUG 212: the message names the user's variable, not the version symbol (p%R1) BUG 212's pass made.
 
 
 ---
@@ -5503,7 +5534,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%GFW-PROCESS-LET`
 - **Args**: `(FORM EMIT-FN PROCESS-FORM-FN BINDINGS AUGMENTED-BINDINGS BODY)`
 
-  > BUG 037: the replayed primal bindings now read staged tiles from their ORIGINAL GLOBAL source  >    instead of from the (empty) tile, and an unrecoverable primal that the backward actually uses  >    is a hard error rather than a silent zero.  >   >    BUG 041 (endeavor 147): every SLM scratch object this LET allocates is  >    zeroed before the backward body runs.  See the header note above  >    %ad-backward-slm-zero-forms -- shared memory is not guaranteed zero on any  >    backend, and under CUDA it demonstrably is not.  >   >    ENDEAVOUR 149: if a primal this LET could not resolve is filled by statements in  >    THIS scope's forward body, re-run them here, ahead of the backward body.  The  >    replay is spliced in directly and never handed to PROCESS-FORM-FN -- it is primal  >    recomputation, not something to differentiate a second time.
+  > BUG 037: the replayed primal bindings now read staged tiles from their ORIGINAL GLOBAL source  >    instead of from the (empty) tile, and an unrecoverable primal that the backward actually uses  >    is a hard error rather than a silent zero.  >   >    BUG 041 (endeavor 147): every SLM scratch object this LET allocates is  >    zeroed before the backward body runs.  See the header note above  >    %ad-backward-slm-zero-forms -- shared memory is not guaranteed zero on any  >    backend, and under CUDA it demonstrably is not.  >   >    ENDEAVOUR 149: if a primal this LET could not resolve is filled by statements in  >    THIS scope's forward body, re-run them here, ahead of the backward body.  The  >    replay is spliced in directly and never handed to PROCESS-FORM-FN -- it is primal  >    recomputation, not something to differentiate a second time.  >   >    BUG 212: when this let binds a version %bug212-version-scalar-writes minted for a statement that  >    set!s a scalar, that statement is re-run (sliced) here too, after the tile replay, so the  >    backward body sees the scalar's value after it (%bug212-scope-statement-replay).
 
 
 ---
@@ -5517,6 +5548,9 @@ Generated on 2026-12-19T20:55:14.738549Z
 ---
 ### DEFUN `%GFW-PROCESS-IF`
 - **Args**: `(FORM EMIT-FN PROCESS-FORM-FN COND-FORM THEN-FORM ELSE-FORM)`
+
+  > Backward of (if COND THEN ELSE): each branch walked on its own, emitted under the same condition.  >    BUG 212: refuses a conditional that set!s a replayed version when a branch's derivative reads the  >    value before the update (%bug212-check-conditional-replay).
+
 
 ---
 ### DEFUN `%AD-INLINE-LITERAL-SHAPE-TEMPS`
@@ -6493,7 +6527,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%AD-CHECK-UNRESOLVED-PRIMALS`
 - **Args**: `(BINDINGS BODY)`
 
-  > Records a REPLAY REQUEST for each primal bound to an unresolvable scratch-tile read  >    that the backward BODY actually uses as a value.  >   >    Endeavour 149 changed this from an immediate ERROR to a request.  The error was  >    correct as far as it went -- silence here is what bug 037 was, an unavailable primal  >    read as zero -- but this scope cannot know whether an ENCLOSING one is able to refill  >    the tile.  So it registers the need and lets the walk answer it; the refusal now  >    happens at the top-level sequence, where the answer is finally known.  >   >    A tile whose primal is never consumed (a pure accumulator like C-tile, whose old  >    value matters only for its adjoint) is fine and must NOT be requested -- hence the  >    usage test rather than a blanket check.
+  > Records a REPLAY REQUEST for each primal bound to an unresolvable scratch-tile read  >    that the backward BODY actually uses as a value.  >   >    Endeavour 149 changed this from an immediate ERROR to a request.  The error was  >    correct as far as it went -- silence here is what bug 037 was, an unavailable primal  >    read as zero -- but this scope cannot know whether an ENCLOSING one is able to refill  >    the tile.  So it registers the need and lets the walk answer it; the refusal now  >    happens at the top-level sequence, where the answer is finally known.  >   >    A tile whose primal is never consumed (a pure accumulator like C-tile, whose old  >    value matters only for its adjoint) is fine and must NOT be requested -- hence the  >    usage test rather than a blanket check.  >   >    BUG 213: 'uses' is closed over the later BINDINGS that read the tile-read binding  >    (%bug213-used-binding-names): a read consumed only through a later binding of the  >    same let is still needed, because the replay re-evaluates that binding.
 
 
 ---
@@ -7060,7 +7094,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%225-PLAN-TOP-LEVEL-REPLAY`
 - **Args**: `(FLAT-ANF BACKWARD)`
 
-  > Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal  >    replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,  >    and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice  >    and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist  >    ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first.
+  > Endeavour 225 (BUG 209): the statements of the TOP-LEVEL sequence FLAT-ANF to re-run in the primal  >    replay -- those that fill a scratch tile which a top-level binding reads, whose value BACKWARD uses,  >    and which has no recoverable global source (Endeavour 149's test, at the top level).  The slice  >    and its safety check are 149's (%ad-replay-slice, %ad-replay-check-safe).  Returns an alist  >    ((B1 B2 ...) . STATEMENT): the top-level binding symbols before STATEMENT, nearest first.  >    BUG 212: also plans the top-level statements that set!s a scalar a later statement reads  >    (%bug212-plan-top-level-statement-replay), in the same format.  >    BUG 213: 'uses' is closed over later top-level bindings (%bug213-used-binding-names).
 
 
 ---
@@ -7124,6 +7158,179 @@ Generated on 2026-12-19T20:55:14.738549Z
 - **Args**: `(BODY)`
 
   > BUG 208 scalarizer: the struct families BODY builds values of -- S for each (make-S ..) of a  >    struct or struct template, and the family of every struct a called def-function template  >    returns.  The scalarizer runs when this is non-empty, and an operand of unknown instance takes  >    the family when there is exactly one.
+
+
+---
+### DEFVAR `*BUG212-REPLAY-VARS*`
+
+  > BUG 212.  The version symbols %bug212-version-scalar-writes minted for a variable that a COMPOUND  >    statement (a loop or a conditional) set!s and a later statement reads.  Each was bound to the  >    variable's value just before that statement, so the backward must RE-RUN the statement (sliced to  >    its scalar computation) right after the binding for the version to hold its post-statement value  >    -- see %bug212-scope-statement-replay (nested scopes) and %bug212-plan-top-level-statement-replay (the  >    kernel's top-level sequence).  Reset by %bug212-version-scalar-writes for each backward kernel.
+
+
+---
+### DEFVAR `*BUG212-VERSION-COUNTER*`
+
+  > BUG 212.  Counter for the NAME%Rn version symbols %bug212-version-scalar-writes mints; reset per  >    backward kernel so the generated names are deterministic.
+
+
+---
+### DEFUN `%BUG212-NAME=`
+- **Args**: `(SYM NAME)`
+
+  > BUG 212.  T when SYM is a symbol whose name is NAME (the AD walk sees :crisp-language symbols).
+
+
+---
+### DEFUN `%BUG212-CAR-SAFE`
+- **Args**: `(X)`
+
+  > BUG 212.  (car X) when X is a cons, else NIL.
+
+
+---
+### DEFUN `%BUG212-HEAD`
+- **Args**: `(FORM)`
+
+  > BUG 212.  The upper-case operator name of FORM, or NIL when FORM is not a call on a symbol.
+
+
+---
+### DEFUN `%BUG212-CONDITIONAL-HEAD-P`
+- **Args**: `(FORM)`
+
+  > BUG 212.  T when FORM is a conditional statement: if / when / unless / cond, with or without +.
+
+
+---
+### DEFUN `%BUG212-COMPOUND-P`
+- **Args**: `(FORM)`
+
+  > BUG 212.  T when FORM is a statement that holds other statements: a counted loop, a  >    conditional, a progn or a let.
+
+
+---
+### DEFUN `%BUG212-MENTIONS-P`
+- **Args**: `(FORM SYM)`
+
+  > BUG 212.  T when SYM occurs anywhere in FORM (a cheap over-approximation of 'reads SYM').
+
+
+---
+### DEFUN `%BUG212-BOUND-WITHIN`
+- **Args**: `(FORM)`
+
+  > BUG 212.  The symbols FORM binds anywhere inside it: let binding names and counted-loop  >    variables.  A set! of one of these is local to FORM.
+
+
+---
+### DEFUN `%BUG212-SET-TARGETS`
+- **Args**: `(FORM)`
+
+  > BUG 212.  The symbols FORM assigns with a bare (set! SYM v), at any depth.
+
+
+---
+### DEFUN `%BUG212-SUBST`
+- **Args**: `(FORM ALIST)`
+
+  > BUG 212.  FORM with each variable in ALIST ((OLD . NEW) ...) replaced, respecting scope: a let  >    binding (sequential -- Crisp's let is) or a counted-loop variable that rebinds OLD hides it from  >    the rest of the bindings and the body.  Operator heads are never replaced.
+
+
+---
+### DEFUN `%BUG212-FRESH-VERSION`
+- **Args**: `(VAR)`
+
+  > BUG 212.  A fresh version symbol VAR%Rn, interned beside VAR.
+
+
+---
+### DEFUN `%BUG212-VERSIONABLE-P`
+- **Args**: `(VAR ENV)`
+
+  > BUG 212.  T when VAR is a scalar local this pass may version: let-bound (in ENV, an alist  >    VAR -> INIT), and not a tile, scratch object or other MAKE-... allocation, nor a loop variable.
+
+
+---
+### DEFUN `%BUG212-VERSION-SCALAR-WRITES`
+- **Args**: `(BODY)`
+
+  > BUG 212.  The AD path's pre-ANF pass: versions every scalar set! that BUG 100's top-level  >    versioning cannot reach -- inside a loop, a conditional or a nested scope -- whose variable is  >    read after it (see %bug212-seq).  Before it, the backward replayed such a variable at its BINDING:  >        (let ((s 0.1)) (dotimes (i 4) (set! s (+ s (* (~ w i) (~ v i))))) (set! (~ u j) (* s s)))  >    gave d/dv = 2 * 0.1 * w (226/06).  Resets *bug212-replay-vars* and the version counter.
+
+
+---
+### DEFUN `%BUG212-REPLAY-PURE-P`
+- **Args**: `(VALUE)`
+
+  > BUG 212.  T when the binding VALUE has no side effect: no store, atomic, transform or barrier.
+
+
+---
+### DEFUN `%BUG212-SLICE`
+- **Args**: `(FORM)`
+
+  > BUG 212.  FORM (a forward ANF statement) reduced to what recomputes its SCALAR results: let  >    bindings (each must be pure, or the replay refuses), counted loops (with the backward's plain  >    head), conditionals (plain heads), progn and bare (set! SYM v).  Everything else -- stores,  >    atomics, transforms, barriers, calls made as statements -- is dropped: it cannot change a local  >    scalar.  NIL when nothing is left.
+
+
+---
+### DEFUN `%BUG212-REPLAY-CHECK`
+- **Args**: `(SLICE VARS)`
+
+  > BUG 212.  Refuses a replay SLICE (recomputing VARS) that cannot be re-run in the backward: one  >    that reads an &out parameter (the backward is a separate launch) or a hand-filled scratch tile  >    (empty in the backward; not replayed for this case yet).  A tile staged by load-tile-at is read  >    from its global source instead (%ad-rewrite-primal-tile-read).  Returns the slice to splice.
+
+
+---
+### DEFUN `%BUG212-REPLAY-FOR`
+- **Args**: `(VARS FORMS)`
+
+  > BUG 212.  The first statement of FORMS that set!s one of VARS, sliced and checked for replay  >    (%bug212-slice, %bug212-replay-check), or NIL when no statement of FORMS does.
+
+
+---
+### DEFUN `%BUG212-SCOPE-STATEMENT-REPLAY`
+- **Args**: `(BINDINGS BODY)`
+
+  > BUG 212.  For a NESTED let whose BINDINGS include versions in *bug212-replay-vars*: the statement of  >    its forward BODY that set!s them, sliced, to re-run ahead of the scope's backward body (so every  >    reader, all of which follow that statement, sees its result).  A list of forms, or NIL.
+
+
+---
+### DEFUN `%BUG212-PLAN-TOP-LEVEL-STATEMENT-REPLAY`
+- **Args**: `(FLAT-ANF)`
+
+  > BUG 212.  For the kernel's TOP-LEVEL sequence FLAT-ANF: each version in *bug212-replay-vars* bound  >    there gets the first later statement that set!s it, sliced, planned for the primal replay LET in  >    *225-top-level-replay*'s format ((B1 B2 ...) . STATEMENT) -- the top-level binding symbols before  >    the statement, nearest first -- so %ad-assemble-primal-replay splices it just after them.
+
+
+---
+### DEFUN `%BUG212-CHECK-CONDITIONAL-REPLAY`
+- **Args**: `(THEN-FORM ELSE-FORM BACKWARD-FORMS)`
+
+  > BUG 212.  A conditional that set!s a replayed version (*bug212-replay-vars*) is re-run before its own  >    backward, so inside that backward the version already holds its value AFTER the conditional.  That  >    is exact when the branch's derivatives never read the version's primal (s := s + x); when they do  >    (s := s * x) the gradient would be silently wrong, so refuse -- BUG 105's rule for loops, applied  >    to a conditional.
+
+
+---
+### DEFUN `%BUG212-USER-NAME`
+- **Args**: `(SYM)`
+
+  > BUG 212.  The name the user wrote for SYM: a version symbol V%Rn minted by  >    %bug212-version-scalar-writes (or a chain of them) prints as V.
+
+
+---
+### DEFUN `%BUG212-INTERIOR`
+- **Args**: `(FORM TOP ENV)`
+
+  > BUG 212.  FORM with every statement sequence INSIDE it versioned (%bug212-seq).  TOP is true while  >    FORM is still in the kernel's top-level sequence (which flatten-anf-body flattens and BUG 100  >    versions): a let's body stays top-level, a loop's or conditional's body does not.  An atom (a  >    section marker such as :epilogue) is returned as it is.
+
+
+---
+### DEFUN `%BUG212-SEQ`
+- **Args**: `(STMTS TOP OWNED ENV)`
+
+  > BUG 212.  Versions the scalar writes of the statement sequence STMTS that BUG 100 cannot reach.  >    A statement that set!s a let-bound scalar V which a LATER statement of STMTS reads becomes  >        (set! V e) ; rest           ->  (let ((V%Rn e))  rest[V -> V%Rn]  [(set! V V%Rn)])  >        S ; rest   (S compound)     ->  (let ((V%Rn V))  S[V -> V%Rn]  rest[V -> V%Rn]  [(set! V V%Rn)])  >    The first is straight-line versioning -- BUG 100's rule, which BUG 100 applies only to the  >    kernel's top level (TOP true here: left to it).  The second gives the backward a binding to  >    re-run S after: V%Rn is pushed on *bug212-replay-vars*, and the replay hooks re-run S, sliced to  >    its scalar computation, right after the binding -- so a reader after S sees S's result, and a  >    reader before S still sees V.  The write-back (set! V V%Rn) is emitted when V is not bound by  >    the scope that owns STMTS (OWNED): the value must still reach the enclosing scope, or the next  >    iteration of an enclosing loop.  ENV is an alist VAR -> INIT of the let-bound variables in scope.  >    Nothing is versioned across a section marker (a keyword statement such as :epilogue): wrapping  >    the rest of the sequence would move the marker into a different let.
+
+
+---
+### DEFUN `%BUG213-USED-BINDING-NAMES`
+- **Args**: `(BINDINGS BACKWARD)`
+
+  > BUG 213.  The names among BINDINGS (two-element (NAME VALUE) forms, in forward order; other forms  >    are skipped) whose PRIMAL VALUE the backward needs: those BACKWARD mentions, closed over the later  >    bindings that read them.  A tile read (%anf-t-49 (~ tile__real j)) used only through a later  >    binding of the same sequence, (sa (+ ... %anf-t-49)), is needed when sa is: the primal replay  >    re-evaluates sa from %anf-t-49, so the tile must be refilled.  The old test asked only whether  >    BACKWARD mentions %anf-t-49 itself, and it never does -- the replay read an empty tile, silently.
 
 
 ---
@@ -7302,7 +7509,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%PTX-ENTRY-RESTORE-SHARED-PTRS-FOR-IMPLODE`
 - **Args**: `(BUILDER COMPONENTS TYPE-SPEC MODULE IS-ENTRY-POINT)`
 
-  > Counterpart to the demoter: at the receive site, the kernel's LLVM param at a demoted slot  >    is now an i64.  IMPLODE-VALUE expects a pointer in the original addrspace there, so  >    inttoptr each demoted component back before packing.  >   >    Endeavor 152 fix B: for addrspace 3 (SHARED) the incoming i64 is a byte OFFSET chosen by  >    the hoister, not an address.  The executing CTA's dynamic shared-memory window base is  >    added to it first, so the result is CTA-relative.  addrspace 5 (thread-local) is left  >    exactly as it was -- it has no window base to speak of.
+  > Counterpart to the demoter: at the receive site, the kernel's LLVM param at a demoted slot  >    is now an i64.  IMPLODE-VALUE expects a pointer in the original addrspace there, so  >    inttoptr each demoted component back before packing.  >   >    Endeavor 152 fix B: for addrspace 3 (SHARED) the incoming i64 is a byte OFFSET chosen by  >    the hoister, not an address.  The executing CTA's dynamic shared-memory window base is  >    added to it first, so the result is CTA-relative.  addrspace 5 (thread-local) is left  >    exactly as it was -- it has no window base to speak of.  >    Endeavour 226 step 4b: a scratch TENSOR's (vector / matrix / tensor) offset is ASSUMED to be a multiple of  >    *226-shared-tensor-align* (every launcher lays them out so); a cell's is not.
 
 
 ---
@@ -9304,6 +9511,19 @@ Generated on 2026-12-19T20:55:14.738549Z
 
 
 ---
+### DEFPARAMETER `*226-SHARED-TENSOR-ALIGN*`
+
+  > Endeavour 226 step 4b: the byte alignment every launcher gives a LOCAL scratch tensor's offset in the  >    dynamic shared window (hoist-cuda %cuda-shared-layout / %cuda-emit-local-scratch-tensor-arg, the C API's  >    crisp_launch shared offsets), and which the PTX kernel entry therefore ASSUMES (%226-assume-offset-aligned).  >    Known alignment lets LLVM merge a (complex float)'s two 32-bit halves into one 64-bit shared access:  >    fft! 56.6 -> 44.6 us at N = 1024 on the H100.  NIL: assume nothing (the pre-226 code).
+
+
+---
+### DEFUN `%226-ASSUME-OFFSET-ALIGNED`
+- **Args**: `(BUILDER MODULE OFFSET ALIGN)`
+
+  > Endeavour 226 step 4b: emit  llvm.assume((OFFSET & (ALIGN-1)) == 0)  for the i64 OFFSET.  The known low  >    bits flow through the window base (declared 128-aligned) into every address made from it, so LLVM's  >    alignment inference and load/store vectorizer can use them.  A launcher that broke the rule would get a  >    misaligned-address fault from the vector access, never a silent re-addressing.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\codegen\abi.lisp`
 
 ### DEFPARAMETER `*CACHED-INT32-TYPE*`
@@ -10745,10 +10965,23 @@ Generated on 2026-12-19T20:55:14.738549Z
 
 
 ---
+### DEFCONSTANT `+CUDA-SHARED-TENSOR-ALIGN+`
+
+  > Endeavour 226: the byte boundary every LOCAL scratch TENSOR starts on in the dynamic shared window.  >    The PTX kernel entry ASSUMES it (crisp.compiler::*226-shared-tensor-align*, which must not exceed it),  >    so LLVM may merge a (complex float)'s two halves into one 64-bit access; the C API's crisp_launch lays  >    tensors out by the same rule.
+
+
+---
+### DEFUN `%CUDA-SHARED-TENSOR-OFFSET`
+- **Args**: `(RUNNING)`
+
+  > Endeavour 226: the offset of the next LOCAL scratch tensor when the tensors before it end at RUNNING  >    bytes: RUNNING rounded up to +cuda-shared-tensor-align+.
+
+
+---
 ### DEFUN `%CUDA-SHARED-LAYOUT`
 - **Args**: `(DECLARED-SIG ALIASES)`
 
-  > THE single source of truth for the CUDA hoister's dynamic-shared layout.  >   >    Returns (values TENSOR-BYTES CELL-BASE TOTAL-BYTES).  Scratch tensors are packed from  >    offset 0 exactly as BUG 034 laid them out; cells follow, starting at CELL-BASE.  >   >    CELL-BASE is rounded up to 8 so a double or int64 cell lands naturally aligned even  >    when the tensors ahead of it total an odd multiple of 4.  TOTAL-BYTES includes that  >    padding -- the launch must request every byte the kernel can address, and it is exactly  >    this kind of quiet divergence between size and offsets that BUG 046 was.
+  > THE single source of truth for the CUDA hoister's dynamic-shared layout.  >   >    Returns (values TENSOR-BYTES CELL-BASE TOTAL-BYTES).  Scratch tensors are packed from  >    offset 0 exactly as BUG 034 laid them out; cells follow, starting at CELL-BASE.  >    Endeavour 226: each tensor starts on a 16-byte boundary (%cuda-shared-tensor-offset); TENSOR-BYTES is  >    where the last one ends.  >   >    CELL-BASE is rounded up to 8 so a double or int64 cell lands naturally aligned even  >    when the tensors ahead of it total an odd multiple of 4.  TOTAL-BYTES includes that  >    padding -- the launch must request every byte the kernel can address, and it is exactly  >    this kind of quiet divergence between size and offsets that BUG 046 was.
 
 
 ---
@@ -12716,7 +12949,7 @@ Generated on 2026-12-19T20:55:14.738549Z
 ### DEFUN `%GENERATE-BACKWARD-KERNEL-AST-BASE`
 - **Args**: `(NAME PARAMS SIGNATURE-TYPES RAW-BODY)`
 
-  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".  >    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and  >    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one  >    scratch vector per member.  >   >    Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the  >    signature types, inlines AoS member reads and scalarizes struct values, then calls this.
+  > Generates the def-kernel-exact AST for the backward (gradient) pass.  >    Endeavor 103 Phase A: dyn-binds *record-param-field-adjs* so record-at-  >    boundary accessor calls route adj into the SROA'd field's adj sym.  >    Endeavor 107: pre-expands stride macros (tensor-stride / grid-stride /  >    loop-vector-stride) in the kernel body so AD walks the expansion.  >    Endeavor 145 P1: the forward primal replay now collects MULTI-VALUE bindings  >    too (via %collect-forward-primal-bindings), so `(M N (outer-dimensions A B))`  >    is bound in the backward body instead of dangling as "Unknown variable M".  >    Endeavour 223: soa member views are canonicalized to member reads/writes before ANF, and  >    get-struct copies of a soa-vector input to member reads, and a scratch soa-vector to one  >    scratch vector per member.  >   >    BUG 212: the body is versioned by %bug212-version-scalar-writes before ANF (a scalar set! inside a  >    loop, a conditional or a nested scope, read after it).  >   >    Endeavour 224: the body before 224; %generate-backward-kernel-ast (below) canonicalizes the  >    signature types, inlines AoS member reads and scalarizes struct values, then calls this.
 
 
 ---

@@ -1,0 +1,37 @@
+;; Endeavour 226: an FNO-1d layer, first kernel, at the Burgers shape (N = 1024, C = 64, M = 16).
+;; v[b, c, n] at (b C + c) N + n in; the kept modes X[b, c, k] at (b C + c) M + k out.
+;; A workgroup of 128 per (sample, channel pair): two real channels in ONE complex fft! ("two-for-one",
+;; tests/spec/226-working-FNO/01, 02, 04), then thread k < M splits mode k:
+;;   A_k = (Z_k + conj Z_{N-k}) / 2      B_k = (Z_k - conj Z_{N-k}) / (2i)
+;; The grid is B x 32 workgroups; the sample count B is the launcher's (global-size below is B = 64).
+
+(def-kernel fno_spectral_in (v &out xs)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 262144)
+           (local-size :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 1024))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 32ul))
+        (p (- wg (* 32ul b)))
+        (ca (+ (* 64ul b) (* 2ul p)))
+        (cb (+ ca 1ul))
+        (t0 (get-local-id 0)))
+    ;; z = v[b, 2p] + i v[b, 2p+1]
+    (dotimes (r 8)
+      (let ((n (+ t0 (* (to-ulong r) 128ul))))
+        (set! (real~ tile n) (~ v (+ (* 1024ul ca) n)))
+        (set! (imag~ tile n) (~ v (+ (* 1024ul cb) n)))))
+    (fft! tile)
+    ;; two-for-one: thread k < M owns mode k
+    (when (< t0 16ul)
+      (let ((k t0)
+            (nk (logand (- 1024ul k) 1023ul))
+            (zr (real~ tile k))
+            (zi (imag~ tile k))
+            (wr (real~ tile nk))
+            (wi (imag~ tile nk)))
+        (set! (real~ xs (+ (* 16ul ca) k)) (* 0.5 (+ zr wr)))
+        (set! (imag~ xs (+ (* 16ul ca) k)) (* 0.5 (- zi wi)))
+        (set! (real~ xs (+ (* 16ul cb) k)) (* 0.5 (+ zi wi)))
+        (set! (imag~ xs (+ (* 16ul cb) k)) (* 0.5 (- wr zr)))))))

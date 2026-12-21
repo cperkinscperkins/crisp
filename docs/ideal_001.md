@@ -9284,7 +9284,9 @@ trip.
 - **Twiddle factors** are computed at compile time, in double, and rounded to the compute type.
   They are exact where the mathematics is exact: w^0 = 1 and the quarter turns (-i, -1, i) have no
   rounding error, so an FFT of small integers at N = 4 is exact.  The error of the whole transform
-  grows like O(eps * log N).
+  grows like O(eps * log N).  On NVIDIA most twiddles are a table entry times an exact constant (see
+  *How it is lowered*): one more rounding for some of them, the same O(eps * log N); measured max relative
+  error ~1e-7 in float at N = 64 .. 4096, as before.
 
 ### The tile: AoS or SoA ✅
 
@@ -9369,6 +9371,26 @@ cross-thread dataflow, and `--differentiate` cannot see it.  Use `fft!` when you
   as read-only data with the kernel (PTX: a constant global read through the cache, `ld.global.nc`;
   SPIR-V: `UniformConstant`): 16 KB at N = 4096 in float.  Not PTX `.const`: the lanes of a warp read
   different twiddles, which the constant cache serializes (4x slower at N = 4096 on an H100).  No sin / cos runs in the kernel, so PTX needs no libdevice for `fft!`.
+  On NVIDIA the table interleaves (cos, sin), so a twiddle is one 64-bit read, and each radix-2 layer of a
+  fused stage reads only one: the layer's other twiddles are that one times an exact constant (a swap at
+  the quarter turns).  A radix-8 stage reads 3 twiddles instead of 7.
+- **The bit reversal.**  On Intel the stages are preceded by an in-place pass that swaps element e
+  with element reverse(e).  On NVIDIA the transform works in a **swizzled** order instead: element i lives
+  at `i XOR ((i >> 4) & m)` (m = min(15, N/16 - 1)), which keeps every butterfly stage free of shared-memory
+  bank conflicts.  Each thread loads its N/W elements in natural order, the workgroup synchronizes, and
+  each is written to its swizzled, bit-reversed slot; after the last stage the same register-held pass
+  undoes the swizzle.  The tile is in natural order before `fft!` and after it (no user code runs in
+  between), and the swizzle needs no extra shared memory.  It applies while a thread holds at most 16
+  elements (N / W <= 16), otherwise the swap pass is used.  NVIDIA only, by measurement: on the BMG `fft!`
+  already runs at the speed of a plain copy of the tile and the extra passes cost 5-63%; on the H100 the
+  bank conflicts and the swap were most of its time (Endeavour 226).
+- **64-bit shared-memory accesses on NVIDIA.**  A `(complex float)` moves between registers and the tile
+  in one 64-bit access, not two 32-bit ones.  That rests on a launch rule: every workgroup-local scratch
+  tensor starts on a 16-byte boundary of the dynamic shared block (the CUDA hoist and the C API lay them
+  out so, and the kernel relies on it -- chapter *C API for runtime compilation*).
+- **Where that leaves it** (batched C2C, one transform per workgroup, `benchmarks/REPORT-fno.md`): on the
+  BMG at the speed of oneMKL's batched transform; on an H100 1.3-2.6x behind cuFFT's (N = 64 .. 4096), down
+  from 3.2-4.9x before the swizzle, the 64-bit accesses and the twiddle reads.
 - **The stage loop is unrolled**: N, and so log2 N, is known at compile time.
 
 ### Limits and refusals ✅
@@ -9384,6 +9406,57 @@ Each of these is a compile error that says what to do:
 | no literal `(local-size :set-to W)` | `fft!` needs a literal `(local-size :set-to W)` |
 | `:norm :bogus` | `:norm` must be one of `:backward :ortho :forward :none` |
 | `:batch 2` | `:batch` greater than 1 is not supported yet |
+
+### Real input: two signals in one transform ✅
+
+There is no `rfft` yet (below), but real input does not have to waste half of every transform.  Put
+two real signals a and b into one complex tile, z = a + i b, and after `(fft! tile)`, with Z its spectrum:
+
+```
+A_k = (Z_k + conj Z_{N-k}) / 2          B_k = (Z_k - conj Z_{N-k}) / (2i)          (Z_N = Z_0)
+```
+
+The inverse runs the same trick backwards: put `Ya_k + i Yb_k` at k and `conj(Ya_k) + i conj(Yb_k)` at
+N - k (the DC term real), `ifft!`, and the real and imaginary parts of the result are the two real
+outputs.  It is plain user code.  The first kernel of the FNO-1d benchmark (`benchmarks/fno/crisp/`)
+transforms two channels this way and keeps only the 16 lowest modes of each:
+
+```lisp
+(def-kernel fno_spectral_in (v &out xs)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector (complex float) :address-space :global :align :compact))
+           (global-size :set-to 262144)
+           (local-size :set-to 128))
+  (let ((tile (make-scratch-vector (complex float) 1024))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 32ul))
+        (p (- wg (* 32ul b)))
+        (ca (+ (* 64ul b) (* 2ul p)))
+        (cb (+ ca 1ul))
+        (t0 (get-local-id 0)))
+    ;; z = v[b, 2p] + i v[b, 2p+1]
+    (dotimes (r 8)
+      (let ((n (+ t0 (* (to-ulong r) 128ul))))
+        (set! (real~ tile n) (~ v (+ (* 1024ul ca) n)))
+        (set! (imag~ tile n) (~ v (+ (* 1024ul cb) n)))))
+    (fft! tile)
+    ;; two-for-one: thread k < M owns mode k
+    (when (< t0 16ul)
+      (let ((k t0)
+            (nk (logand (- 1024ul k) 1023ul))
+            (zr (real~ tile k))
+            (zi (imag~ tile k))
+            (wr (real~ tile nk))
+            (wi (imag~ tile nk)))
+        (set! (real~ xs (+ (* 16ul ca) k)) (* 0.5 (+ zr wr)))
+        (set! (imag~ xs (+ (* 16ul ca) k)) (* 0.5 (- zi wi)))
+        (set! (real~ xs (+ (* 16ul cb) k)) (* 0.5 (+ zi wi)))
+        (set! (imag~ xs (+ (* 16ul cb) k)) (* 0.5 (- wr zr)))))))
+```
+
+Its partner (`fno_layer_out*.crisp`) mixes the modes, packs the Hermitian spectrum, runs `ifft!` and
+finishes the layer.  The whole layer runs 1.16-4.5x faster than the PyTorch reference on an H100 (B = 256 .. 20), and both
+kernels are differentiable (`benchmarks/REPORT-fno.md`, `tests/spec/226-working-FNO/`).
 
 ### Not here (yet)
 
@@ -12760,8 +12833,11 @@ which only the runtime knows, so the caller passes `crisp_launch_set_resident_gr
 `cuOccupancyMaxActiveBlocksPerMultiprocessor` x SMs; Level Zero: hardware threads / threads per
 group) and a declared `:occupancy` is applied to it; `:exact`, `:one-thread-per` and `:set-to`.  A
 kernel that declares no geometry gets 1 x 1 x 1 and `crisp_launch_declared` = 0: choosing a grid is
-then the caller's business.  PTX local scratch (offsets into the dynamic shared block) is not yet
-done 📝.
+then the caller's business.  PTX local scratch lives in one dynamic shared block:
+`crisp_launch_shared_bytes` is its size and `crisp_launch_param_shared_offset` each scratch parameter's
+byte offset in it, which is what that parameter's pointer slot gets.  Scratch tensors start on 16-byte
+boundaries -- the kernel relies on it for 64-bit shared-memory accesses -- so a caller that lays the
+block out itself must keep that rule.
 
 ### Flags ✅
 

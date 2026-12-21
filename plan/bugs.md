@@ -5656,3 +5656,72 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Note: the reload also gives every compile a fresh LLVM global context -- left as is, it is what keeps
         in-process compiles matching the CLI.
 
+
+[/] 212 FIXED (overlay, pending fold; 2026-12-20) -- A SCALAR SET! IN A LOOP / CONDITIONAL / NESTED SCOPE, READ AFTER IT, GOT A SILENTLY WRONG GRADIENT.
+
+        MEASURED 2026-12-19 (endeavour 226, BMG, VERIFY-AUTODIFF).  226/06:
+            (let ((j ..) (s 0.1))
+              (dotimes (ii 4) (let ((i ..)) (set! s (+ s (* (~ w i) (~ v (+ (* 4ul j) i)))))))
+              (set! (~ u j) (* s s)))
+        v: analytical 0.1 = 2 * 0.1 * w2 (s at its BINDING), numerical and python 0.023.  Same with the
+        square through a def-function, and with the accumulator inside an outer dotimes (probes m1-m3,
+        put_temp_files_here/226/probes/).  226/05 (the FNO layer's second kernel: W v accumulated over
+        channels, then GELU) is wrong in every input for the same reason: its bias gradient is exactly
+        16 * GELU'(bias), the value before the loop.
+        CAUSE (a hypothesis, consistent with every number): the backward's primal replay re-binds the
+        forward's LET bindings and splices in only BUG 100's reductions and BUG 209's tile fills; a loop
+        that set!s a variable is never re-run, so a read AFTER the loop sees the binding.  BUG 103 made
+        the loop's own adjoint right for a running sum and BUG 105 refuses a loop whose BODY needs the
+        per-iteration value (%ad-check-loop-carried-primals); neither looks at readers after the loop,
+        so this is neither refused nor right.  docs: the AD chapter says a reassignment inside a loop
+        body "is not verified yet".
+        IMPACT: any dot product / weighted sum written as a loop accumulator and then fed to a nonlinear
+        op -- every dense layer.  Linear uses (P1: no GELU) are right.
+        CONFIRMED by the dumped backward (put_temp_files_here/226/dump-bwd*.lisp): 06's replay LET was
+        (j ..) (s 0.1) (%anf-t-7 (* s s)) -- no loop between s and its reader.  WIDER than loops: the
+        same silent wrong gradient for a set! inside a WHEN (probe c1: v analytical 0.6, true 1.8) and
+        for a STRAIGHT-LINE set! in a nested scope (c2: 0.6 vs -0.4) -- BUG 100 versions only the
+        kernel's top level.
+        FIX (overlays/crisp-compiler-overlay.lisp, pending fold; all symbols %bug212- / *bug212-*,
+        since %212- is endeavour 212's warp vote): %bug212-version-scalar-writes, an AD-path pass
+        before ANF (called from %generate-backward-kernel-ast-base).  In every statement sequence BUG
+        100 cannot reach, a statement that set!s a let-bound scalar V read by a LATER statement becomes
+            (set! V e) ; rest  ->  (let ((V%Rn e)) rest[V->V%Rn] [(set! V V%Rn)])         straight line
+            S ; rest           ->  (let ((V%Rn V)) S[V->V%Rn] rest[V->V%Rn] [(set! V V%Rn)])  S a loop /
+                                                                                    conditional / let
+        and S, sliced to its scalar computation (%bug212-slice), is re-run in the backward right after
+        the V%Rn binding: in a nested scope at the head of %gfw-process-let's backward body
+        (%bug212-scope-statement-replay), at the top level through BUG 209's keyed splice
+        (%225-plan-top-level-replay -> %bug212-plan-top-level-statement-replay).  Readers before S
+        keep V.  The write-back keeps a value carried across an enclosing loop's iterations.
+        Refused, loudly: a replayed statement that reads an &out or a hand-filled scratch tile
+        (%bug212-replay-check); a conditional whose own update needs the value before it, s := s * x
+        (%bug212-check-conditional-replay, BUG 105's rule for loops); BUG 105's message names the
+        user's variable (%bug212-user-name).  Nothing is versioned across a section marker (:epilogue):
+        the first suite run caught 7 ring / MMA specs dying on it.
+        CHECKED: 226/06 PASS (w 0.60688007, v 0.023000013 = python); probes m1-m3, c1, c2 PASS; r1
+        (s := s * x in a when) and r2 (BUG 105 product) refused.  Unit 398/398.  --differentiate as CI
+        runs it (--use-binary --skip-unit-tests): 1997/1998, the one failure 226/05 = BUG 213.
+
+[/] 213 FIXED (overlay, pending fold; 2026-12-20) -- A SCRATCH-TILE READ USED ONLY THROUGH A LATER BINDING OF THE SAME LET IS NOT REPLAYED: THE BACKWARD READS AN EMPTY TILE.
+
+        MEASURED 2026-12-20 (endeavour 226, BMG, VERIFY-AUTODIFF).  Probe p5 (put_temp_files_here/226/probes/),
+        226/05 with the W v loop removed -- inside an outer dotimes, after ifft!:
+            (let ((j ..) (sa (+ (~ bias oa) (real~ tile j))) ..) .. (set! (~ u ..) (gelu sa)))
+        bias: analytical 5.4805074 = 16 * GELU'(bias) -- the tile read as ZERO; numerical 5.5578.  The
+        backward (dumped, put_temp_files_here/226/bwdp5.txt) has the adjoint transform but never re-runs
+        the forward fill + ifft!: no replay was requested.
+        CAUSE: after ANF the read is its own binding, (%anf-t-49 (~ tile__real j)), and SA is a LATER binding
+        of the SAME let, (sa (+ %anf-t-48 %anf-t-49)).  %ad-check-unresolved-primals (149) requests a
+        replay only when the backward body MENTIONS the tile-read binding's own symbol; GELU's adjoint
+        mentions SA, not %anf-t-49.  (A dependent bound in a NESTED let is caught: its replayed binding
+        value mentions the read.)  %225-plan-top-level-replay (BUG 209) has the same test at the top
+        level, so the same shape there is (by reading; not yet measured) missed too.
+        Linear uses need no primal, which is why 225's specs (squares of the read itself) passed.
+        LIKELY FIX: close the test over the let's own bindings -- a binding whose value mentions the read
+        (transitively, in order) counts as a use of it -- in both places.
+        FIX (overlay): %bug213-used-binding-names closes the usage test over later bindings (walked last to
+        first: a binding is needed if the backward mentions it or a needed later binding's value does).
+        Used by %ad-check-unresolved-primals and %225-plan-top-level-replay.
+        CHECKED: 226/05 PASSES on BMG (xs, rs, w, bias, v all within 2.2e-5); unit 398/398; full CI-style
+        --differentiate 1998/1998.  The top-level variant is fixed by the same change but not separately probed.

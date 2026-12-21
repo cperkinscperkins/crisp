@@ -1,0 +1,68 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER bad: 0
+;;
+;; Endeavour 226, step 1: the first half of an FNO-1d layer -- real input, two channels per
+;; complex FFT ("two-for-one"), keep the M lowest modes.  Small shape: N = 64 points, C = 4
+;; channels (2 pairs), M = 8 modes, 2 samples: a workgroup per (sample, channel pair), 4 in all.
+;; Input synthesized (the harness gives 4-element vectors):
+;;   v[b, c, n] = ((n * (2c + 3) + 5b) & 63) - 31.5   (a permutation of 0..63: every mode is live)
+;; Workgroup (b, p) packs z = v[b, 2p] + i v[b, 2p+1], runs fft!, and thread k < M splits:
+;;   A_k = (Z_k + conj(Z_{N-k})) / 2          -- the spectrum of channel 2p
+;;   B_k = (Z_k - conj(Z_{N-k})) / (2i)       -- the spectrum of channel 2p+1
+;; Checked against a naive DFT of each real channel, X[k] = sum_n v[n] e^(-2 pi i nk/N).
+;; bad counts modes off by more than 1e-2 + 1e-4 |X| (|re| + |im|), for either channel.
+
+(def-kernel fno_spectral_in_small (&out bad)
+  (declare #'(&out (cell uint :address-space :global))
+           (global-size :set-to 128)
+           (local-size :set-to 32))
+  (let ((tile (make-scratch-vector (complex float) 64))
+        (wg (get-workgroup-id 0))
+        (b (/ wg 2ul))
+        (p (- wg (* 2ul b)))
+        (ca (* 2ul p))
+        (cb (+ ca 1ul))
+        (t0 (get-local-id 0)))
+    ;; z = v[b, 2p] + i v[b, 2p+1]
+    (dotimes (r 2)
+      (let ((n (+ t0 (* (to-ulong r) 32ul))))
+        (set! (real~ tile n)
+              (- (to-float (logand (+ (* n (+ (* 2ul ca) 3ul)) (* 5ul b)) 63ul)) 31.5))
+        (set! (imag~ tile n)
+              (- (to-float (logand (+ (* n (+ (* 2ul cb) 3ul)) (* 5ul b)) 63ul)) 31.5))))
+    (fft! tile)
+    ;; two-for-one: thread k < M owns mode k
+    (when (< t0 8ul)
+      (let ((k t0)
+            (nk (logand (- 64ul k) 63ul))
+            (zr (real~ tile k))
+            (zi (imag~ tile k))
+            (wr (real~ tile nk))
+            (wi (imag~ tile nk))
+            (ar (* 0.5 (+ zr wr)))
+            (ai (* 0.5 (- zi wi)))
+            (br (* 0.5 (+ zi wi)))
+            (bi (* 0.5 (- wr zr)))
+            ;; the naive references
+            (xar 0.0)
+            (xai 0.0)
+            (xbr 0.0)
+            (xbi 0.0))
+        (dotimes (nn 64)
+          (let ((n (to-ulong nn))
+                (va (- (to-float (logand (+ (* n (+ (* 2ul ca) 3ul)) (* 5ul b)) 63ul)) 31.5))
+                (vb (- (to-float (logand (+ (* n (+ (* 2ul cb) 3ul)) (* 5ul b)) 63ul)) 31.5))
+                (angle (* -6.2831855 (/ (to-float (logand (* n k) 63ul)) 64.0)))
+                (c (cos angle))
+                (s (sin angle)))
+            (set! xar (+ xar (* va c)))
+            (set! xai (+ xai (* va s)))
+            (set! xbr (+ xbr (* vb c)))
+            (set! xbi (+ xbi (* vb s)))))
+        (when (> (+ (abs (- ar xar)) (abs (- ai xai)))
+                 (+ 1e-2 (* 1e-4 (+ (abs xar) (abs xai)))))
+          (atomic-add! (~ bad) 1u))
+        (when (> (+ (abs (- br xbr)) (abs (- bi xbi)))
+                 (+ 1e-2 (* 1e-4 (+ (abs xbr) (abs xbi)))))
+          (atomic-add! (~ bad) 1u))))))

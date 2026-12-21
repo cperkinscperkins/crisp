@@ -1410,15 +1410,21 @@ static int crisp_compute_scratch(crisp_launch* L)
     }
     if (L->is_ptx) {
         /* hoist-cuda %cuda-shared-layout: local scratch TENSORS packed from offset 0 in slot order,
-           local scratch CELLS after them from the tensors' total rounded up to 8 (so an 8-byte cell
-           is aligned); the block is every byte the kernel can address, padding included. */
+           each starting on a 16-byte boundary (Endeavour 226: the PTX kernel entry ASSUMES it, so a
+           (complex float)'s halves can be one 64-bit access), local scratch CELLS after them from the
+           tensors' end rounded up to 8 (so an 8-byte cell is aligned); the block is every byte the
+           kernel can address, padding included. */
         uint64_t tensor_bytes = 0, cell_base, cell_off;
         int any_cell = 0;
         for (p = 0; p < k->n_params; p++) {
             const crisp_param_rec* par = &k->params[p];
             L->shared_offset[p] = (uint64_t)-1;
             if (par->purpose != CRISP_PURPOSE_SCRATCH || par->address_space != CRISP_ADDRESS_SPACE_LOCAL) continue;
-            if (par->kind == CRISP_PARAM_TENSOR) { L->shared_offset[p] = tensor_bytes; tensor_bytes += L->param_bytes[p]; }
+            if (par->kind == CRISP_PARAM_TENSOR) {
+                tensor_bytes = (tensor_bytes + 15) / 16 * 16;
+                L->shared_offset[p] = tensor_bytes;
+                tensor_bytes += L->param_bytes[p];
+            }
             else any_cell = 1;
         }
         cell_base = (tensor_bytes + 7) / 8 * 8;

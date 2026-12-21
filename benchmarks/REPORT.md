@@ -6,6 +6,7 @@
 |---|---|---|
 | matmul | [REPORT-matmul.md](REPORT-matmul.md) | MMA technique ladder, 16- and 64-bit ladders, Crisp vs SYCL/CUDA, SYCL-TLA/CUTLASS and oneMKL/cuBLAS; compile time |
 | reduction | [REPORT-reduction.md](REPORT-reduction.md) | reduction ladder, Phase-2 strategy rollup, multi-variable workloads vs SYCL/oneDPL/oneMKL and CUB/Thrust/cuBLAS; % of MEASURED peak bandwidth; compile time |
+| fno | [REPORT-fno.md](REPORT-fno.md) | an FNO-1d layer (1-D Burgers shape) built on the in-kernel, differentiable `fft!`: the whole layer vs PyTorch, and `fft!` vs cuFFT; written by hand from verified fixture runs (not generated) |
 
 ## Devices
 

@@ -392,7 +392,9 @@ CRISP_API uint64_t     crisp_launch_shared_bytes(const crisp_launch* launch);
 
 /* PTX: a workgroup-LOCAL scratch parameter's byte offset in that shared block -- the value its
    POINTER slot gets (a 64-bit integer, not a device pointer).  CRISP_NO_SHARED_OFFSET for any other
-   parameter, and on SPIR-V. */
+   parameter, and on SPIR-V.  A scratch TENSOR (vector / matrix / tensor) always starts on a 16-byte
+   boundary: the kernel assumes it (for 64-bit shared-memory accesses), so a caller that lays the block
+   out itself must keep the rule.  Cells follow the tensors, 8-byte aligned. */
 CRISP_API uint64_t     crisp_launch_param_shared_offset(const crisp_launch* launch, size_t param);
 
 /* PTX: the kernel's thread-block cluster shape per axis (1 = no clustering).  It is baked into the

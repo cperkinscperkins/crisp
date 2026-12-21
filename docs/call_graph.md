@@ -35,6 +35,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%CUDA-RESOLVE-SYMBOLIC-SIZE SIZE-EXPR PARAM-NAME)  hoist-cuda/main.lisp
 - - - - - - - - - - (%CUDA-SCRATCH-WARP-SIZE)  hoist-cuda/main.lisp
 - - - - - - - - - (%ARRAY-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - (%CUDA-SHARED-TENSOR-OFFSET RUNNING)  hoist-cuda/main.lisp
 - - - - - - - (%EMIT-KERNEL-ARGS-BASE STREAM DECLARED-SIG ALIASES RECORDS DISPATCH-INFO)  hoist-cuda/main.lisp
 - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - - - - (%CUDA-EMIT-SOA-ARG STREAM PARAM PARAM-NAME ARG-INDEX)  hoist-cuda/main.lisp
@@ -46,6 +47,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (%CUDA-SCRATCH-DIMS SIZE-EXPR RANK PARAM-NAME)  hoist-cuda/main.lisp
 - - - - - - - - - - (%CUDA-SCRATCH-SYMBOLIC-SIZE-P SIZE-EXPR)  hoist-cuda/main.lisp [See above]
 - - - - - - - - - - (%CUDA-RESOLVE-SYMBOLIC-SIZE SIZE-EXPR PARAM-NAME)  hoist-cuda/main.lisp [See above]
+- - - - - - - - - (%CUDA-SHARED-TENSOR-OFFSET RUNNING)  hoist-cuda/main.lisp [See above]
 - - - - - - - - (%CUDA-EMIT-GLOBAL-SCRATCH-TENSOR-ARG STREAM PARAM PARAM-NAME PARAM-TYPE ARG-INDEX)  hoist-cuda/main.lisp
 - - - - - - - - - (%CUDA-NUM-WORKGROUPS-SIZE-P SIZE-EXPR)  hoist-cuda/main.lisp
 - - - - - - - - - - (%CUDA-GLOBAL-SIZE-SIZE-P SIZE-EXPR)  hoist-cuda/main.lisp
@@ -504,6 +506,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (LLVM-TYPE-KIND-IS-POINTER? TY) :CRISP.LLVM-BINDINGS  llvm-bindings.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%PTX-ENTRY-ILLEGAL-ADDRSPACE-P AS)  codegen.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%PTX-DYNAMIC-SMEM-BASE BUILDER MODULE)  codegen.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%226-ASSUME-OFFSET-ALIGNED BUILDER MODULE OFFSET ALIGN)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (IMPLODE-VALUE BUILDER COMPONENTS TYPE-SPEC MODULE)  codegen/abi.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%RECORD-BASE-FROM-LIST-FORM TYPE-SPEC)  codegen/abi.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
@@ -2574,8 +2577,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
 - - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
 
-- (%AD-REPLAY-READ-SYMS FORM)  autodiff.lisp
-
 - (%AD-REPLAY-SCALAR-WRITE-TARGETS FORM)  autodiff.lisp
 - - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp
 
@@ -2752,12 +2753,12 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (%ANALYZE-WARP-SIZE EXPR ENV CONTEXT LOCATION)  analysis/core.lisp
 - - (%173-WARP-SIZE)  analysis/core.lisp [See above]
 
+- (%BUG212-USER-NAME SYM)  autodiff.lisp
+
 - (%COMBINER-CALL COMBINER ARGS)  analysis/ops.lisp
 - - (%FUNCTION-FORM-P X)  analysis/ops.lisp [See above]
 
 - (%CT-RESOLVE-VALUE VALUE)  macros.lisp
-
-- (%DOTIMES-BACKWARD-HEAD HEAD)  anf-transform.lisp
 
 - (%FIND-RECORD-DEF RECORDS-SECTION NAME)  metadata-val.lisp
 
@@ -2968,6 +2969,35 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - - - (%STORAGE-HANDLE-TYPE-P TYPE-SPEC)  macros.lisp [See above]
 - - - - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
+- - - (%BUG212-VERSION-SCALAR-WRITES BODY)  autodiff.lisp
+- - - - (%BUG212-SEQ STMTS TOP OWNED ENV)  autodiff.lisp
+- - - - - (%BUG212-INTERIOR FORM TOP ENV)  autodiff.lisp
+- - - - - - (%BUG212-HEAD FORM)  autodiff.lisp
+- - - - - - (%BUG212-SEQ STMTS TOP OWNED ENV)  autodiff.lisp [RECURSION]
+- - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp
+- - - - - (%BUG212-NAME= SYM NAME)  autodiff.lisp
+- - - - - (%BUG212-CAR-SAFE X)  autodiff.lisp
+- - - - - (%BUG212-VERSIONABLE-P VAR ENV)  autodiff.lisp
+- - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - (%BUG212-MENTIONS-P FORM SYM)  autodiff.lisp
+- - - - - - (%BUG212-MENTIONS-P FORM SYM)  autodiff.lisp [RECURSION]
+- - - - - (%BUG212-COMPOUND-P FORM)  autodiff.lisp
+- - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
+- - - - - - (%BUG212-CONDITIONAL-HEAD-P FORM)  autodiff.lisp
+- - - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - (%BUG212-BOUND-WITHIN FORM)  autodiff.lisp
+- - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
+- - - - - (%BUG212-SET-TARGETS FORM)  autodiff.lisp
+- - - - - - (%BUG212-NAME= SYM NAME)  autodiff.lisp [See above]
+- - - - - (%BUG212-FRESH-VERSION VAR)  autodiff.lisp
+- - - - - (%BUG212-SEQ STMTS TOP OWNED ENV)  autodiff.lisp [RECURSION]
+- - - - - (%BUG212-SUBST FORM ALIST)  autodiff.lisp
+- - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - - (%BUG212-SUBST FORM ALIST)  autodiff.lisp [RECURSION]
+- - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
 - - - (%AD-CANONICALIZE-WARP-SPECIALIZATION FORM)  autodiff.lisp
 - - - - (%LOWER-WARP-SPECIALIZATION EXPR LOCATION &KEY (GATED T))  analysis/control.lisp
 - - - - - (%PARSE-WARP-SPECIALIZATION EXPR LOCATION)  analysis/control.lisp
@@ -3103,6 +3133,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%AD-BACKWARD-SLM-ZERO-FORMS BINDINGS)  autodiff.lisp
 - - - - - - (%AD-ZERO DOUBLE-P)  autodiff.lisp [See above]
 - - - - - (%AD-CHECK-UNRESOLVED-PRIMALS BINDINGS BODY)  autodiff.lisp
+- - - - - - (%BUG213-USED-BINDING-NAMES BINDINGS BACKWARD)  autodiff.lisp
+- - - - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [See above]
 - - - - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp [See above]
 - - - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [See above]
 - - - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp
@@ -3112,7 +3144,24 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - (%AD-REPLAY-BARRIER-P FORM)  autodiff.lisp
 - - - - - - - - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp [See above]
 - - - - - - (%AD-REPLAY-CHECK-SAFE SLICE TILES)  autodiff.lisp
-- - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp
+- - - - - (%BUG212-SCOPE-STATEMENT-REPLAY BINDINGS BODY)  autodiff.lisp
+- - - - - - (%BUG212-REPLAY-FOR VARS FORMS)  autodiff.lisp
+- - - - - - - (%BUG212-SET-TARGETS FORM)  autodiff.lisp [See above]
+- - - - - - - (%BUG212-SLICE FORM)  autodiff.lisp
+- - - - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - - - - (%BUG212-REPLAY-PURE-P VALUE)  autodiff.lisp
+- - - - - - - - - (%AD-REPLAY-FILL-TARGETS FORM)  autodiff.lisp [See above]
+- - - - - - - - - (%BUG212-SET-TARGETS FORM)  autodiff.lisp [See above]
+- - - - - - - - - (%AD-REPLAY-BARRIER-P FORM)  autodiff.lisp [See above]
+- - - - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
+- - - - - - - - (%BUG212-CAR-SAFE X)  autodiff.lisp [See above]
+- - - - - - - - (%DOTIMES-BACKWARD-HEAD HEAD)  anf-transform.lisp
+- - - - - - - - (%BUG212-SLICE FORM)  autodiff.lisp [RECURSION]
+- - - - - - - (%BUG212-REPLAY-CHECK SLICE VARS)  autodiff.lisp
+- - - - - - - - (%AD-REPLAY-READ-SYMS FORM)  autodiff.lisp
+- - - - - - - - (%BUG212-HEAD FORM)  autodiff.lisp [See above]
+- - - - - - - - (%AD-REWRITE-PRIMAL-BINDINGS BINDINGS)  autodiff.lisp [See above]
+- - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
 - - - - (%COLLECT-LOCALLY-BOUND-VARS BODY-FORMS)  autodiff.lisp
 - - - - - (%DOTIMES-FAMILY-HEAD-P HEAD)  anf-transform.lisp [See above]
 - - - - (%GFW-PROCESS-DOTIMES FORM EMIT-FN PROCESS-FORM-FN BINDING BODY LOCAL-VARS ADJOINT-MAP INTERMEDIATE-ZERO)  autodiff.lisp
@@ -3123,6 +3172,9 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - (%AD-STALE-PRIMAL-READS FORMS TAINTED)  autodiff.lisp
 - - - - - (%AD-REPLAY-FORMS-FOR-SCOPE FORMS &OPTIONAL INHERITED)  autodiff.lisp [See above]
 - - - - (%GFW-PROCESS-IF FORM EMIT-FN PROCESS-FORM-FN COND-FORM THEN-FORM ELSE-FORM)  autodiff.lisp
+- - - - - (%BUG212-CHECK-CONDITIONAL-REPLAY THEN-FORM ELSE-FORM BACKWARD-FORMS)  autodiff.lisp
+- - - - - - (%AD-LOOP-CARRIED-TAINTED BODY LOCAL-VARS)  autodiff.lisp [See above]
+- - - - - - (%AD-STALE-PRIMAL-READS FORMS TAINTED)  autodiff.lisp [See above]
 - - - - (%GFW-WHEN-UNLESS-AS-IF FORM)  autodiff.lisp
 - - - - (%EMIT-FOREIGN-BACKWARD FN ARGS T-ADJ-FORMS PKG EMIT-FN LOCAL-ADJ-FN)  autodiff.lisp [See above]
 - - - - (%AD-SUB-FN-INLINABLE-P FN)  autodiff.lisp
@@ -3160,10 +3212,14 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp
 - - - - - - - (%AD-FORM-MENTIONS-P FORM SYM)  autodiff.lisp [RECURSION]
 - - - - - (%225-PLAN-TOP-LEVEL-REPLAY FLAT-ANF BACKWARD)  autodiff.lisp
+- - - - - - (%BUG213-USED-BINDING-NAMES BINDINGS BACKWARD)  autodiff.lisp [See above]
 - - - - - - (%AD-TILE-READ-P EXPR)  autodiff.lisp [See above]
-- - - - - - (%VJP-FORM-MENTIONS-ANY-P FORM SYMS)  macros.lisp [See above]
 - - - - - - (%AD-REPLAY-SLICE FORMS TILES)  autodiff.lisp [See above]
 - - - - - - (%AD-REPLAY-CHECK-SAFE SLICE TILES)  autodiff.lisp [See above]
+- - - - - - (%BUG212-PLAN-TOP-LEVEL-STATEMENT-REPLAY FLAT-ANF)  autodiff.lisp
+- - - - - - - (%BUG212-SET-TARGETS FORM)  autodiff.lisp [See above]
+- - - - - - - (%BUG212-SLICE FORM)  autodiff.lisp [See above]
+- - - - - - - (%BUG212-REPLAY-CHECK SLICE VARS)  autodiff.lisp [See above]
 - - - - - (%AD-PRUNE-DEAD-SCRATCH FORM)  autodiff.lisp
 - - - - - - (%AD-DEAD-SCRATCH-SYMS FORM)  autodiff.lisp
 - - - - - (%AD-REPLAY-FINISH RESULT FLAT-ANF)  autodiff.lisp
@@ -3542,6 +3598,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%225-FFT-EXPANSION TILE N W TYPE INVERSE SCALE RE-ACC IM-ACC &KEY XCH STORE-TYPE)  analysis/ops.lisp
 - - - - (%225-FFT-STAGE-PLAN LOG2N MAX-R)  analysis/ops.lisp
 - - - - (%225-CL NAME)  analysis/ops.lisp
+- - - - (%226-FFT-SWIZZLE-P N W)  analysis/ops.lisp
+- - - - (%226-FFT-TWIDDLE-BASE-P)  analysis/ops.lisp
 - - - - (%225-TWIDDLE-TABLES N INVERSE)  analysis/ops.lisp
 - - - - (%225-UL N)  analysis/ops.lisp
 - - - - - (%225-CL NAME)  analysis/ops.lisp [See above]
