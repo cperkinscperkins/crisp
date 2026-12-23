@@ -65,7 +65,7 @@ NEXT  (housekeeping-oct)
 - - [x] Bug 211 (two compilation passes different output. IMPORTANT)
 - - [x] worked FNO example, with benchmarking (leveraging our new FFT superpower)
 - - - [x] H100 speed and :batch.   New feature plus profiling.
-- - [ ] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
+- - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter
