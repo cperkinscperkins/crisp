@@ -1,10 +1,12 @@
-site_name: Crisp - High Performance GPU Programming
+site_name: Crisp
 site_description: for GPU kernel development.
 site_author: Chris Perkins
 site_url: "https://crisp-gpu.org/"
 
 theme:
   name: material
+  logo: assets/crisp-mark.png
+  favicon: assets/favicon.png
   font:
     code: Caslon # will search for it
     text: "Nunito Sans"
@@ -29,13 +31,18 @@ theme:
     - search.highlight
     - toc.integrate
 
+extra_css:
+  - stylesheets/extra.css
+
 markdown_extensions:
   - admonition
+  - attr_list
+  - md_in_html
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.emoji:
-      emoji_index: !!python/name:pymdownx.emoji.twemoji
-      emoji_generator: !!python/name:pymdownx.emoji.to_svg
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - toc:
       permalink: true
 
