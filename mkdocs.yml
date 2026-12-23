@@ -1,10 +1,16 @@
-site_name: Crisp - High Performance GPU Programming
+site_name: Crisp
 site_description: for GPU kernel development.
 site_author: Chris Perkins
 site_url: "https://crisp-gpu.org/"
+repo_url: https://github.com/cperkinscperkins/crisp
+repo_name: cperkinscperkins/crisp
 
 theme:
   name: material
+  logo: assets/crisp-mark.png
+  favicon: assets/favicon.png
+  icon:
+    repo: fontawesome/brands/github
   font:
     code: Caslon # will search for it
     text: "Nunito Sans"
@@ -22,6 +28,7 @@ theme:
         icon: material/brightness-7
         name: Switch to dark mode
   features:
+    - navigation.tabs
     - navigation.sections
     - navigation.expand
     - navigation.top
@@ -29,13 +36,18 @@ theme:
     - search.highlight
     - toc.integrate
 
+extra_css:
+  - stylesheets/extra.css
+
 markdown_extensions:
   - admonition
+  - attr_list
+  - md_in_html
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.emoji:
-      emoji_index: !!python/name:pymdownx.emoji.twemoji
-      emoji_generator: !!python/name:pymdownx.emoji.to_svg
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - toc:
       permalink: true
 
@@ -51,5 +63,10 @@ exclude_docs: |
   elevator_pitches.md
 
 nav:
-  - "Welcome": "index.md"
+  - "Home": "index.md"
+  - "Install": "https://github.com/cperkinscperkins/crisp/blob/main/INSTALL.md"
+  - "Writing Crisp": "writing-crisp.md"
   - "Language Specification": "ideal_001.md"
+  - "Benchmarks": "https://github.com/cperkinscperkins/crisp/blob/main/benchmarks/REPORT.md"
+  - "Releases": "https://github.com/cperkinscperkins/crisp/releases"
+  - "Discussions": "https://github.com/cperkinscperkins/crisp/discussions"

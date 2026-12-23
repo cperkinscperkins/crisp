@@ -63,8 +63,9 @@ NEXT  (housekeeping-oct)
 - - - [x] complex of half and bfloat16?
 - - [x] FFT 
 - - [x] Bug 211 (two compilation passes different output. IMPORTANT)
-- - [ ] worked FNO example, with benchmarking (leveraging our new FFT superpower)
-- - - [ ] H100 speed and :batch.   New feature plus profiling.
+- - [x] worked FNO example, with benchmarking (leveraging our new FFT superpower)
+- - - [x] H100 speed and :batch.   New feature plus profiling.
+- - [ ] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
 - - [ ] def-parameter

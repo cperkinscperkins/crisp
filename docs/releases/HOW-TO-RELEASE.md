@@ -10,7 +10,8 @@ of that tag downloads exactly that zip, so the tag, `RELEASE` in `init_bin.py` a
    (CLAUDE.md, "Running Tests"), and CI is green.
 2. **Version.**  Set `RELEASE = "NNN"` in `init_bin.py`; update the release number in `INSTALL.md`
    ("Fetch & Deploy Binaries"); write `docs/releases/prerelease-NNN.md` (highlights since the last tag:
-   `git log --oneline prerelease-<last>..HEAD`).
+   `git log --oneline prerelease-<last>..HEAD`); update the release line near the top of `docs/index.md`
+   (the `RELEASE LINE` comment marks it: version and date).
 3. **Windows binaries.**  `sbcl --non-interactive --load .\build\build.lisp` — fills `bin/`.
 4. **Linux binaries.**  `bash scripts/build-linux-release.sh` — builds in Docker (Ubuntu 24.04, SBCL from apt,
    LLVM 21), smoke-tests the compiler (LLVM IR, SPV, PTX), and writes `dist/crisp-compile-linux`,
