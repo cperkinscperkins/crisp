@@ -71,7 +71,7 @@ differentiates your kernels for you, and compiles fast enough to do it at runtim
 
 <div class="expected" markdown>
 
-**Everything you'd expect**
+## Everything you'd expect
 
 <span class="chip">Python wheel & Colab</span>
 <span class="chip">quantized ints & microfloat blocks</span>
