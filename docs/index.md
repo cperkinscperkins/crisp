@@ -20,6 +20,9 @@ differentiates your kernels for you, and compiles fast enough to do it at runtim
 [Get started](https://github.com/cperkinscperkins/crisp/blob/main/INSTALL.md){ .md-button }
 [GitHub](https://github.com/cperkinscperkins/crisp){ .md-button }
 
+<!-- RELEASE LINE: update at each release (docs/releases/HOW-TO-RELEASE.md, step 2). Add the date once 1.0 ships. -->
+<span class="release">Latest release: **Crisp 1.0** · [release notes](https://github.com/cperkinscperkins/crisp/releases) · open source, Apache 2.0</span>
+
 </div>
 
 ---
@@ -194,6 +197,13 @@ f(x, w).sum().backward()                           # gradients come from Crisp's
 - **[Install](https://github.com/cperkinscperkins/crisp/blob/main/INSTALL.md)**: pip, Colab, binary downloads, or build from source.
 - **[Writing Crisp](writing-crisp.md)**: the toolchain, the idioms, and the rules that trip people up.
 - **[Language Specification](ideal_001.md)**: syntax, memory model, compiler APIs and hardware mappings, with every feature marked ✅ implemented, ⚠️ partial or 📝 planned.
+
+## Join in
+
+Questions, ideas, or a kernel to show off? Start a thread in
+**[Discussions](https://github.com/cperkinscperkins/crisp/discussions)**.
+Found a bug? Open an **[issue](https://github.com/cperkinscperkins/crisp/issues)**.
+Want to help? Read **[Contributing](CONTRIBUTING.md)**.
 
 ---
 

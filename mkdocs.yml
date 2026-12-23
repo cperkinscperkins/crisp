@@ -2,11 +2,15 @@ site_name: Crisp
 site_description: for GPU kernel development.
 site_author: Chris Perkins
 site_url: "https://crisp-gpu.org/"
+repo_url: https://github.com/cperkinscperkins/crisp
+repo_name: cperkinscperkins/crisp
 
 theme:
   name: material
   logo: assets/crisp-mark.png
   favicon: assets/favicon.png
+  icon:
+    repo: fontawesome/brands/github
   font:
     code: Caslon # will search for it
     text: "Nunito Sans"
@@ -24,6 +28,7 @@ theme:
         icon: material/brightness-7
         name: Switch to dark mode
   features:
+    - navigation.tabs
     - navigation.sections
     - navigation.expand
     - navigation.top
@@ -58,5 +63,10 @@ exclude_docs: |
   elevator_pitches.md
 
 nav:
-  - "Welcome": "index.md"
+  - "Home": "index.md"
+  - "Install": "https://github.com/cperkinscperkins/crisp/blob/main/INSTALL.md"
+  - "Writing Crisp": "writing-crisp.md"
   - "Language Specification": "ideal_001.md"
+  - "Benchmarks": "https://github.com/cperkinscperkins/crisp/blob/main/benchmarks/REPORT.md"
+  - "Releases": "https://github.com/cperkinscperkins/crisp/releases"
+  - "Discussions": "https://github.com/cperkinscperkins/crisp/discussions"

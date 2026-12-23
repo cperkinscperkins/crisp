@@ -101,3 +101,11 @@
     white-space: normal;
   }
 }
+
+/* ---- release line under the hero buttons ---------------------------- */
+.md-typeset .hero .release {
+  display: block;
+  margin-top: 0.9rem;
+  font-size: 0.65rem;
+  color: var(--md-default-fg-color--light);
+}
