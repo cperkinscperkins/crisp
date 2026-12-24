@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-21T06:22:00.840733Z
+Generated on 2026-12-24T08:36:25.269846Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -11190,9 +11190,10 @@ Generated on 2026-12-21T06:22:00.840733Z
 ---
 ### DEFUN `%CUDA-EMIT-STRIDED-GRID`
 - **Args**: `(STREAM BLOCK-X BLOCK-Y OCCUPANCY DERIVE-FROM
-              DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS)`
+              DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS &OPTIONAL
+              (BLOCK-Z 1))`
 
-  > :strategy :strided -- a grid of max occupancy (cuOccupancyMaxActiveBlocksPerMultiprocessor x SMs),  >    optionally derated by :occupancy.  COMPUTE-UNITS, from the hardware profile, replaces the device  >    SM query when set.
+  > :strategy :strided -- a grid of max occupancy (cuOccupancyMaxActiveBlocksPerMultiprocessor x SMs),  >    optionally derated by :occupancy.  COMPUTE-UNITS, from the hardware profile, replaces the device  >    SM query when set.  BLOCK-Z (227, BUG 173) counts in the block size.
 
 
 ---
@@ -11205,9 +11206,9 @@ Generated on 2026-12-21T06:22:00.840733Z
 ---
 ### DEFUN `%CUDA-EMIT-EXACT-GRID`
 - **Args**: `(STREAM DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE BLOCK-X
-              BLOCK-Y)`
+              BLOCK-Y &OPTIONAL (BLOCK-Z 1))`
 
-  > :strategy :exact with :derive-from -- ceil(extent / tile) per axis: from a tensor's length, or from up  >    to two scalar parameters.  The tile is :tile-shape when declared, else the block.
+  > :strategy :exact with :derive-from -- ceil(extent / tile) per axis: from a tensor's length, or from up  >    to three scalar parameters.  The tile is :tile-shape when declared, else the block.  >    227 (BUG 173): the third axis used to be dropped (gridZ = 1).
 
 
 ---
@@ -11219,14 +11220,14 @@ Generated on 2026-12-21T06:22:00.840733Z
 
 ---
 ### DEFUN `%CUDA-EMIT-DIMS-GRID`
-- **Args**: `(STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y)`
+- **Args**: `(STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y &OPTIONAL (BLOCK-Z 1))`
 
-  > :set-to LIST, or :derive-from a list of SCALAR parameters -- a 2-D grid, each axis ceil(dim / block)  >    where a dim is an integer or a parameter.
+  > :set-to LIST, or :derive-from a list of SCALAR parameters -- a 1-3-D grid, each axis ceil(dim / block)  >    where a dim is an integer or a parameter.  227 (BUG 173): the z axis used to be dropped (gridZ = 1).
 
 
 ---
 ### DEFUN `%CUDA-EMIT-LAUNCH-LAMBDA`
-- **Args**: `(STREAM BLOCK-X BLOCK-Y SHARED-BYTES)`
+- **Args**: `(STREAM BLOCK-X BLOCK-Y SHARED-BYTES &OPTIONAL (BLOCK-Z 1))`
 
   > The launch itself: an `_crisp_launch` lambda over the final gridX/gridY/gridZ, called once for the  >    correctness readback that follows.  emit-launch anchors its cluster-grid fix-up on this lambda's  >    first line, so it must stay the first thing after ALL grid computation.  (The lambda also served  >    the --mma-bench timed relaunch loop, retired 2026-10-16.)  >   >    BUG 135: a failed launch is fatal.  The lambda returns the result and CUDA_CHECK ends the program.  >    It used to print to stderr and carry on, so the harness reported success and compared buffers  >    nothing had written.  cuCtxSynchronize does not report a launch that never happened.
 
@@ -11635,9 +11636,9 @@ Generated on 2026-12-21T06:22:00.840733Z
 ### DEFUN `%L0-EMIT-GROUP-COUNT`
 - **Args**: `(STREAM IS-STRIDED IS-INTERLEAVED IS-EXACT IS-ONE-THREAD-PER
               DISPATCH-DECL SET-TO DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE
-              LOCAL-X LOCAL-Y)`
+              LOCAL-X LOCAL-Y &OPTIONAL (LOCAL-Z 1))`
 
-  > Emit group count logic for ze_group_count_t groupCount.  >   >    Endeavor 143: when :tile-shape is present on a :strided or :exact kernel, the grid is  >    the rank-N tile grid (see %l0-emit-tile-grid-group-count) regardless of strategy —  >    :tile-shape now determines grid SHAPE, :strategy only sizing policy along it.  The  >    bare :strided path (no tile-shape, e.g. 1-D vector grid-stride) keeps occupancy sizing  >    but corrects the hardware-thread/work-item units error described in the overlay notes.
+  > Emit group count logic for ze_group_count_t groupCount.  >   >    Endeavour 227 (BUG 173): LOCAL-Z is the workgroup's z extent.  Every z group count divides by it,  >    as x and y divide by theirs; it used to pass the global z through as the group count.  >   >    Endeavor 143: when :tile-shape is present on a :strided or :exact kernel, the grid is  >    the rank-N tile grid (see %l0-emit-tile-grid-group-count) regardless of strategy —  >    :tile-shape now determines grid SHAPE, :strategy only sizing policy along it.  The  >    bare :strided path (no tile-shape, e.g. 1-D vector grid-stride) keeps occupancy sizing  >    but corrects the hardware-thread/work-item units error described in the overlay notes.
 
 
 ---
@@ -13319,21 +13320,35 @@ Generated on 2026-12-21T06:22:00.840733Z
 ### DEFMACRO `WHEN-THREAD-IN-WARP-IS`
 - **Args**: `(LANE &BODY BODY)`
 
-  > Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  >    A warp collective in BODY is refused: only one lane arrives.  See spec 06, errors/04.
+  > Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  LANE is one id (lanes are  >    numbered in one dimension): an atom, or a computed lane in a list of its own, ((- n 1)).  >    A warp collective in BODY is refused: only one lane arrives.  See 175 spec 06, errors/04.
 
 
 ---
 ### DEFMACRO `WHEN-THREAD-IN-GROUP-IS`
-- **Args**: `(ID &BODY BODY)`
+- **Args**: `(IDS &BODY BODY)`
 
-  > Runs BODY only in thread ID of the workgroup -- a per-WORKGROUP election.  >    Per ideal_001.md this is an implicit (when (= someId (get-local-id 0)) ...).  >    sync-workgroup in BODY is refused: only one thread arrives.  See spec 07, errors/03.
+  > Runs BODY only in the given thread of EVERY workgroup -- a per-WORKGROUP election.  >    (when-thread-in-group-is id ...) compares the LINEAR local id (get-local-linear-id);  >    (when-thread-in-group-is (x y) ...) and (x y z) name the thread's local coordinates.  >    sync-workgroup in BODY is refused: only one thread arrives.  See 175 spec 07, errors/03.
+
+
+---
+### DEFMACRO `WHEN-GROUP-IS`
+- **Args**: `(IDS &BODY BODY)`
+
+  > Runs BODY in EVERY thread of the given workgroup -- a per-LAUNCH election of a whole workgroup.  >    (when-group-is id ...) compares the LINEAR group id, wg0 + ng0*(wg1 + ng1*wg2);  >    (when-group-is (x y) ...) and (x y z) name the group's coordinates (get-workgroup-id d).  >    Every thread of the elected group enters, so a sync-workgroup in BODY is legal -- as long as the  >    ids are workgroup-uniform (literals, or values the compiler can prove uniform).  227 specs 03, 04, 09.
 
 
 ---
 ### DEFMACRO `WHEN-THREAD-IS`
-- **Args**: `(&REST IDS-AND-BODY)`
+- **Args**: `(IDS &BODY BODY)`
 
-  > Runs BODY only in the thread whose global id (relative to the global offset) is the given one --  >    a per-LAUNCH election.  (when-thread-is id body...) compares the linear global id;  >    (when-thread-is x y body...) and (when-thread-is x y z body...) compare each dimension.  >    The ids must be literal integers.  sync-workgroup in BODY is refused (divergent).
+  > Runs BODY only in the given thread of the whole launch -- a per-LAUNCH election.  >    (when-thread-is id ...) compares the LINEAR global id (get-global-linear-id: workgroup-major,  >    flat_wg * lws_total + flat_lid, so it equals the row-major index only in 1-D);  >    (when-thread-is (x y) ...) and (x y z) compare each dimension's (get-global-id d).  >    Ids are any expressions; a computed one-id goes in a list of its own, ((- n 1)).  >    sync-workgroup in BODY is refused (divergent).  See 193 specs 50-52, 227 specs 05-07.
+
+
+---
+### DEFMACRO `WHEN-IS-LAST-WORKGROUP`
+- **Args**: `(BINDINGS &BODY BODY)`
+
+  > Runs BODY in every thread of the ONE workgroup that reaches this point LAST; every other workgroup  >    falls through and retires (ideal_001 "when-is-last-workgroup").  BINDINGS names the elected  >    group's ids: () for none, (wg) for its linear id, (gx gy) / (gx gy gz) per dimension.  >    Every thread's earlier writes are visible to the elected group (each thread fences, the group  >    barriers, thread 0 draws a ticket, the elected group fences again), so BODY can read what every  >    workgroup wrote.  A collective in BODY is legal: the whole elected group enters.  It is itself a  >    collective (it holds barriers), so it cannot sit under a thread-divergent condition.  >    The ticket is grid-reduce!'s last-man election (%last-workgroup-ticket-form); each call site  >    holds its own counter, which the elected group puts back to 0 for the next launch.  227 specs 20-23.
 
 
 ---

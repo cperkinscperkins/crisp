@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 16 7 16 3
+;; SKIP-WITH[--differentiate]: "counts threads and elections; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- when-is-last-workgroup in a 2-D launch, binding the elected group's ids:
+;;
+;;   (when-is-last-workgroup (gx gy) body...)   =>   gx, gy bound to the last workgroup's ids
+;;
+;; Which workgroup is last is up to the hardware, so the buffer cannot name it.  It checks instead:
+;; - out[1] = 7 when the bindings equal the elected group's own (get-workgroup-id 0/1);
+;; - out[2] = out[0] as the elected group saw it: 16 only if the election waited for ALL FOUR
+;;   groups of the 4 x 4 launch in 2 x 2 groups.  An election that counted only (get-num-groups 0)
+;;   = 2 would fire on the second arrival and usually read less.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel last_one_standing_2d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (4 4))
+           (local-size  :set-to (2 2)))
+  (atomic-add! (~ out 0) 1.0)
+  (when-is-last-workgroup (gx gy)
+    (when-thread-in-group-is 0
+      (when (and (= gx (get-workgroup-id 0)) (= gy (get-workgroup-id 1)))
+        (set! (~ out 1) 7.0))
+      (set! (~ out 2) (~ out 0)))))

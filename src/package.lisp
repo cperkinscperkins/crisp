@@ -438,6 +438,8 @@
    ;; package export list at overlay-load time makes build.lisp's later targets fail with a
    ;; package-variance error, so it copied MACRO-FUNCTION between two distinct symbols instead.)
    #:when-thread-in-warp-is #:when-thread-in-group-is #:when-thread-is
+   ;; Endeavour 227: the rest of the family, shared the same way.
+   #:when-group-is #:when-is-last-workgroup
    ;; Endeavour 176: grid-reduce! is a macro, shared the same way.
    #:grid-reduce!
    ;; Endeavour 178: reduce-vec is a macro over grid-reduce!, shared the same way.
@@ -559,6 +561,8 @@
 
                 ;; Endeavour 175: thread-selection sugar (see the export side above).
                 #:when-thread-in-warp-is #:when-thread-in-group-is #:when-thread-is
+                ;; Endeavour 227 (see the export side above).
+                #:when-group-is #:when-is-last-workgroup
                 ;; Endeavour 176: grid-reduce! (see the export side above).
                 #:grid-reduce!
                 ;; Endeavour 178: reduce-vec (see the export side above).

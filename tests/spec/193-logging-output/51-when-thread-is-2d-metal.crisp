@@ -7,9 +7,9 @@
 ;; HOIST-EXPECT: BUFFER out: 509 1 2 3
 ;; SKIP-WITH[--differentiate]: "elects a thread by coordinate; no differentiable value"
 ;;
-;; Endeavour 193 -- when-thread-is, the two-id form:
+;; Endeavour 193 -- when-thread-is, the two-id form (respelled as a list in 227):
 ;;
-;;   (when-thread-is <x> <y> body...)   =>   body runs only in the thread at global (x, y)
+;;   (when-thread-is (<x> <y>) body...)   =>   body runs only in the thread at global (x, y)
 ;;
 ;; A 16 x 8 launch in 8 x 4 workgroups (four of them), electing (9, 5): x = 9 is in the second
 ;; workgroup column and y = 5 in the second row, so a guard that compared LOCAL ids, or that
@@ -24,6 +24,6 @@
   (declare #'(&out vec-t => nil)
            (global-size :set-to (16 8))
            (local-size  :set-to (8 4)))
-  (when-thread-is 9 5
+  (when-thread-is (9 5)
     (set! (~ out 0) (to-float (+ (* 100 (to-int (get-global-id 1)))
                                  (to-int (get-global-id 0)))))))

@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-WITH[--ir-target=ptx]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 3 2 1 0
+;; SKIP-WITH[--differentiate]: "GAP: the scratch exchange inside the body is cross-thread dataflow, which AD cannot see"
+;;
+;; Endeavour 227 (TDD) -- when-is-last-workgroup elects a WHOLE workgroup, so a workgroup barrier in
+;; its body is legal: every thread of the elected group arrives.  (when-thread-is refuses one:
+;; 193/errors/03.)
+;;
+;; The last of four workgroups of 4 stages in (pre-filled 0 1 2 3) through local scratch and writes
+;; it reversed: out = 3 2 1 0.  Without the barrier a thread may read a slot before its neighbour
+;; writes it.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel last_group_reverses (in &out out)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (let ((stage (make-scratch-vector float :match-workgroup-size))
+        (lid (get-local-linear-id)))
+    (when-is-last-workgroup ()
+      (set! (~ stage lid) (~ in lid))
+      (sync-workgroup)
+      (set! (~ out lid) (~ stage (- (to-ulong 3) lid))))))

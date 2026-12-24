@@ -1833,11 +1833,11 @@ overrides the runtime SM-count query in the grid-size heuristic."
           (format stream "      } }~%"))))))
 
 (defun %cuda-emit-strided-grid (stream block-x block-y occupancy derive-from derive-from-is-tensor
-                                shared-bytes compute-units)
+                                shared-bytes compute-units &optional (block-z 1))
   ":strategy :strided -- a grid of max occupancy (cuOccupancyMaxActiveBlocksPerMultiprocessor x SMs),
    optionally derated by :occupancy.  COMPUTE-UNITS, from the hardware profile, replaces the device
-   SM query when set."
-  (let ((block-size (* block-x (max 1 block-y)))
+   SM query when set.  BLOCK-Z (227, BUG 173) counts in the block size."
+  (let ((block-size (* block-x (max 1 block-y) (max 1 block-z)))
         (ratio (cond ((null occupancy) 1.0)
                      ((numberp occupancy) (float occupancy))
                      (t 1.0))))
@@ -1870,9 +1870,11 @@ overrides the runtime SM-count query in the grid-size heuristic."
                     (format nil "~a" set-to))))
     (format stream "    unsigned int gridX = ~a, gridY = 1, gridZ = 1;~%" grid-x)))
 
-(defun %cuda-emit-exact-grid (stream derive-from derive-from-is-tensor tile-shape block-x block-y)
+(defun %cuda-emit-exact-grid (stream derive-from derive-from-is-tensor tile-shape block-x block-y
+                              &optional (block-z 1))
   ":strategy :exact with :derive-from -- ceil(extent / tile) per axis: from a tensor's length, or from up
-   to two scalar parameters.  The tile is :tile-shape when declared, else the block."
+   to three scalar parameters.  The tile is :tile-shape when declared, else the block.
+   227 (BUG 173): the third axis used to be dropped (gridZ = 1)."
   (if derive-from-is-tensor
       ;; Tensor-derived exact: gridX = ceil(<tensor>_length / tx)
       (let ((tx (if tile-shape (or (first tile-shape) 1) block-x))
@@ -1883,8 +1885,10 @@ overrides the runtime SM-count query in the grid-size heuristic."
       ;; Scalar list exact
       (let ((d0 (first derive-from))
             (d1 (second derive-from))
+            (d2 (third derive-from))
             (tx (if tile-shape (or (first tile-shape) 1) block-x))
-            (ty (if tile-shape (or (second tile-shape) 1) (if (> block-y 1) block-y 1))))
+            (ty (if tile-shape (or (second tile-shape) 1) (if (> block-y 1) block-y 1)))
+            (tz (if tile-shape (or (third tile-shape) 1) (max 1 block-z))))
         (when d0
           (format stream "    unsigned int gridX = ((unsigned int)~a + ~a) / ~a;~%"
                   (%dispatch-sym-to-cpp-var d0) (1- tx) tx))
@@ -1893,7 +1897,10 @@ overrides the runtime SM-count query in the grid-size heuristic."
                   (%dispatch-sym-to-cpp-var d1) (1- ty) ty))
         (unless d0 (format stream "    unsigned int gridX = 1;~%"))
         (unless d1 (format stream "    unsigned int gridY = 1;~%"))
-        (format stream "    unsigned int gridZ = 1;~%"))))
+        (if d2
+            (format stream "    unsigned int gridZ = ((unsigned int)~a + ~a) / ~a;~%"
+                    (%dispatch-sym-to-cpp-var d2) (1- tz) tz)
+            (format stream "    unsigned int gridZ = 1;~%")))))
 
 (defun %cuda-emit-one-thread-per-grid (stream derive-from block-x)
   ":strategy :one-thread-per (or the unstated default) with :derive-from TENSOR -- one thread per element
@@ -1906,14 +1913,15 @@ overrides the runtime SM-count query in the grid-size heuristic."
         (format stream "    unsigned int gridX = (unsigned int)~a;~%" tensor-var))
     (format stream "    unsigned int gridY = 1, gridZ = 1;~%")))
 
-(defun %cuda-emit-dims-grid (stream set-to derive-from block-x block-y)
-  ":set-to LIST, or :derive-from a list of SCALAR parameters -- a 2-D grid, each axis ceil(dim / block)
-   where a dim is an integer or a parameter."
+(defun %cuda-emit-dims-grid (stream set-to derive-from block-x block-y &optional (block-z 1))
+  ":set-to LIST, or :derive-from a list of SCALAR parameters -- a 1-3-D grid, each axis ceil(dim / block)
+   where a dim is an integer or a parameter.  227 (BUG 173): the z axis used to be dropped (gridZ = 1)."
   (let* ((dims (cond ((consp set-to) set-to)
                      (derive-from derive-from)
                      (t nil)))
          (d0 (first dims))
-         (d1 (second dims)))
+         (d1 (second dims))
+         (d2 (third dims)))
     (flet ((dim-gc (dim local-val)
              (cond
                ((null dim) "1")
@@ -1927,11 +1935,12 @@ overrides the runtime SM-count query in the grid-size heuristic."
                       (format nil "((unsigned int)~a + ~a) / ~a" v (1- local-val) local-val)
                       (format nil "(unsigned int)~a" v))))
                (t "1"))))
-      (format stream "    unsigned int gridX = ~a, gridY = ~a, gridZ = 1;~%"
+      (format stream "    unsigned int gridX = ~a, gridY = ~a, gridZ = ~a;~%"
               (dim-gc d0 block-x)
-              (dim-gc d1 (if (> block-y 1) block-y 1))))))
+              (dim-gc d1 (if (> block-y 1) block-y 1))
+              (dim-gc d2 (max 1 block-z))))))
 
-(defun %cuda-emit-launch-lambda (stream block-x block-y shared-bytes)
+(defun %cuda-emit-launch-lambda (stream block-x block-y shared-bytes &optional (block-z 1))
   "The launch itself: an `_crisp_launch` lambda over the final gridX/gridY/gridZ, called once for the
    correctness readback that follows.  emit-launch anchors its cluster-grid fix-up on this lambda's
    first line, so it must stay the first thing after ALL grid computation.  (The lambda also served
@@ -1943,7 +1952,7 @@ overrides the runtime SM-count query in the grid-size heuristic."
   (format stream "    auto _crisp_launch = [&]() {~%")
   (format stream "      return cuLaunchKernel(kernel,~%")
   (format stream "          gridX, gridY, gridZ,~%")
-  (format stream "          ~a, ~a, 1,~%" block-x block-y)
+  (format stream "          ~a, ~a, ~a,~%" block-x block-y block-z)
   (format stream "          ~a, 0,~%" shared-bytes)
   (format stream "          kernelParams, nullptr);~%")
   (format stream "    };~%")
@@ -1988,6 +1997,9 @@ overrides the runtime SM-count query in the grid-size heuristic."
                            (t 1)))
          (block-y    (cond ((and (consp ls-set-to) (second ls-set-to)) (second ls-set-to))
                            (t 1)))
+         ;; 227 (BUG 173): the block's z extent -- the launch hard-coded 1.
+         (block-z    (cond ((and (consp ls-set-to) (third ls-set-to)) (third ls-set-to))
+                           (t 1)))
 
          (dispatch-decl (or global-decl num-groups-decl))
          (disp-rest  (when dispatch-decl (cdr dispatch-decl)))
@@ -2016,20 +2028,21 @@ overrides the runtime SM-count query in the grid-size heuristic."
        (%cuda-emit-tile-grid stream derive-from derive-from-is-tensor tile-shape is-strided))
       (is-strided
        (%cuda-emit-strided-grid stream block-x block-y occupancy derive-from derive-from-is-tensor
-                                shared-bytes compute-units))
+                                shared-bytes compute-units block-z))
       ((and (not is-exact) (integerp set-to))
        (%cuda-emit-fixed-grid stream set-to block-x))
       (is-exact
-       (%cuda-emit-exact-grid stream derive-from derive-from-is-tensor tile-shape block-x block-y))
+       (%cuda-emit-exact-grid stream derive-from derive-from-is-tensor tile-shape block-x block-y
+                              block-z))
       ((and is-one-thread-per derive-from-is-tensor)
        (%cuda-emit-one-thread-per-grid stream derive-from block-x))
       ((or (consp set-to) derive-from)
-       (%cuda-emit-dims-grid stream set-to derive-from block-x block-y))
+       (%cuda-emit-dims-grid stream set-to derive-from block-x block-y block-z))
       ;; --- Default fallback ---
       (t
        (format stream "    unsigned int gridX = 1, gridY = 1, gridZ = 1;~%")))
 
-    (%cuda-emit-launch-lambda stream block-x block-y shared-bytes)))
+    (%cuda-emit-launch-lambda stream block-x block-y shared-bytes block-z)))
 
 ;; ---------------------------------------------------------------------------------------------------------
 ;;; Endeavor 152 rung 04 — clustered launch in the CUDA hoist

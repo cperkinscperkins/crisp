@@ -1025,8 +1025,11 @@
     (format stream "    ze_group_count_t groupCount = { ~a, ~a, ~a };~%"
       (first inits) (second inits) (third inits))))
 
-(defun %l0-emit-group-count (stream is-strided is-interleaved is-exact is-one-thread-per dispatch-decl set-to derive-from derive-from-is-tensor tile-shape local-x local-y)
+(defun %l0-emit-group-count (stream is-strided is-interleaved is-exact is-one-thread-per dispatch-decl set-to derive-from derive-from-is-tensor tile-shape local-x local-y &optional (local-z 1))
   "Emit group count logic for ze_group_count_t groupCount.
+
+   Endeavour 227 (BUG 173): LOCAL-Z is the workgroup's z extent.  Every z group count divides by it,
+   as x and y divide by theirs; it used to pass the global z through as the group count.
 
    Endeavor 143: when :tile-shape is present on a :strided or :exact kernel, the grid is
    the rank-N tile grid (see %l0-emit-tile-grid-group-count) regardless of strategy —
@@ -1044,7 +1047,7 @@
 
    ;; :strided without :tile-shape — occupancy-based 1-D grid (vector grid-stride).
    (is-strided
-     (let ((wg-total (* local-x (max 1 local-y))))
+     (let ((wg-total (* local-x (max 1 local-y) (max 1 local-z))))
        (format stream "    // Occupancy sizing: _hw_threads counts SIMD hardware threads, so~%")
        (format stream "    // convert the workgroup size from work-items to threads before dividing.~%")
        (format stream "    uint32_t _simd_w = _deviceProps.physicalEUSimdWidth ? _deviceProps.physicalEUSimdWidth : 16;~%")
@@ -1075,7 +1078,9 @@
             (d1 (second derive-from))
             (d2 (third derive-from))
             (tx (if tile-shape (or (first tile-shape) 1) local-x))
-            (ty (if tile-shape (or (second tile-shape) 1) (if (> local-y 1) local-y 1))))
+            (ty (if tile-shape (or (second tile-shape) 1) (if (> local-y 1) local-y 1)))
+            ;; 227 (BUG 173): z divides by its tile / workgroup extent too (it was always / 1).
+            (tz (if tile-shape (or (third tile-shape) 1) (max 1 local-z))))
        (when d0
              (format stream "    uint32_t _gx = ((uint32_t)~a + ~a) / ~a;~%"
                (%dispatch-sym-to-cpp-var d0) (1- tx) tx))
@@ -1083,8 +1088,8 @@
              (format stream "    uint32_t _gy = ((uint32_t)~a + ~a) / ~a;~%"
                (%dispatch-sym-to-cpp-var d1) (1- ty) ty))
        (when d2
-             (format stream "    uint32_t _gz = ((uint32_t)~a + 0) / 1;~%"
-               (%dispatch-sym-to-cpp-var d2)))
+             (format stream "    uint32_t _gz = ((uint32_t)~a + ~a) / ~a;~%"
+               (%dispatch-sym-to-cpp-var d2) (1- tz) tz))
        (format stream "    ze_group_count_t groupCount = { ~a, ~a, ~a };~%"
          (if d0 "_gx" "1")
          (if d1 "_gy" "1")
@@ -1114,7 +1119,8 @@
             (d2 (third dims))
             (g0 (%l0-dim-to-gc d0 local-x))
             (g1 (%l0-dim-to-gc d1 (if (> local-y 1) local-y 1)))
-            (g2 (%l0-dim-to-gc d2 1)))
+            ;; 227 (BUG 173): was (%l0-dim-to-gc d2 1) -- the global z passed through as a group count.
+            (g2 (%l0-dim-to-gc d2 (max 1 local-z))))
        (format stream "    ze_group_count_t groupCount = { ~a, ~a, ~a };~%" g0 g1 g2)))))
 
 (defun %l0-emit-dispatch (stream global-decl local-decl num-groups-decl)
@@ -1139,6 +1145,10 @@
                    (t 1)))
          (local-y (cond
                    ((and (listp ls-set-to) (second ls-set-to)) (second ls-set-to))
+                   (t 1)))
+         ;; 227 (BUG 173): the workgroup's z extent.  It was hard-coded 1 in zeKernelSetGroupSize.
+         (local-z (cond
+                   ((and (listp ls-set-to) (third ls-set-to)) (third ls-set-to))
                    (t 1)))
 
          (dispatch-decl (or global-decl num-groups-decl))
@@ -1166,10 +1176,10 @@
                                      derive-from-is-tensor derive-from)
 
     (let ((wg-x (format nil "~a" local-x))
-          (wg-y (format nil "~a" local-y)))
-
+          (wg-y (format nil "~a" local-y))
+          (wg-z (format nil "~a" local-z)))
       (format stream "    // Set group (workgroup) size~%")
-      (format stream "    result = zeKernelSetGroupSize(kernel, ~a, ~a, 1);~%" wg-x wg-y)
+      (format stream "    result = zeKernelSetGroupSize(kernel, ~a, ~a, ~a);~%" wg-x wg-y wg-z)
       (format stream "    if (result != ZE_RESULT_SUCCESS) {~%")
       (format stream "        std::cerr << \"ERROR: zeKernelSetGroupSize failed: \" << result << std::endl;~%")
       (format stream "        return 1;~%")
@@ -1178,7 +1188,7 @@
       (format stream "    // Compute dispatch group count~%")
       (%l0-emit-group-count stream is-strided is-interleaved is-exact is-one-thread-per
                             dispatch-decl set-to derive-from derive-from-is-tensor tile-shape
-                            local-x local-y))))
+                            local-x local-y local-z))))
 
 
 
@@ -2291,13 +2301,16 @@
                         ((and (listp ls-set-to) (first ls-set-to)) (first ls-set-to))
                         (t 1)))
          (local-y (cond ((and (listp ls-set-to) (second ls-set-to)) (second ls-set-to))
+                        (t 1)))
+         ;; 227 (BUG 173): and z, so a 3-D workgroup's scratch is sized for all of it.
+         (local-z (cond ((and (listp ls-set-to) (third ls-set-to)) (third ls-set-to))
                         (t 1))))
-    (list local-x local-y)))
+    (list local-x local-y local-z)))
 
 (defun %l0-emit-geometry-constants (stream dispatch-info)
   "Emit the named launch-geometry constants the scratch sizes and the group size are both
    phrased against.  One place to edit when re-tuning a launch."
-  (destructuring-bind (local-x local-y) (%l0-dispatch-local-dims dispatch-info)
+  (destructuring-bind (local-x local-y local-z) (%l0-dispatch-local-dims dispatch-info)
     (let ((warp (%l0-scratch-warp-size)))
       (format stream "~%    // ---- Launch geometry -------------------------------------------------~%")
       (format stream "    // The workgroup-local scratch sizes below are EXPRESSIONS over these,~%")
@@ -2307,7 +2320,12 @@
       (format stream "    // gives you scratch buffers sized for the geometry you replaced.~%")
       (format stream "    const uint32_t wg_size_x = ~du;~%" local-x)
       (format stream "    const uint32_t wg_size_y = ~du;~%" local-y)
-      (format stream "    const uint32_t wg_size   = wg_size_x * wg_size_y;~%")
+      ;; 227: the z line only for a 3-D workgroup, so every 1-D / 2-D host file stays byte-identical.
+      (if (> local-z 1)
+          (progn
+            (format stream "    const uint32_t wg_size_z = ~du;~%" local-z)
+            (format stream "    const uint32_t wg_size   = wg_size_x * wg_size_y * wg_size_z;~%"))
+          (format stream "    const uint32_t wg_size   = wg_size_x * wg_size_y;~%"))
       (format stream "    const uint32_t warp_size = ~du;   // ~a~%"
               warp
               (if *l0-simd-width*

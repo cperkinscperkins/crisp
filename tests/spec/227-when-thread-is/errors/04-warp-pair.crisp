@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "a warp lane is a single id"
+;;
+;; Endeavour 227 -- when-thread-in-warp-is stays one id: lanes are numbered in one dimension, so
+;; there is no per-dimension list to give.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_lane_pair (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (when-thread-in-warp-is (1 0)
+    (set! (~ out 0) 1.0)))

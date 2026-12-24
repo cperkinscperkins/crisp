@@ -2515,44 +2515,111 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
 ;;;; :crisp.compiler and imported into :crisp-language in src/package.lisp, so there is one
 ;;;; symbol and one macro-function rather than two of each.
 
+;;;; Endeavour 227 -- ONE spelling for the family's ids (tests/spec/227-when-thread-is/when-thread-is.md):
+;;;;   an ATOM, or a ONE-element list, is ONE id -- the LINEAR id:    0   n   ((- n 1))
+;;;;   a list of 2 or 3 is one id PER DIMENSION, x first:            (9 5)   (x y z)
+;;;; An id is any expression (no longer literal-only, as 193 had it).  The ids are parsed by
+;;;; %227-election-ids (overlays/crisp-compiler-overlay.lisp, for src/macros.lisp), which also owns the
+;;;; refusals: a bare call (- n 1) read as three ids, the pre-227 flat (when-thread-is 3 2 ...), and
+;;;; more than three ids.  There is no global offset (SPIR-V only; see docs/future-directions.md), so
+;;;; there is no abs-when-thread-is.
+
 (defmacro when-thread-in-warp-is (lane &body body)
-  "Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.
-   A warp collective in BODY is refused: only one lane arrives.  See spec 06, errors/04."
-  `(when (= (to-int (warp-lane)) ,lane)
-     ,@body))
+  "Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  LANE is one id (lanes are
+   numbered in one dimension): an atom, or a computed lane in a list of its own, ((- n 1)).
+   A warp collective in BODY is refused: only one lane arrives.  See 175 spec 06, errors/04."
+  (let ((lane (%227-warp-lane-id lane)))
+    `(when (= (to-int (warp-lane)) ,lane)
+       ,@body)))
 
-(defmacro when-thread-in-group-is (id &body body)
-  "Runs BODY only in thread ID of the workgroup -- a per-WORKGROUP election.
-   Per ideal_001.md this is an implicit (when (= someId (get-local-id 0)) ...).
-   sync-workgroup in BODY is refused: only one thread arrives.  See spec 07, errors/03."
-  ;; get-local-LINEAR-id, NOT (get-local-id 0), despite ideal_001.md specifying the latter.
-  ;; A comparison against (get-local-id 0) is unreliable on the SPIR-V path: the LLVM IR is
-  ;; structurally identical to the linear-id form -- same global, same extractelement 0, same
-  ;; icmp -- yet at run time the branch is never taken, and whether it misbehaves depends on
-  ;; what else in the kernel reads the builtin.  Measured on BMG; see plan/bugs.md BUG 079.
-  ;; The linear id is also the better spelling for a 1-D election: it is the flattened index and
-  ;; is unambiguous whatever the workgroup's dimensionality.
-  `(when (= (to-int (get-local-linear-id)) ,id)
-     ,@body))
-
-;; Endeavour 193: the per-LAUNCH election (ideal_001 "when-thread-is / abs-when-thread-is").
-(defmacro when-thread-is (&rest ids-and-body)
-  "Runs BODY only in the thread whose global id (relative to the global offset) is the given one --
-   a per-LAUNCH election.  (when-thread-is id body...) compares the linear global id;
-   (when-thread-is x y body...) and (when-thread-is x y z body...) compare each dimension.
-   The ids must be literal integers.  sync-workgroup in BODY is refused (divergent)."
-  (let* ((n-ids (loop for x in ids-and-body while (integerp x) count t))
-         (ids (subseq ids-and-body 0 n-ids))
-         (body (nthcdr n-ids ids-and-body)))
-    (unless (<= 1 n-ids 3)
-      (error "when-thread-is takes 1 to 3 literal integer ids before its body, got ~s" ids-and-body))
-    (if (= n-ids 1)
-        `(when (= (get-global-linear-id) (to-ulong ,(first ids)))
+(defmacro when-thread-in-group-is (ids &body body)
+  "Runs BODY only in the given thread of EVERY workgroup -- a per-WORKGROUP election.
+   (when-thread-in-group-is id ...) compares the LINEAR local id (get-local-linear-id);
+   (when-thread-in-group-is (x y) ...) and (x y z) name the thread's local coordinates.
+   sync-workgroup in BODY is refused: only one thread arrives.  See 175 spec 07, errors/03."
+  ;; get-local-LINEAR-id, NOT (get-local-id d), in BOTH forms.  A comparison against
+  ;; (get-local-id 0) is unreliable on the SPIR-V path: the LLVM IR is structurally identical to the
+  ;; linear-id form -- same global, same extractelement 0, same icmp -- yet at run time the branch is
+  ;; never taken, and whether it misbehaves depends on what else in the kernel reads the builtin.
+  ;; Measured on BMG; see plan/bugs.md BUG 079.  So the per-dimension form compares the linear id
+  ;; with the coordinates' linear index, x + lsx*(y + lsy*z), and range-checks x and y so an
+  ;; out-of-range coordinate cannot alias another thread (x = lsx would otherwise be (0, y+1)).
+  (multiple-value-bind (kind id) (%227-election-ids "when-thread-in-group-is" ids body)
+    (if (eq kind :one)
+        `(when (= (to-int (get-local-linear-id)) ,id)
            ,@body)
-        `(when (and ,@(loop for id in ids
-                            for d from 0
-                            collect `(= (- (get-global-id ,d) (get-global-offset ,d)) (to-ulong ,id))))
+        `(when ,(%227-local-coordinates-test id)
            ,@body))))
+
+(defmacro when-group-is (ids &body body)
+  "Runs BODY in EVERY thread of the given workgroup -- a per-LAUNCH election of a whole workgroup.
+   (when-group-is id ...) compares the LINEAR group id, wg0 + ng0*(wg1 + ng1*wg2);
+   (when-group-is (x y) ...) and (x y z) name the group's coordinates (get-workgroup-id d).
+   Every thread of the elected group enters, so a sync-workgroup in BODY is legal -- as long as the
+   ids are workgroup-uniform (literals, or values the compiler can prove uniform).  227 specs 03, 04, 09."
+  (multiple-value-bind (kind id) (%227-election-ids "when-group-is" ids body)
+    (if (eq kind :one)
+        `(when (= ,(%227-linear-group-id-form) (to-ulong ,id))
+           ,@body)
+        `(when (and ,@(loop for e in id
+                            for d from 0
+                            collect `(= (get-workgroup-id ,d) (to-ulong ,e))))
+           ,@body))))
+
+;; Endeavour 193, respelled in 227: the per-LAUNCH election (ideal_001 "when-thread-is").
+(defmacro when-thread-is (ids &body body)
+  "Runs BODY only in the given thread of the whole launch -- a per-LAUNCH election.
+   (when-thread-is id ...) compares the LINEAR global id (get-global-linear-id: workgroup-major,
+   flat_wg * lws_total + flat_lid, so it equals the row-major index only in 1-D);
+   (when-thread-is (x y) ...) and (x y z) compare each dimension's (get-global-id d).
+   Ids are any expressions; a computed one-id goes in a list of its own, ((- n 1)).
+   sync-workgroup in BODY is refused (divergent).  See 193 specs 50-52, 227 specs 05-07."
+  (multiple-value-bind (kind id) (%227-election-ids "when-thread-is" ids body)
+    (if (eq kind :one)
+        `(when (= (get-global-linear-id) (to-ulong ,id))
+           ,@body)
+        `(when (and ,@(loop for e in id
+                            for d from 0
+                            collect `(= (get-global-id ,d) (to-ulong ,e))))
+           ,@body))))
+
+(defmacro when-is-last-workgroup (bindings &body body)
+  "Runs BODY in every thread of the ONE workgroup that reaches this point LAST; every other workgroup
+   falls through and retires (ideal_001 \"when-is-last-workgroup\").  BINDINGS names the elected
+   group's ids: () for none, (wg) for its linear id, (gx gy) / (gx gy gz) per dimension.
+   Every thread's earlier writes are visible to the elected group (each thread fences, the group
+   barriers, thread 0 draws a ticket, the elected group fences again), so BODY can read what every
+   workgroup wrote.  A collective in BODY is legal: the whole elected group enters.  It is itself a
+   collective (it holds barriers), so it cannot sit under a thread-divergent condition.
+   The ticket is grid-reduce!'s last-man election (%last-workgroup-ticket-form); each call site
+   holds its own counter, which the elected group puts back to 0 for the next launch.  227 specs 20-23."
+  (%227-check-last-workgroup-bindings bindings)
+  (let ((ctr 'last-workgroup-counter)
+        (flag 'last-workgroup-flag))
+    `(let ((,ctr (make-scratch-cell uint :address-space :global))
+           (,flag (make-scratch-cell uint)))
+       ;; RELEASE: every thread fences its own earlier writes, then the barrier, then thread 0's
+       ;; ticket.  (grid-reduce!'s partial is written by thread 0 itself, so only it fences there.)
+       (mem-fence)
+       (sync-workgroup)
+       (when-thread-in-group-is 0
+         ;; ...and thread 0 fences again before its ticket, so the release does not lean on the
+         ;; barrier being cumulative across scopes (cf. F-209-4: an elected lane's release needs a fence).
+         (mem-fence)
+         ,(%last-workgroup-ticket-form ctr flag '(to-uint (get-total-groups))))
+       ;; Publish the verdict to the rest of the workgroup.
+       (sync-workgroup)
+       ;; Uniform by construction -- every thread reads the same cell after a barrier -- so when+.
+       ;; THE LOSERS FALL STRAIGHT THROUGH HERE AND RETIRE.
+       (when+ (= (~ ,flag) 1u)
+         ;; ACQUIRE: every thread of the elected group fences before reading what others published.
+         (mem-fence)
+         ;; Put the ticket counter back for the next launch.  Safe here: every workgroup has drawn
+         ;; its ticket -- that is how this one knows it is last.
+         (when-thread-in-group-is 0
+           (set! (~ ,ctr) 0u))
+         ,(%227-last-workgroup-body bindings body))
+       (compiler-no-op))))
 
 ;;;; ----------------------------------------------------------------------
 ;;;; Endeavours 203 / 205 -- set-accum, def-qint, def-qint-product

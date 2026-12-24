@@ -4941,7 +4941,15 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         forward-compatibility policy goes with it.  Repro: put_temp_files_here/sa-probe/d.crisp.
         Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.
 
-[ ] 173 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+[x] 173 FIXED (endeavour 227, 2026-12-24) -- 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+        FIX: both hoisters read the third :set-to element.  L0 (src/hoist-l0/main.lisp):
+        zeKernelSetGroupSize gets local z; every z group count divides by local z (or the third
+        :tile-shape extent); the geometry block emits wg_size_z only for a 3-D workgroup, so 1-D / 2-D
+        host files are byte-identical.  CUDA (src/hoist-cuda/main.lisp): block z in the launch, gridZ from
+        a third :set-to / :derive-from dim, block z in the :strided occupancy block size.  Hoist corpus
+        (766 specs, L0 + CUDA): only 3-D kernels changed.  BMG metal: 227/01 222 222 444 3, 227/02
+        64 33 18 3.  CUDA metal NOT yet run (no nvcc locally; needs an H100 batch).  Not touched: the
+        --hoist-kernel=source launch cross-check still compares two block axes.
         Found 2026-12-03 writing tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp:
             (global-size :set-to (4 4 4)) (local-size :set-to (2 2 2))
         L0   : zeKernelSetGroupSize(kernel, 2, 2, 1);  groupCount = { (4+1)/2, (4+1)/2, 4 }
@@ -4958,7 +4966,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Repro: tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp (--hoist=l0 / =cuda, read
         the launch lines in the generated .cpp / .cu).
 
-[ ] 174 A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+[x] 174 FIXED (endeavour 227, 2026-12-24) -- A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+        FIX: the compiler normalises it.  %227-unquote-set-to (overlay, for src/analysis/core.lisp) strips
+        the quote from a global-size / local-size / num-groups :set-to as the declarations enter
+        internal-def-function, so nothing downstream sees QUOTE.  Repro (193/51 quoted) now hoists for L0
+        and CUDA; its L0 host code is identical to the unquoted spelling's.
         Found 2026-12-03:  (global-size :set-to '(16 8)) (local-size :set-to '(8 4))
         compiles (rc=0) -- tests/spec/109-tile-stride-hardware-stride/11-hw-workgroup-idx-2d.crisp uses
         this spelling and is green because it never hoists -- but --hoist=l0 and --hoist=cuda die with

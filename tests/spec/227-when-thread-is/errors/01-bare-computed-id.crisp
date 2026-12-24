@@ -1,0 +1,18 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "in a list of its own"
+;;
+;; Endeavour 227 -- spelling C's one sharp edge.  A list is per-dimension ids, so a bare call
+;; (when-thread-is (- n 1) ...) would read as three ids: -, n and 1.  When the list's first element
+;; names an operator or function, the macro refuses and says to wrap the computed id:
+;; (when-thread-is ((- n 1)) ...).  (Kernel and file names avoid the message's words: CHECK-FAIL
+;; matches them too.)
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_pick_last (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((n (get-global-linear-size)))
+    (when-thread-is (- n 1ul)
+      (set! (~ out 0) 1.0))))

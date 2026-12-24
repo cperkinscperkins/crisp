@@ -235,7 +235,7 @@ workgroup will add its sum to the first element of the result vector.
                 (inc! sum (shuffle-xor sum s))))
     
     ;; Final reduction to a single value
-    (when-thread-in-group-is (0)
+    (when-thread-in-group-is 0
         ;; Use atomic-add to contribute this workgroup's sum to the final result
         (atomic-add! (~ Res 0) sum))))
 ```

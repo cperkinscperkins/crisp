@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "takes 1 to 3 ids"
+;;
+;; Endeavour 227 -- launches have at most three dimensions, so a per-dimension id list holds one to
+;; three ids.  Four (or none) is refused.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_four (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (4 4 4))
+           (local-size  :set-to (4 4 4)))
+  (when-thread-is (1 2 3 0)
+    (set! (~ out 0) 1.0)))

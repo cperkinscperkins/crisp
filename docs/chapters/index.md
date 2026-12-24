@@ -85,10 +85,10 @@
 - [For Static Analysis 📝](12_declare/04_for_static_analysis.md)
 
 ## Control Flow ✅
-- [when-thread-is / abs-when-thread-is ⚠️](13_control_flow/01_when_thread_is_abs_when_thread_is.md)
-- [when-thread-in-group-is / when-group-is 📝](13_control_flow/02_when_thread_in_group_is_when_group_is.md)
+- [when-thread-is ✅](13_control_flow/01_when_thread_is.md)
+- [when-thread-in-group-is / when-group-is ✅](13_control_flow/02_when_thread_in_group_is_when_group_is.md)
 - [when-thread-in-warp-is ✅](13_control_flow/03_when_thread_in_warp_is.md)
-- [when-is-last-workgroup 📝](13_control_flow/04_when_is_last_workgroup.md)
+- [when-is-last-workgroup ✅](13_control_flow/04_when_is_last_workgroup.md)
 - [Hoisting and Enqueing a Kernel ⚠️](13_control_flow/05_hoisting_and_enqueing_a_kernel.md)
 - [Latency Hiding - warp sizes and workgroup sizes ✅](13_control_flow/06_latency_hiding_warp_sizes_and_workgroup_sizes.md)
 - [One Thread Per Element ✅](13_control_flow/07_one_thread_per_element.md)
