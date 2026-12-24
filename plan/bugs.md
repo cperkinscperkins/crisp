@@ -4948,7 +4948,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         host files are byte-identical.  CUDA (src/hoist-cuda/main.lisp): block z in the launch, gridZ from
         a third :set-to / :derive-from dim, block z in the :strided occupancy block size.  Hoist corpus
         (766 specs, L0 + CUDA): only 3-D kernels changed.  BMG metal: 227/01 222 222 444 3, 227/02
-        64 33 18 3.  CUDA metal NOT yet run (no nvcc locally; needs an H100 batch).  Not touched: the
+        64 33 18 3.  H100 metal (2026-12-24): the same values; 193/52 and all of 227 pass.  Not touched: the
         --hoist-kernel=source launch cross-check still compares two block axes.
         Found 2026-12-03 writing tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp:
             (global-size :set-to (4 4 4)) (local-size :set-to (2 2 2))

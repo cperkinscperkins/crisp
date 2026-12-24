@@ -2379,13 +2379,35 @@ in single-pass mode."
                              (string-equal (symbol-name (first d)) "ENTRY-POINT")))
       (walk declarations))))
 
+(defun %227-unquote-set-to (decl)
+  "BUG 174.  DECL with a quoted :set-to -- (local-size :set-to '(16 8)), read as (QUOTE (16 8)) --
+   replaced by the list itself, when DECL is a global-size / local-size / num-groups declaration;
+   anything else unchanged.  The analysis accepted the quote, but both hoisters crashed on it ('The value
+   QUOTE is not of type REAL'); normalised here, once, nothing downstream ever sees it."
+  (if (and (consp decl) (symbolp (car decl))
+           (member (symbol-name (car decl)) '("GLOBAL-SIZE" "LOCAL-SIZE" "NUM-GROUPS") :test #'string-equal)
+           (evenp (length (cdr decl))))
+      (let ((v (getf (cdr decl) :set-to)))
+        (if (and (consp v) (symbolp (car v)) (string-equal (symbol-name (car v)) "QUOTE")
+                 (consp (cdr v)) (null (cddr v)))
+            (progn
+              (log:debug "BUG 174: ~a :set-to ~s unquoted to ~s" (car decl) v (second v))
+              (cons (car decl)
+                    (loop for (k val) on (cdr decl) by #'cddr
+                          append (list k (if (eq k :set-to) (second v) val)))))
+            decl))
+      decl))
+
 (defun internal-def-function (name params declarations body location)
   "Endeavor 152: binds *current-kernel-cluster-dims* and *current-kernel-is-backward* around the
    body analysis.  Otherwise identical to the Phase 2 definition.
    Endeavour 182: also binds *analyzing-function*, so a stream loop is attributed to the function it is
    in (*stream-functions*), and records an entry point's (occupancy-target ...).
    BUG 135: records the kernel's register budgets.  Endeavour 206: refuses a microfloat block at the
-   kernel boundary."
+   kernel boundary.
+   BUG 174: a quoted dispatch :set-to ('(16 8)) is unquoted first (%227-unquote-set-to)."
+  ;; BUG 174: (local-size :set-to '(16 8)) -> (16 8), once, before anything reads the declarations.
+  (setf declarations (mapcar #'%227-unquote-set-to declarations))
   ;; Endeavour 206: a microfloat block is refused at the kernel boundary.
   (%mf-refuse-block-at-boundary name declarations)
   ;; BUG 135: (max-registers N) / (warn-max-registers N).

@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-24T08:36:25.269846Z
+Generated on 2026-12-24T18:55:23.624325Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -2242,10 +2242,17 @@ Generated on 2026-12-24T08:36:25.269846Z
 
 
 ---
+### DEFUN `%227-UNQUOTE-SET-TO`
+- **Args**: `(DECL)`
+
+  > BUG 174.  DECL with a quoted :set-to -- (local-size :set-to '(16 8)), read as (QUOTE (16 8)) --  >    replaced by the list itself, when DECL is a global-size / local-size / num-groups declaration;  >    anything else unchanged.  The analysis accepted the quote, but both hoisters crashed on it ('The value  >    QUOTE is not of type REAL'); normalised here, once, nothing downstream ever sees it.
+
+
+---
 ### DEFUN `INTERNAL-DEF-FUNCTION`
 - **Args**: `(NAME PARAMS DECLARATIONS BODY LOCATION)`
 
-  > Endeavor 152: binds *current-kernel-cluster-dims* and *current-kernel-is-backward* around the  >    body analysis.  Otherwise identical to the Phase 2 definition.  >    Endeavour 182: also binds *analyzing-function*, so a stream loop is attributed to the function it is  >    in (*stream-functions*), and records an entry point's (occupancy-target ...).  >    BUG 135: records the kernel's register budgets.  Endeavour 206: refuses a microfloat block at the  >    kernel boundary.
+  > Endeavor 152: binds *current-kernel-cluster-dims* and *current-kernel-is-backward* around the  >    body analysis.  Otherwise identical to the Phase 2 definition.  >    Endeavour 182: also binds *analyzing-function*, so a stream loop is attributed to the function it is  >    in (*stream-functions*), and records an entry point's (occupancy-target ...).  >    BUG 135: records the kernel's register budgets.  Endeavour 206: refuses a microfloat block at the  >    kernel boundary.  >    BUG 174: a quoted dispatch :set-to ('(16 8)) is unquoted first (%227-unquote-set-to).
 
 
 ---
@@ -3163,6 +3170,13 @@ Generated on 2026-12-24T08:36:25.269846Z
 - **Args**: `(STRATEGY CLAUSES RWG)`
 
   > :atomic / :cas -- ONE fused workgroup reduction of every clause, then one leader thread applying each  >    clause's hardware atomic (:atomic) or CAS loop (:cas) to its return cell.  :atomic refuses an operator  >    with no native atomic.
+
+
+---
+### DEFUN `%LAST-WORKGROUP-TICKET-FORM`
+- **Args**: `(COUNTER FLAG TOTAL-GROUPS)`
+
+  > Endeavour 227.  The 'last workgroup standing' ticket, run by thread 0 of each workgroup: draw a ticket  >    from the global COUNTER cell and set the local FLAG cell to 1u when it is the last one, TOTAL-GROUPS  >    minus 1 (a uint form), else 0u.  atomic-add! yields the value BEFORE the addition, so exactly one  >    workgroup in the grid draws TOTAL-GROUPS - 1 (verified on hardware, not assumed).  Shared by  >    grid-reduce!'s three last-man lowerings and when-is-last-workgroup -- one copy of the subtle part.
 
 
 ---
@@ -13314,6 +13328,61 @@ Generated on 2026-12-24T08:36:25.269846Z
 - **Args**: `(FLAT-ANF ANF-BODY)`
 
   > The forward primal bindings replayed at the head of a backward kernel.  >   >    Endeavor 145 P1.  This was an inline LOOP inside %generate-backward-kernel-ast that  >    collected only TWO-element ANF forms `(sym expr)`.  A Crisp MULTI-VALUE binding  >    flattens to a THREE-or-more element form — `(M N (outer-dimensions A B))` — so it  >    was silently dropped and every var it bound was unbound in the backward body  >    ("Unknown variable M").  Both shapes are valid Crisp LET bindings (Crisp's LET  >    supports multiple-value binding directly), so both belong in the replay LET.  >   >    The two-element rule is preserved VERBATIM from the original so existing kernels  >    replay byte-identically; multi-value bindings are added by EQ against  >    %collect-multi-value-anf-bindings (never by shape — see its docstring).  >   >    Filtering FLAT-ANF rather than appending the multi-value bindings keeps them in  >    SOURCE ORDER, so a later binding may still reference an earlier one.
+
+
+---
+### DEFUN `%227-FAIL`
+- **Args**: `(CONTROL &REST ARGS)`
+
+  > Endeavour 227.  Signals an error whose message is CONTROL formatted with ARGS, printing the user's  >    forms as they wrote them: in :crisp-language and lower case, so (- n 1) rather than  >    (- CRISP-LANGUAGE::N 1).
+
+
+---
+### DEFUN `%227-NAMES-A-CALL-P`
+- **Args**: `(X)`
+
+  > Endeavour 227.  True when X, the FIRST element of a list of ids, names something callable -- a Lisp  >    function or macro, a special operator, a Crisp analyzed form or builtin, or a def-function -- rather  >    than a value.  It is how (when-thread-is (- n 1) ...) is told from per-dimension ids (x 5): the  >    former is a computed one-id that needs a list of its own, ((- n 1)).
+
+
+---
+### DEFUN `%227-ELECTION-IDS`
+- **Args**: `(FORM-NAME IDS BODY)`
+
+  > Endeavour 227.  Parses the id argument IDS of the election FORM-NAME (a string, for messages), whose  >    body is BODY.  Returns (VALUES :ONE id) for one id -- an atom, or a one-element list ((- n 1)) --  >    or (VALUES :PER-DIM ids) for a list of 2 or 3 per-dimension ids.  Refuses: no ids or more than three;  >    a list headed by a function name (a bare computed id, which would read as several ids); and the  >    pre-227 flat spelling (when-thread-is 3 2 ...), spotted as a body that starts with an integer.
+
+
+---
+### DEFUN `%227-WARP-LANE-ID`
+- **Args**: `(LANE)`
+
+  > Endeavour 227.  The lane expression of (when-thread-in-warp-is LANE ...): an atom, or the one element  >    of a one-element list (a computed lane in a list of its own, ((- n 1))).  Lanes are numbered in one  >    dimension, so a longer list is refused.
+
+
+---
+### DEFUN `%227-LOCAL-COORDINATES-TEST`
+- **Args**: `(IDS)`
+
+  > Endeavour 227.  The condition for (when-thread-in-group-is (x y [z]) ...): the LINEAR local id equals  >    the coordinates' linear index x + lsx*(y + lsy*z), with x and y range-checked so an out-of-range  >    coordinate cannot alias another thread.  Never a comparison against (get-local-id d): BUG 079.
+
+
+---
+### DEFUN `%227-LINEAR-GROUP-ID-FORM`
+
+  > Endeavour 227.  The linear workgroup id, wg0 + ng0*(wg1 + ng1*wg2), as a ulong form.  Shared by  >    when-group-is (one id) and when-is-last-workgroup ((wg) binding).
+
+
+---
+### DEFUN `%227-CHECK-LAST-WORKGROUP-BINDINGS`
+- **Args**: `(BINDINGS)`
+
+  > Endeavour 227.  Refuses a when-is-last-workgroup BINDINGS that is not () or a list of 1 to 3 names.
+
+
+---
+### DEFUN `%227-LAST-WORKGROUP-BODY`
+- **Args**: `(BINDINGS BODY)`
+
+  > Endeavour 227.  BODY of when-is-last-workgroup with BINDINGS bound to the elected group's ids: none,  >    (wg) its linear id, or (gx gy [gz]) its (get-workgroup-id d).
 
 
 ---

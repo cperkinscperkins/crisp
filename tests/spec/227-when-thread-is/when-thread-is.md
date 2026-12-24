@@ -43,25 +43,25 @@ to finish the endeavour unattended.  Built:
   reference.md / call graph / globals / specials regenerated.
 - **Migrated:** 193/51 and 193/52 respelled as lists; 193/errors/04 (literal ids only) deleted.
 
-### Where the code is (for the fold)
+### Where the code is (FOLDED 2026-12-24)
 
-- `src/macros.lisp` -- the family's macros, edited DIRECTLY (macros can't live in the overlay):
-  `when-thread-in-warp-is`, `when-thread-in-group-is`, `when-group-is` (new), `when-thread-is`,
-  `when-is-last-workgroup` (new).
+The overlay was folded by script (`put_temp_files_here/227-fold/`: inventory.py, fold.py, empty_overlay.py;
+LIVE copies by offset, never retyped) and emptied in the same step, since it held a capture wrapper.
+
+- `src/macros.lisp` -- the family's macros (edited directly during the endeavour: macros can't live in
+  the overlay): `when-thread-in-warp-is`, `when-thread-in-group-is`, `when-group-is` (new),
+  `when-thread-is`, `when-is-last-workgroup` (new).  Folded in under the 227 header, before the first
+  macro: `%227-fail`, `%227-names-a-call-p`, `%227-election-ids`, `%227-warp-lane-id`,
+  `%227-local-coordinates-test`, `%227-linear-group-id-form`, `%227-check-last-workgroup-bindings`,
+  `%227-last-workgroup-body` (the LAST copy of each; the three superseded first copies were dropped).
 - `src/package.lisp` -- `when-group-is`, `when-is-last-workgroup` exported and imported, like the rest.
+- `src/analysis/ops.lisp` -- `%last-workgroup-ticket-form` (new, before its first user);
+  `%fused-grid-reduce-last-man-form`, `%fused-grid-reduce-dependent-form`, `%grid-reduce-last-man-expand`
+  replaced in place (the ONLY change in each is the ticket call; the diff is 3 lines per function).
+- `src/analysis/core.lisp` -- `%227-unquote-set-to` (new); the `internal-def-function` wrapper MERGED:
+  `(setf declarations (mapcar #'%227-unquote-set-to declarations))` is now the function's first body
+  form (and a BUG 174 docstring line).  `*227-original-internal-def-function*` is gone.
 - `src/hoist-l0/main.lisp`, `src/hoist-cuda/main.lisp` -- BUG 173, direct (hoist overlay hook is broken).
-- `overlays/crisp-compiler-overlay.lisp` -- appended:
-  - for src/macros.lisp: `%227-names-a-call-p`, `%227-election-ids`, `%227-warp-lane-id`,
-    `%227-local-coordinates-test`, `%227-linear-group-id-form`, `%227-check-last-workgroup-bindings`,
-    `%227-last-workgroup-body`, `%227-fail`.  The first `%227-election-ids`, `%227-warp-lane-id`
-    and `%227-check-last-workgroup-bindings` are superseded by later copies (live = last; drop the
-    first copies at fold).
-  - for src/analysis/ops.lisp: `%last-workgroup-ticket-form`; `%fused-grid-reduce-last-man-form`,
-    `%fused-grid-reduce-dependent-form`, `%grid-reduce-last-man-expand` (script-extracted copies; the
-    ONLY change is the ticket call).
-  - for src/analysis/core.lisp: `%227-unquote-set-to`, plus an `internal-def-function` WRAPPER
-    (`*227-original-internal-def-function*`).  At fold, don't copy the wrapper: put
-    `(setf declarations (mapcar #'%227-unquote-set-to declarations))` first in the real function.
 
 ### Decisions I made while Chris slept (review these)
 
@@ -84,10 +84,11 @@ to finish the endeavour unattended.  Built:
    `(- n 1)`, not `(- CRISP-LANGUAGE::N 1)`.
 8. **The offset builtins still compile** (087/08 pins `get-global-id-abs`); only the docs dropped them.
 9. **ci-stop left at 226.**  Moving it to 227 puts these specs in CI; your call when you fold.
+   (Chris moved it on 2026-12-24; CI green.)
 
 ### Open / follow-ups
 
-- **CUDA metal for 01/02 (and the 227 metal specs).**  Needs an H100 batch; not rented unattended.
+- ~~CUDA metal for 01/02 (and the 227 metal specs).~~  DONE 2026-12-24 on an H100, 24/24 (see Tests).
 - grid-reduce! counts `(get-num-groups 0)` and indexes partials by `(get-workgroup-id 0)`: in a 2-D
   launch it would be wrong (pre-existing; `when-is-last-workgroup` uses the total).  Worth a BUG number.
 - `--hoist-kernel=source`'s compile-API launch cross-check compares two block axes (`crisp_b[2]`); a z
@@ -285,9 +286,14 @@ All on the BMG, 2026-12-24, after the implementation.  The "before" column is th
   flake (219/04 CUDA: "Access is denied" on a temp file under parallel load).
 - **Suites:** unit 398/398; negative 535/535; spec runner on 227 and 193, default, `--debug`,
   `--single-pass` and `--differentiate`: 18/18 and 29/29 each.
-- **Not run:** CUDA metal (no nvcc locally).  01/02 need an H100 batch.  The predicted pre-fix CUDA
-  numbers were `122 122 144` and `16 1 2`; the generated `.cu` now launches `gridZ = (4 + 1) / 2`,
-  block `2, 2, 2`.
+- **CUDA metal (2026-12-24, H100 80GB HBM3, branch at 4f67828c, `run-on-pod.sh ... when-thread`):**
+  24/24 passed, every CUDA hoist executed (the 37 skips are all L0 or default-pass).  The filter
+  covered 175/06-07, 193/50-52 and 227/01-09, 20-24.  Buffers match BMG exactly: 01
+  `222 222 444 3`, 02 `64 33 18 3` (the predicted pre-fix CUDA numbers were `122 122 144` and
+  `16 1 2`), 20-24 `16 16 3 3`, `16 7 16 3`, `3 2 1 0`, `16 11 12 3`, `16 11 12 3`.  Before
+  renting, all 20 CUDA hoists passed `nvcc -c` and `ptxas -arch=sm_90` in the local
+  `nvidia/cuda:12.4.1-devel` image (`put_temp_files_here/227/metal/nvcc-check.sh`).  The pod ran
+  for 7 minutes at $4.39/hr and was confirmed terminated.
 - **Pre-existing, independent:** `193/logging-output.unit.lisp` fails when the runner loads unit tests
   under `--differentiate` ("the die lowering changed").  None of the five specs it compiles uses a
   227-changed form (they are the die / assert / output specs), so this is about the unit file

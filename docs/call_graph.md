@@ -2577,6 +2577,14 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (SCAN-FORM (FORM CONS))  analysis/core.lisp [See above]
 - - (%225-FFT-EXCHANGE-LET XCH N BODY)  analysis/ops.lisp
 
+- (%227-LAST-WORKGROUP-BODY BINDINGS BODY)  macros.lisp
+
+- (%227-LINEAR-GROUP-ID-FORM)  macros.lisp
+
+- (%227-LOCAL-COORDINATES-TEST IDS)  macros.lisp
+
+- (%227-UNQUOTE-SET-TO DECL)  analysis/core.lisp
+
 - (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
 - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
 - - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
@@ -2590,6 +2598,9 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%ATOMIC-BINOP-PARTS EXPR)  analysis/ops.lisp [See above]
 - - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp
 - - - - (WHEN-THREAD-IS IDS &BODY BODY)  macros.lisp
+- - - - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp
+- - - - - - (%227-NAMES-A-CALL-P X)  macros.lisp
 - - - - (R-T-ASSERT TEST &REST ARGS)  macros.lisp
 
 - (%ANALYZE-ATOMIC-CAS-OK!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
@@ -2645,6 +2656,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp
 - - - - (%IMPLICIT-SCRATCH-ALLOC-FORM KEY ELEM-TYPE)  analysis/ops.lisp
 - - - - (WHEN-THREAD-IN-WARP-IS LANE &BODY BODY)  macros.lisp
+- - - - - (%227-WARP-LANE-ID LANE)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
 - - - - (COMPILER-NO-OP)  macros.lisp
 - - - (%FUSED-REDUCE-WORKGROUP-DEPENDENT-FORM EXPR &OPTIONAL ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - - - (%DEPENDENT-REDUCTION-VALIDATE FORM)  analysis/ops.lisp
@@ -3260,6 +3273,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%FLOAT-TYPE-EXTREME TYPE-SYM BITS)  analysis/ops.lisp [See above]
 - - - - (%TYPE-EXTREME-SCALAR-INFO EXPR LOCATION)  analysis/ops.lisp [See above]
 - - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp
+- - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (%GRID-REDUCE-CAS-EXPAND EXPR)  analysis/ops.lisp
@@ -3288,6 +3302,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (%KEYWORD-LITERAL-TYPE->ENUM TYPE)  templates.lisp
 - - (%ENUMERATIONS-CONTAINING-KEYWORD KW)  templates.lisp
+
+- (%LAST-WORKGROUP-TICKET-FORM COUNTER FLAG TOTAL-GROUPS)  analysis/ops.lisp
 
 - (%LLVM-CONST-INT-VALUE VAL)  codegen.lisp
 
@@ -5293,8 +5309,11 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (VALIDATE-VEC-TRANSCENDENTAL-GRAD IR-PATH)  metadata-val.lisp
 
 - (WHEN-GROUP-IS IDS &BODY BODY)  macros.lisp
+- - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp [See above]
 
 - (WHEN-IS-LAST-WORKGROUP BINDINGS &BODY BODY)  macros.lisp
+- - (%227-CHECK-LAST-WORKGROUP-BINDINGS BINDINGS)  macros.lisp
+- - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
 - - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 

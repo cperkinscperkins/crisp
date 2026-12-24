@@ -2519,10 +2519,112 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
 ;;;;   an ATOM, or a ONE-element list, is ONE id -- the LINEAR id:    0   n   ((- n 1))
 ;;;;   a list of 2 or 3 is one id PER DIMENSION, x first:            (9 5)   (x y z)
 ;;;; An id is any expression (no longer literal-only, as 193 had it).  The ids are parsed by
-;;;; %227-election-ids (overlays/crisp-compiler-overlay.lisp, for src/macros.lisp), which also owns the
+;;;; %227-election-ids (below), which also owns the
 ;;;; refusals: a bare call (- n 1) read as three ids, the pre-227 flat (when-thread-is 3 2 ...), and
 ;;;; more than three ids.  There is no global offset (SPIR-V only; see docs/future-directions.md), so
 ;;;; there is no abs-when-thread-is.
+
+(defun %227-fail (control &rest args)
+  "Endeavour 227.  Signals an error whose message is CONTROL formatted with ARGS, printing the user's
+   forms as they wrote them: in :crisp-language and lower case, so (- n 1) rather than
+   (- CRISP-LANGUAGE::N 1)."
+  (let ((*package* (or (find-package :crisp-language) *package*))
+        (*print-case* :downcase))
+    (error "~a" (apply #'format nil control args))))
+
+(defun %227-names-a-call-p (x)
+  "Endeavour 227.  True when X, the FIRST element of a list of ids, names something callable -- a Lisp
+   function or macro, a special operator, a Crisp analyzed form or builtin, or a def-function -- rather
+   than a value.  It is how (when-thread-is (- n 1) ...) is told from per-dimension ids (x 5): the
+   former is a computed one-id that needs a list of its own, ((- n 1))."
+  (and (symbolp x) x (not (keywordp x))
+       (or (fboundp x)
+           (special-operator-p x)
+           (nth-value 1 (gethash x *expression-analyzers*))
+           (nth-value 1 (gethash x *function-table*)))
+       t))
+
+(defun %227-election-ids (form-name ids body)
+  "Endeavour 227.  Parses the id argument IDS of the election FORM-NAME (a string, for messages), whose
+   body is BODY.  Returns (VALUES :ONE id) for one id -- an atom, or a one-element list ((- n 1)) --
+   or (VALUES :PER-DIM ids) for a list of 2 or 3 per-dimension ids.  Refuses: no ids or more than three;
+   a list headed by a function name (a bare computed id, which would read as several ids); and the
+   pre-227 flat spelling (when-thread-is 3 2 ...), spotted as a body that starts with an integer."
+  (cond
+    ((null ids)
+     (%227-fail "~a takes 1 to 3 ids: an id (or a computed id in a list of its own, ((- n 1))) for one id, or a list of 2 or 3 for one id per dimension, (x y) or (x y z).  Got ()."
+                form-name))
+    ((atom ids)
+     (when (and (consp body) (integerp (first body)))
+       (let ((all (cons ids (loop for b in body while (integerp b) collect b))))
+         (%227-fail "~a takes several ids as one list: write (~a (~{~s~^ ~}) ...), not (~a ~{~s~^ ~} ...).  One id per dimension goes in a list; a single id (the linear id) is written bare."
+                    form-name form-name all form-name all)))
+     (log:debug "227: ~a one id ~s" form-name ids)
+     (values :one ids))
+    ((%227-names-a-call-p (first ids))
+     (%227-fail "~a: ~s would read as ~d per-dimension ids, because a list of ids gives one id per dimension, and ~s names a function.  A computed id goes in a list of its own: (~a (~s) ...)."
+                form-name ids (length ids) (first ids) form-name ids))
+    ((= (length ids) 1)
+     (log:debug "227: ~a one id ~s (listed)" form-name (first ids))
+     (values :one (first ids)))
+    ((<= 2 (length ids) 3)
+     (log:debug "227: ~a per-dimension ids ~s" form-name ids)
+     (values :per-dim ids))
+    (t
+     (%227-fail "~a takes 1 to 3 ids (a launch has at most three dimensions), got ~d: ~s."
+                form-name (length ids) ids))))
+
+(defun %227-warp-lane-id (lane)
+  "Endeavour 227.  The lane expression of (when-thread-in-warp-is LANE ...): an atom, or the one element
+   of a one-element list (a computed lane in a list of its own, ((- n 1))).  Lanes are numbered in one
+   dimension, so a longer list is refused."
+  (cond ((atom lane) lane)
+        ((= (length lane) 1) (first lane))
+        (t (%227-fail "when-thread-in-warp-is: a warp lane is a single id, got ~s.  Lanes are numbered in one dimension, so there are no per-dimension ids; a computed lane goes in a list of its own, ((- n 1))."
+                      lane))))
+
+(defun %227-local-coordinates-test (ids)
+  "Endeavour 227.  The condition for (when-thread-in-group-is (x y [z]) ...): the LINEAR local id equals
+   the coordinates' linear index x + lsx*(y + lsy*z), with x and y range-checked so an out-of-range
+   coordinate cannot alias another thread.  Never a comparison against (get-local-id d): BUG 079."
+  (destructuring-bind (x y &optional z) ids
+    `(and (< (to-ulong ,x) (get-local-work-size 0))
+          (< (to-ulong ,y) (get-local-work-size 1))
+          (= (get-local-linear-id)
+             (+ (to-ulong ,x)
+                (* (get-local-work-size 0)
+                   ,(if z
+                        `(+ (to-ulong ,y) (* (get-local-work-size 1) (to-ulong ,z)))
+                        `(to-ulong ,y))))))))
+
+(defun %227-linear-group-id-form ()
+  "Endeavour 227.  The linear workgroup id, wg0 + ng0*(wg1 + ng1*wg2), as a ulong form.  Shared by
+   when-group-is (one id) and when-is-last-workgroup ((wg) binding)."
+  '(+ (get-workgroup-id 0)
+      (* (get-num-groups 0)
+         (+ (get-workgroup-id 1)
+            (* (get-num-groups 1) (get-workgroup-id 2))))))
+
+(defun %227-check-last-workgroup-bindings (bindings)
+  "Endeavour 227.  Refuses a when-is-last-workgroup BINDINGS that is not () or a list of 1 to 3 names."
+  (unless (listp bindings)
+    (%227-fail "when-is-last-workgroup names its bindings in a list: write (when-is-last-workgroup (~s) ...) to bind the elected workgroup's linear id, or () to bind nothing."
+               bindings))
+  (unless (and (<= (length bindings) 3)
+               (every (lambda (b) (and (symbolp b) b (not (keywordp b)))) bindings))
+    (%227-fail "when-is-last-workgroup takes () or a list of 1 to 3 names -- (wg) for the elected workgroup's linear id, (gx gy) or (gx gy gz) for its per-dimension ids -- got ~s."
+               bindings))
+  t)
+
+(defun %227-last-workgroup-body (bindings body)
+  "Endeavour 227.  BODY of when-is-last-workgroup with BINDINGS bound to the elected group's ids: none,
+   (wg) its linear id, or (gx gy [gz]) its (get-workgroup-id d)."
+  (cond ((null bindings) `(progn ,@body))
+        ((= (length bindings) 1)
+         `(let ((,(first bindings) ,(%227-linear-group-id-form))) ,@body))
+        (t
+         `(let ,(loop for b in bindings for d from 0 collect `(,b (get-workgroup-id ,d)))
+            ,@body))))
 
 (defmacro when-thread-in-warp-is (lane &body body)
   "Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  LANE is one id (lanes are
