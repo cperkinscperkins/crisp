@@ -1,0 +1,42 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 222 222 444 3
+;; SKIP-WITH[--differentiate]: "reads launch geometry; no differentiable value"
+;;
+;; Endeavour 227 -- BUG 173 regression: a 3-D launch must keep its z axis in BOTH hoisters.
+;;
+;; A 4 x 4 x 4 launch in 2 x 2 x 2 workgroups.  Global thread 0 writes the launch geometry the
+;; kernel actually received, one axis per decimal digit (100*z + 10*y + x):
+;;
+;;   out[0] = local work size      -> 222
+;;   out[1] = number of workgroups -> 222
+;;   out[2] = global work size     -> 444
+;;   out[3] keeps the harness pre-fill (3).
+;;
+;; What the bug produced (plan/bugs.md BUG 173):
+;;   L0   : zeKernelSetGroupSize(.., 2, 2, 1), groupCount {2, 2, 4}  -> 122 422 444
+;;   CUDA : block (2, 2, 1), grid (2, 2, 1)                          -> 122 122 144
+;;
+;; The election is a plain (when ..) on the linear global id, NOT when-thread-is, so this spec
+;; does not depend on how endeavour 227 settles the when-thread-is spelling.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel launch_shape_3d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (4 4 4))
+           (local-size  :set-to (2 2 2)))
+  (when (= (get-global-linear-id) (to-ulong 0))
+    (set! (~ out 0) (to-float (+ (* 100 (to-int (get-local-work-size 2)))
+                                 (* 10 (to-int (get-local-work-size 1)))
+                                 (to-int (get-local-work-size 0)))))
+    (set! (~ out 1) (to-float (+ (* 100 (to-int (get-num-groups 2)))
+                                 (* 10 (to-int (get-num-groups 1)))
+                                 (to-int (get-num-groups 0)))))
+    (set! (~ out 2) (to-float (+ (* 100 (to-int (get-global-work-size 2)))
+                                 (* 10 (to-int (get-global-work-size 1)))
+                                 (to-int (get-global-work-size 0)))))))

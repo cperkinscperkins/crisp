@@ -77,6 +77,12 @@ NEXT  (housekeeping-oct)
      ... We should expose `clz` too." 
      Might need some refinement: integers only. overflow? edge cases? compile-time use. 
 - - [ ] as-bits -- Making as-bits work, with a spec and a doc entry, is a 1.0 item worth more than the whole packing section
+- - [ ] More Colab Notebooks. Linked from crisp-gpu.org, and maybe README.md and INSTALL.md ? 
+- - [ ] Audit design docs. Make sure every feature working.
+- - [ ] bugs.md  
+- - [ ] Rerun all benchmarks?
+- - [ ] Audit all links (from site and via repo) to make sure they are up-to-date
+- - - [ ] ["Contributing"](https://crisp-gpu.org/CONTRIBUTING/) needs work.
 
 
 
