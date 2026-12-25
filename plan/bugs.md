@@ -4941,7 +4941,15 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         forward-compatibility policy goes with it.  Repro: put_temp_files_here/sa-probe/d.crisp.
         Repro: put_temp_files_here/declare-probe/typo.crisp, let.crisp, f-*.crisp / k-*.crisp.
 
-[ ] 173 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+[x] 173 FIXED (endeavour 227, 2026-12-24) -- 3-D LAUNCHES LOSE THE Z DIMENSION IN BOTH HOISTERS (L0 drops local z; CUDA drops z entirely).
+        FIX: both hoisters read the third :set-to element.  L0 (src/hoist-l0/main.lisp):
+        zeKernelSetGroupSize gets local z; every z group count divides by local z (or the third
+        :tile-shape extent); the geometry block emits wg_size_z only for a 3-D workgroup, so 1-D / 2-D
+        host files are byte-identical.  CUDA (src/hoist-cuda/main.lisp): block z in the launch, gridZ from
+        a third :set-to / :derive-from dim, block z in the :strided occupancy block size.  Hoist corpus
+        (766 specs, L0 + CUDA): only 3-D kernels changed.  BMG metal: 227/01 222 222 444 3, 227/02
+        64 33 18 3.  H100 metal (2026-12-24): the same values; 193/52 and all of 227 pass.  Not touched: the
+        --hoist-kernel=source launch cross-check still compares two block axes.
         Found 2026-12-03 writing tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp:
             (global-size :set-to (4 4 4)) (local-size :set-to (2 2 2))
         L0   : zeKernelSetGroupSize(kernel, 2, 2, 1);  groupCount = { (4+1)/2, (4+1)/2, 4 }
@@ -4958,7 +4966,11 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Repro: tests/spec/193-logging-output/52-when-thread-is-3d-metal.crisp (--hoist=l0 / =cuda, read
         the launch lines in the generated .cpp / .cu).
 
-[ ] 174 A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+[x] 174 FIXED (endeavour 227, 2026-12-24) -- A QUOTED :set-to LIST CRASHES BOTH HOISTERS ("The value QUOTE is not of type REAL").
+        FIX: the compiler normalises it.  %227-unquote-set-to (overlay, for src/analysis/core.lisp) strips
+        the quote from a global-size / local-size / num-groups :set-to as the declarations enter
+        internal-def-function, so nothing downstream sees QUOTE.  Repro (193/51 quoted) now hoists for L0
+        and CUDA; its L0 host code is identical to the unquoted spelling's.
         Found 2026-12-03:  (global-size :set-to '(16 8)) (local-size :set-to '(8 4))
         compiles (rc=0) -- tests/spec/109-tile-stride-hardware-stride/11-hw-workgroup-idx-2d.crisp uses
         this spelling and is green because it never hoists -- but --hoist=l0 and --hoist=cuda die with
@@ -5725,3 +5737,23 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Used by %ad-check-unresolved-primals and %225-plan-top-level-replay.
         CHECKED: 226/05 PASSES on BMG (xs, rs, w, bias, v all within 2.2e-5); unit 398/398; full CI-style
         --differentiate 1998/1998.  The top-level variant is fixed by the same change but not separately probed.
+
+[ ] 214 grid-reduce! IN A 2-D / 3-D LAUNCH GIVES THE WRONG SUM (IT COUNTS ONLY THE X DIMENSION'S WORKGROUPS).
+        Found 2026-12-24 (endeavour 227, while sharing the last-man ticket with when-is-last-workgroup).
+        MEASURED on the BMG: global (16 16), local (8 8) = 2x2 workgroups, every thread contributes 1.0,
+        default (last-man) strategy: out = 128, expected 256.
+        OBSERVED IN THE CODE (src/analysis/ops.lisp): the three last-man lowerings
+        (%fused-grid-reduce-last-man-form, %fused-grid-reduce-dependent-form, %grid-reduce-last-man-expand)
+        pass (get-num-groups 0) as the ticket's workgroup total, index the partials by (get-workgroup-id 0),
+        size-check them against (get-num-groups 0), and sum (get-num-groups 0) partials.  Other lowerings write
+        a return-vec slot per (get-workgroup-id 0) too.  Nothing refuses a multi-dimensional launch.
+        LIKELY MECHANISM (hypothesis, consistent with 128): the 2nd workgroup to arrive draws ticket 1 =
+        ng0 - 1 and is elected; it sums 2 partial slots (workgroups that share an x id write the same slot) and
+        resets the counter; the remaining two workgroups then elect again and rewrite out.
+        LIKELY FIX: use the linear workgroup id (the +193-die-id-forms+ / %227-linear-group-id-form shape) and
+        (get-total-groups) wherever these lowerings use dimension 0.  when-is-last-workgroup already counts the
+        total.  Stop-gap: refuse a 2-D / 3-D launch with a clear error.  Also check :atomic / :cas (no partials,
+        probably fine) and the --differentiate VJP.
+        Probe: put_temp_files_here/227/probe214/99-probe-214-grid-reduce-2d.crisp (run it from a spec dir).
+        ALSO SEEN (separate issue): (grid-reduce! #'+ 1.0 0.0 out) with a LITERAL value fails with
+        ":local-scratch-vec is required"; the same call with the value bound in a let first compiles.

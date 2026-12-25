@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "its bindings in a list"
+;;
+;; Endeavour 227 -- when-is-last-workgroup BINDS the elected group's ids; it does not compare
+;; them.  Its first argument is therefore always a list of names, () for none, (wg) for one,
+;; (gx gy) per dimension.  A bare symbol is refused (it would otherwise read as the first body form).
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_last_bare (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (when-is-last-workgroup wg
+    (set! (~ out 0) (to-float wg))))

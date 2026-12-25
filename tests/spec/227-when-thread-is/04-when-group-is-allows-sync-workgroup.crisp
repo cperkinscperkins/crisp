@@ -1,0 +1,27 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-WITH[--ir-target=ptx]
+;; SKIP-WITH[--differentiate]: "elects a workgroup by id; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- sync-workgroup INSIDE when-group-is compiles.
+;;
+;; when-thread-is and when-thread-in-group-is refuse a sync-workgroup in their body: one thread
+;; arrives, the rest of the workgroup never does.  when-group-is is different -- it elects a
+;; WHOLE workgroup, so every thread of that group reaches the barrier together.  The divergence
+;; check must see it as workgroup-uniform, not as a divergent branch.
+;;
+;; The elected group stages its four values through workgroup scratch and reverses them, which
+;; is only correct because of the barrier.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel group_reverse (in &out out)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (let ((stage (make-scratch-vector float :match-workgroup-size)))
+    (when-group-is 2
+      (set! (~ stage (get-local-linear-id)) (~ in (get-local-linear-id)))
+      (sync-workgroup)
+      (set! (~ out (get-local-linear-id))
+            (~ stage (- (to-ulong 3) (get-local-linear-id)))))))

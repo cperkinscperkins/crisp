@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 100 101 102 103
+;; SKIP-WITH[--differentiate]: "elects a workgroup by coordinate; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- when-group-is with per-dimension group ids, one of them a variable:
+;;
+;;   (when-group-is (gx gy) body...)   =>   body runs in every thread of workgroup (gx, gy)
+;;
+;; A 4 x 4 launch in 2 x 2 workgroups.  gx = in[1] = 1, gy = 0: group (1, 0).  Each of its four
+;; threads writes 100*wg0 + 10*wg1 + local linear id into out[local linear id]: 100 101 102 103.
+;; The transposed group (0, 1) would write 10 11 12 13; electing every group races four groups
+;; into the same slots.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_group_2d (in &out out)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :set-to (4 4))
+           (local-size  :set-to (2 2)))
+  (let ((gx (to-ulong (truncate (~ in 1)))))
+    (when-group-is (gx 0)
+      (set! (~ out (get-local-linear-id))
+            (to-float (+ (* 100 (to-int (get-workgroup-id 0)))
+                         (* 10 (to-int (get-workgroup-id 1)))
+                         (to-int (get-local-linear-id))))))))

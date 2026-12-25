@@ -117,10 +117,10 @@ unroll,115,implemented
 grid-level / workgroup-level,116,implemented
 For Static Analysis,117,not implemented
 Control Flow,118,implemented
-when-thread-is / abs-when-thread-is,119,partially implemented
-when-thread-in-group-is / when-group-is,120,not implemented
+when-thread-is,119,implemented
+when-thread-in-group-is / when-group-is,120,implemented
 when-thread-in-warp-is,121,implemented
-when-is-last-workgroup,122,not implemented
+when-is-last-workgroup,122,implemented
 Hoisting and Enqueing a Kernel,123,partially implemented
 global-size / local-size,124,implemented
 :msg,125,not implemented
@@ -453,4 +453,4 @@ max-pool,451,not implemented
 Average Pool,452,not implemented
 ReLU,453,not implemented
 Acknowledgements,454,implemented
-SUMMARY (Total: 454),Impl: 371 (81.7%),Not Impl: 72 (15.9%) | Part: 11 (2.4%)
+SUMMARY (Total: 454),Impl: 374 (82.4%),Not Impl: 70 (15.4%) | Part: 10 (2.2%)

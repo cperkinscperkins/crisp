@@ -193,6 +193,16 @@ well supported inside the MMA paths.
 - No recursion, no `while`.
 - A collective gated on a warp: write `(when (= (warp-id) 0u) ...)`.  A `wid` computed from the local id
   is the same number, but the compiler cannot prove it warp-uniform and refuses the shuffle inside.
+- **Electing threads** (chapter 13): `when-thread-is` (one thread of the launch), `when-thread-in-group-is`
+  (that thread of every workgroup), `when-group-is` (every thread of one workgroup), `when-thread-in-warp-is`
+  (that lane of every warp), `when-is-last-workgroup` (every thread of the workgroup that arrives last).
+  Ids: an atom is ONE id, the linear id -- `(when-thread-is 0 ...)`, `(when-thread-is n ...)`; a list of 2 or
+  3 is one per dimension -- `(when-thread-is (9 5) ...)`.  A computed single id goes in a list of its own,
+  `(when-thread-is ((- n 1)) ...)`: bare, `(- n 1)` would be three ids, and is refused.  The linear id is
+  workgroup-major (it is the row-major index only in 1-D).  `when-is-last-workgroup` takes BINDINGS:
+  `(when-is-last-workgroup () ...)`, `(when-is-last-workgroup (wg) ...)`; everything every workgroup wrote
+  before it is visible in its body, and a `sync-workgroup` there is fine.  So is one in `when-group-is`
+  with literal ids; in a single-thread election it is refused.
 
 ---
 

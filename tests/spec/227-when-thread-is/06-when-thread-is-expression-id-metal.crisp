@@ -1,0 +1,29 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 121 1 2 3
+;; SKIP-WITH[--differentiate]: "elects a thread by id; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- spelling C: a COMPUTED 1-D id is wrapped in its own list.
+;;
+;;   (when-thread-is ((+ a b)) body...)   =>   one id, the value of (+ a b)
+;;
+;; Written bare, (when-thread-is (+ a b) ...) would read as three per-dimension ids (+, a, b);
+;; errors/01 pins the message that says to wrap it.
+;;
+;; in[3] + 6 = 9: 16 threads in four workgroups of 4, so global thread 9 is local thread 1 of
+;; workgroup 2.  It writes 100 + 10*group + local id = 121 into out[0].
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_by_expression (in &out out)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (when-thread-is ((+ (to-ulong (truncate (~ in 3))) (to-ulong 6)))
+    (set! (~ out 0) (to-float (+ 100
+                                 (* 10 (to-int (get-workgroup-id 0)))
+                                 (to-int (get-local-linear-id)))))))

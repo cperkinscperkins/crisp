@@ -1,0 +1,35 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 31 131 231 331
+;; SKIP-WITH[--differentiate]: "elects a thread by coordinate; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- when-thread-in-group-is with per-dimension LOCAL ids:
+;;
+;;   (when-thread-in-group-is (x y) body...)   =>   body runs in the thread at local (x, y) of EVERY
+;;                                                  workgroup
+;;
+;; An 8 x 4 launch in 4 x 2 workgroups: four groups, (0,0) (1,0) (0,1) (1,1).  In each, the thread at
+;; local (3, 1) writes 100*g + 10*x + y into out[g], g = the group's linear index (wg0 + 2*wg1), so
+;; 31 131 231 331 says every group elected exactly local (3, 1).  Transposed, (1, 3) does not exist
+;; (local y < 2), and the pre-fill 0 1 2 3 survives.
+;;
+;; BUG 079 WATCH: a comparison against (get-local-id 0) is unreliable on SPIR-V (never taken, and
+;; context-dependent).  The body deliberately reads only per-dimension ids -- not
+;; get-local-linear-id, which is what hid 079 in 175/07 -- so an implementation that compares
+;; (get-local-id d) directly should show it here.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_in_each_group_2d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (8 4))
+           (local-size  :set-to (4 2)))
+  (when-thread-in-group-is (3 1)
+    (set! (~ out (+ (to-int (get-workgroup-id 0)) (* 2 (to-int (get-workgroup-id 1)))))
+          (to-float (+ (* 100 (+ (to-int (get-workgroup-id 0)) (* 2 (to-int (get-workgroup-id 1)))))
+                       (* 10 (to-int (get-local-id 0)))
+                       (to-int (get-local-id 1)))))))

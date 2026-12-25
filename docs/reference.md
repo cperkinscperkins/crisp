@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-21T06:22:00.840733Z
+Generated on 2026-12-24T18:55:23.624325Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -2242,10 +2242,17 @@ Generated on 2026-12-21T06:22:00.840733Z
 
 
 ---
+### DEFUN `%227-UNQUOTE-SET-TO`
+- **Args**: `(DECL)`
+
+  > BUG 174.  DECL with a quoted :set-to -- (local-size :set-to '(16 8)), read as (QUOTE (16 8)) --  >    replaced by the list itself, when DECL is a global-size / local-size / num-groups declaration;  >    anything else unchanged.  The analysis accepted the quote, but both hoisters crashed on it ('The value  >    QUOTE is not of type REAL'); normalised here, once, nothing downstream ever sees it.
+
+
+---
 ### DEFUN `INTERNAL-DEF-FUNCTION`
 - **Args**: `(NAME PARAMS DECLARATIONS BODY LOCATION)`
 
-  > Endeavor 152: binds *current-kernel-cluster-dims* and *current-kernel-is-backward* around the  >    body analysis.  Otherwise identical to the Phase 2 definition.  >    Endeavour 182: also binds *analyzing-function*, so a stream loop is attributed to the function it is  >    in (*stream-functions*), and records an entry point's (occupancy-target ...).  >    BUG 135: records the kernel's register budgets.  Endeavour 206: refuses a microfloat block at the  >    kernel boundary.
+  > Endeavor 152: binds *current-kernel-cluster-dims* and *current-kernel-is-backward* around the  >    body analysis.  Otherwise identical to the Phase 2 definition.  >    Endeavour 182: also binds *analyzing-function*, so a stream loop is attributed to the function it is  >    in (*stream-functions*), and records an entry point's (occupancy-target ...).  >    BUG 135: records the kernel's register budgets.  Endeavour 206: refuses a microfloat block at the  >    kernel boundary.  >    BUG 174: a quoted dispatch :set-to ('(16 8)) is unquoted first (%227-unquote-set-to).
 
 
 ---
@@ -3163,6 +3170,13 @@ Generated on 2026-12-21T06:22:00.840733Z
 - **Args**: `(STRATEGY CLAUSES RWG)`
 
   > :atomic / :cas -- ONE fused workgroup reduction of every clause, then one leader thread applying each  >    clause's hardware atomic (:atomic) or CAS loop (:cas) to its return cell.  :atomic refuses an operator  >    with no native atomic.
+
+
+---
+### DEFUN `%LAST-WORKGROUP-TICKET-FORM`
+- **Args**: `(COUNTER FLAG TOTAL-GROUPS)`
+
+  > Endeavour 227.  The 'last workgroup standing' ticket, run by thread 0 of each workgroup: draw a ticket  >    from the global COUNTER cell and set the local FLAG cell to 1u when it is the last one, TOTAL-GROUPS  >    minus 1 (a uint form), else 0u.  atomic-add! yields the value BEFORE the addition, so exactly one  >    workgroup in the grid draws TOTAL-GROUPS - 1 (verified on hardware, not assumed).  Shared by  >    grid-reduce!'s three last-man lowerings and when-is-last-workgroup -- one copy of the subtle part.
 
 
 ---
@@ -11190,9 +11204,10 @@ Generated on 2026-12-21T06:22:00.840733Z
 ---
 ### DEFUN `%CUDA-EMIT-STRIDED-GRID`
 - **Args**: `(STREAM BLOCK-X BLOCK-Y OCCUPANCY DERIVE-FROM
-              DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS)`
+              DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS &OPTIONAL
+              (BLOCK-Z 1))`
 
-  > :strategy :strided -- a grid of max occupancy (cuOccupancyMaxActiveBlocksPerMultiprocessor x SMs),  >    optionally derated by :occupancy.  COMPUTE-UNITS, from the hardware profile, replaces the device  >    SM query when set.
+  > :strategy :strided -- a grid of max occupancy (cuOccupancyMaxActiveBlocksPerMultiprocessor x SMs),  >    optionally derated by :occupancy.  COMPUTE-UNITS, from the hardware profile, replaces the device  >    SM query when set.  BLOCK-Z (227, BUG 173) counts in the block size.
 
 
 ---
@@ -11205,9 +11220,9 @@ Generated on 2026-12-21T06:22:00.840733Z
 ---
 ### DEFUN `%CUDA-EMIT-EXACT-GRID`
 - **Args**: `(STREAM DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE BLOCK-X
-              BLOCK-Y)`
+              BLOCK-Y &OPTIONAL (BLOCK-Z 1))`
 
-  > :strategy :exact with :derive-from -- ceil(extent / tile) per axis: from a tensor's length, or from up  >    to two scalar parameters.  The tile is :tile-shape when declared, else the block.
+  > :strategy :exact with :derive-from -- ceil(extent / tile) per axis: from a tensor's length, or from up  >    to three scalar parameters.  The tile is :tile-shape when declared, else the block.  >    227 (BUG 173): the third axis used to be dropped (gridZ = 1).
 
 
 ---
@@ -11219,14 +11234,14 @@ Generated on 2026-12-21T06:22:00.840733Z
 
 ---
 ### DEFUN `%CUDA-EMIT-DIMS-GRID`
-- **Args**: `(STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y)`
+- **Args**: `(STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y &OPTIONAL (BLOCK-Z 1))`
 
-  > :set-to LIST, or :derive-from a list of SCALAR parameters -- a 2-D grid, each axis ceil(dim / block)  >    where a dim is an integer or a parameter.
+  > :set-to LIST, or :derive-from a list of SCALAR parameters -- a 1-3-D grid, each axis ceil(dim / block)  >    where a dim is an integer or a parameter.  227 (BUG 173): the z axis used to be dropped (gridZ = 1).
 
 
 ---
 ### DEFUN `%CUDA-EMIT-LAUNCH-LAMBDA`
-- **Args**: `(STREAM BLOCK-X BLOCK-Y SHARED-BYTES)`
+- **Args**: `(STREAM BLOCK-X BLOCK-Y SHARED-BYTES &OPTIONAL (BLOCK-Z 1))`
 
   > The launch itself: an `_crisp_launch` lambda over the final gridX/gridY/gridZ, called once for the  >    correctness readback that follows.  emit-launch anchors its cluster-grid fix-up on this lambda's  >    first line, so it must stay the first thing after ALL grid computation.  (The lambda also served  >    the --mma-bench timed relaunch loop, retired 2026-10-16.)  >   >    BUG 135: a failed launch is fatal.  The lambda returns the result and CUDA_CHECK ends the program.  >    It used to print to stderr and carry on, so the harness reported success and compared buffers  >    nothing had written.  cuCtxSynchronize does not report a launch that never happened.
 
@@ -11635,9 +11650,9 @@ Generated on 2026-12-21T06:22:00.840733Z
 ### DEFUN `%L0-EMIT-GROUP-COUNT`
 - **Args**: `(STREAM IS-STRIDED IS-INTERLEAVED IS-EXACT IS-ONE-THREAD-PER
               DISPATCH-DECL SET-TO DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE
-              LOCAL-X LOCAL-Y)`
+              LOCAL-X LOCAL-Y &OPTIONAL (LOCAL-Z 1))`
 
-  > Emit group count logic for ze_group_count_t groupCount.  >   >    Endeavor 143: when :tile-shape is present on a :strided or :exact kernel, the grid is  >    the rank-N tile grid (see %l0-emit-tile-grid-group-count) regardless of strategy —  >    :tile-shape now determines grid SHAPE, :strategy only sizing policy along it.  The  >    bare :strided path (no tile-shape, e.g. 1-D vector grid-stride) keeps occupancy sizing  >    but corrects the hardware-thread/work-item units error described in the overlay notes.
+  > Emit group count logic for ze_group_count_t groupCount.  >   >    Endeavour 227 (BUG 173): LOCAL-Z is the workgroup's z extent.  Every z group count divides by it,  >    as x and y divide by theirs; it used to pass the global z through as the group count.  >   >    Endeavor 143: when :tile-shape is present on a :strided or :exact kernel, the grid is  >    the rank-N tile grid (see %l0-emit-tile-grid-group-count) regardless of strategy —  >    :tile-shape now determines grid SHAPE, :strategy only sizing policy along it.  The  >    bare :strided path (no tile-shape, e.g. 1-D vector grid-stride) keeps occupancy sizing  >    but corrects the hardware-thread/work-item units error described in the overlay notes.
 
 
 ---
@@ -13316,24 +13331,93 @@ Generated on 2026-12-21T06:22:00.840733Z
 
 
 ---
+### DEFUN `%227-FAIL`
+- **Args**: `(CONTROL &REST ARGS)`
+
+  > Endeavour 227.  Signals an error whose message is CONTROL formatted with ARGS, printing the user's  >    forms as they wrote them: in :crisp-language and lower case, so (- n 1) rather than  >    (- CRISP-LANGUAGE::N 1).
+
+
+---
+### DEFUN `%227-NAMES-A-CALL-P`
+- **Args**: `(X)`
+
+  > Endeavour 227.  True when X, the FIRST element of a list of ids, names something callable -- a Lisp  >    function or macro, a special operator, a Crisp analyzed form or builtin, or a def-function -- rather  >    than a value.  It is how (when-thread-is (- n 1) ...) is told from per-dimension ids (x 5): the  >    former is a computed one-id that needs a list of its own, ((- n 1)).
+
+
+---
+### DEFUN `%227-ELECTION-IDS`
+- **Args**: `(FORM-NAME IDS BODY)`
+
+  > Endeavour 227.  Parses the id argument IDS of the election FORM-NAME (a string, for messages), whose  >    body is BODY.  Returns (VALUES :ONE id) for one id -- an atom, or a one-element list ((- n 1)) --  >    or (VALUES :PER-DIM ids) for a list of 2 or 3 per-dimension ids.  Refuses: no ids or more than three;  >    a list headed by a function name (a bare computed id, which would read as several ids); and the  >    pre-227 flat spelling (when-thread-is 3 2 ...), spotted as a body that starts with an integer.
+
+
+---
+### DEFUN `%227-WARP-LANE-ID`
+- **Args**: `(LANE)`
+
+  > Endeavour 227.  The lane expression of (when-thread-in-warp-is LANE ...): an atom, or the one element  >    of a one-element list (a computed lane in a list of its own, ((- n 1))).  Lanes are numbered in one  >    dimension, so a longer list is refused.
+
+
+---
+### DEFUN `%227-LOCAL-COORDINATES-TEST`
+- **Args**: `(IDS)`
+
+  > Endeavour 227.  The condition for (when-thread-in-group-is (x y [z]) ...): the LINEAR local id equals  >    the coordinates' linear index x + lsx*(y + lsy*z), with x and y range-checked so an out-of-range  >    coordinate cannot alias another thread.  Never a comparison against (get-local-id d): BUG 079.
+
+
+---
+### DEFUN `%227-LINEAR-GROUP-ID-FORM`
+
+  > Endeavour 227.  The linear workgroup id, wg0 + ng0*(wg1 + ng1*wg2), as a ulong form.  Shared by  >    when-group-is (one id) and when-is-last-workgroup ((wg) binding).
+
+
+---
+### DEFUN `%227-CHECK-LAST-WORKGROUP-BINDINGS`
+- **Args**: `(BINDINGS)`
+
+  > Endeavour 227.  Refuses a when-is-last-workgroup BINDINGS that is not () or a list of 1 to 3 names.
+
+
+---
+### DEFUN `%227-LAST-WORKGROUP-BODY`
+- **Args**: `(BINDINGS BODY)`
+
+  > Endeavour 227.  BODY of when-is-last-workgroup with BINDINGS bound to the elected group's ids: none,  >    (wg) its linear id, or (gx gy [gz]) its (get-workgroup-id d).
+
+
+---
 ### DEFMACRO `WHEN-THREAD-IN-WARP-IS`
 - **Args**: `(LANE &BODY BODY)`
 
-  > Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  >    A warp collective in BODY is refused: only one lane arrives.  See spec 06, errors/04.
+  > Runs BODY only in lane LANE of EVERY warp -- a per-WARP election.  LANE is one id (lanes are  >    numbered in one dimension): an atom, or a computed lane in a list of its own, ((- n 1)).  >    A warp collective in BODY is refused: only one lane arrives.  See 175 spec 06, errors/04.
 
 
 ---
 ### DEFMACRO `WHEN-THREAD-IN-GROUP-IS`
-- **Args**: `(ID &BODY BODY)`
+- **Args**: `(IDS &BODY BODY)`
 
-  > Runs BODY only in thread ID of the workgroup -- a per-WORKGROUP election.  >    Per ideal_001.md this is an implicit (when (= someId (get-local-id 0)) ...).  >    sync-workgroup in BODY is refused: only one thread arrives.  See spec 07, errors/03.
+  > Runs BODY only in the given thread of EVERY workgroup -- a per-WORKGROUP election.  >    (when-thread-in-group-is id ...) compares the LINEAR local id (get-local-linear-id);  >    (when-thread-in-group-is (x y) ...) and (x y z) name the thread's local coordinates.  >    sync-workgroup in BODY is refused: only one thread arrives.  See 175 spec 07, errors/03.
+
+
+---
+### DEFMACRO `WHEN-GROUP-IS`
+- **Args**: `(IDS &BODY BODY)`
+
+  > Runs BODY in EVERY thread of the given workgroup -- a per-LAUNCH election of a whole workgroup.  >    (when-group-is id ...) compares the LINEAR group id, wg0 + ng0*(wg1 + ng1*wg2);  >    (when-group-is (x y) ...) and (x y z) name the group's coordinates (get-workgroup-id d).  >    Every thread of the elected group enters, so a sync-workgroup in BODY is legal -- as long as the  >    ids are workgroup-uniform (literals, or values the compiler can prove uniform).  227 specs 03, 04, 09.
 
 
 ---
 ### DEFMACRO `WHEN-THREAD-IS`
-- **Args**: `(&REST IDS-AND-BODY)`
+- **Args**: `(IDS &BODY BODY)`
 
-  > Runs BODY only in the thread whose global id (relative to the global offset) is the given one --  >    a per-LAUNCH election.  (when-thread-is id body...) compares the linear global id;  >    (when-thread-is x y body...) and (when-thread-is x y z body...) compare each dimension.  >    The ids must be literal integers.  sync-workgroup in BODY is refused (divergent).
+  > Runs BODY only in the given thread of the whole launch -- a per-LAUNCH election.  >    (when-thread-is id ...) compares the LINEAR global id (get-global-linear-id: workgroup-major,  >    flat_wg * lws_total + flat_lid, so it equals the row-major index only in 1-D);  >    (when-thread-is (x y) ...) and (x y z) compare each dimension's (get-global-id d).  >    Ids are any expressions; a computed one-id goes in a list of its own, ((- n 1)).  >    sync-workgroup in BODY is refused (divergent).  See 193 specs 50-52, 227 specs 05-07.
+
+
+---
+### DEFMACRO `WHEN-IS-LAST-WORKGROUP`
+- **Args**: `(BINDINGS &BODY BODY)`
+
+  > Runs BODY in every thread of the ONE workgroup that reaches this point LAST; every other workgroup  >    falls through and retires (ideal_001 "when-is-last-workgroup").  BINDINGS names the elected  >    group's ids: () for none, (wg) for its linear id, (gx gy) / (gx gy gz) per dimension.  >    Every thread's earlier writes are visible to the elected group (each thread fences, the group  >    barriers, thread 0 draws a ticket, the elected group fences again), so BODY can read what every  >    workgroup wrote.  A collective in BODY is legal: the whole elected group enters.  It is itself a  >    collective (it holds barriers), so it cannot sit under a thread-divergent condition.  >    The ticket is grid-reduce!'s last-man election (%last-workgroup-ticket-form); each call site  >    holds its own counter, which the elected group puts back to 0 for the next launch.  227 specs 20-23.
 
 
 ---

@@ -88,15 +88,19 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - (%NORMALIZE-DERIVE-FROM RAW)  hoist-cuda/main.lisp
 - - - - - - - (%CUDA-EMIT-TILE-GRID STREAM DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE CAN-STRIDE)  hoist-cuda/main.lisp
 - - - - - - - - (%CUDA-TENSOR-EXTENT-CPP-VAR SYM K)  hoist-cuda/main.lisp
-- - - - - - - (%CUDA-EMIT-STRIDED-GRID STREAM BLOCK-X BLOCK-Y OCCUPANCY DERIVE-FROM DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS)  hoist-cuda/main.lisp
+- - - - - - - (%CUDA-EMIT-STRIDED-GRID STREAM BLOCK-X BLOCK-Y OCCUPANCY DERIVE-FROM DERIVE-FROM-IS-TENSOR SHARED-BYTES COMPUTE-UNITS &OPTIONAL (BLOCK-Z
+                                                                                                                                                1))  hoist-cuda/main.lisp
 - - - - - - - - (%TENSOR-LENGTH-CPP-VAR SYM)  hoist-cuda/main.lisp
 - - - - - - - (%CUDA-EMIT-FIXED-GRID STREAM SET-TO BLOCK-X)  hoist-cuda/main.lisp
-- - - - - - - (%CUDA-EMIT-EXACT-GRID STREAM DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE BLOCK-X BLOCK-Y)  hoist-cuda/main.lisp
+- - - - - - - (%CUDA-EMIT-EXACT-GRID STREAM DERIVE-FROM DERIVE-FROM-IS-TENSOR TILE-SHAPE BLOCK-X BLOCK-Y &OPTIONAL (BLOCK-Z
+                                                                                                                    1))  hoist-cuda/main.lisp
 - - - - - - - - (%TENSOR-LENGTH-CPP-VAR SYM)  hoist-cuda/main.lisp [See above]
 - - - - - - - (%CUDA-EMIT-ONE-THREAD-PER-GRID STREAM DERIVE-FROM BLOCK-X)  hoist-cuda/main.lisp
 - - - - - - - - (%TENSOR-LENGTH-CPP-VAR SYM)  hoist-cuda/main.lisp [See above]
-- - - - - - - (%CUDA-EMIT-DIMS-GRID STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y)  hoist-cuda/main.lisp
-- - - - - - - (%CUDA-EMIT-LAUNCH-LAMBDA STREAM BLOCK-X BLOCK-Y SHARED-BYTES)  hoist-cuda/main.lisp
+- - - - - - - (%CUDA-EMIT-DIMS-GRID STREAM SET-TO DERIVE-FROM BLOCK-X BLOCK-Y &OPTIONAL (BLOCK-Z
+                                                                                         1))  hoist-cuda/main.lisp
+- - - - - - - (%CUDA-EMIT-LAUNCH-LAMBDA STREAM BLOCK-X BLOCK-Y SHARED-BYTES &OPTIONAL (BLOCK-Z
+                                                                                       1))  hoist-cuda/main.lisp
 - - - - - - (%CUDA-CLUSTER-GRID-FIXUP-STRING DISPATCH-INFO)  hoist-cuda/main.lisp
 - - - - - (EMIT-READBACK STREAM ALLOCATIONS)  hoist-cuda/main.lisp
 - - - - - - (%193-CUDA-EMIT-LOG-REPORT STREAM)  hoist-cuda/main.lisp
@@ -2573,6 +2577,14 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (SCAN-FORM (FORM CONS))  analysis/core.lisp [See above]
 - - (%225-FFT-EXCHANGE-LET XCH N BODY)  analysis/ops.lisp
 
+- (%227-LAST-WORKGROUP-BODY BINDINGS BODY)  macros.lisp
+
+- (%227-LINEAR-GROUP-ID-FORM)  macros.lisp
+
+- (%227-LOCAL-COORDINATES-TEST IDS)  macros.lisp
+
+- (%227-UNQUOTE-SET-TO DECL)  analysis/core.lisp
+
 - (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
 - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
 - - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
@@ -2585,7 +2597,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%ATOMIC-BINOP-EXPAND EXPR)  analysis/ops.lisp
 - - - (%ATOMIC-BINOP-PARTS EXPR)  analysis/ops.lisp [See above]
 - - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp
-- - - - (WHEN-THREAD-IS &REST IDS-AND-BODY)  macros.lisp
+- - - - (WHEN-THREAD-IS IDS &BODY BODY)  macros.lisp
+- - - - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp
+- - - - - - (%227-NAMES-A-CALL-P X)  macros.lisp
 - - - - (R-T-ASSERT TEST &REST ARGS)  macros.lisp
 
 - (%ANALYZE-ATOMIC-CAS-OK!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
@@ -2641,6 +2656,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp
 - - - - (%IMPLICIT-SCRATCH-ALLOC-FORM KEY ELEM-TYPE)  analysis/ops.lisp
 - - - - (WHEN-THREAD-IN-WARP-IS LANE &BODY BODY)  macros.lisp
+- - - - - (%227-WARP-LANE-ID LANE)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
 - - - - (COMPILER-NO-OP)  macros.lisp
 - - - (%FUSED-REDUCE-WORKGROUP-DEPENDENT-FORM EXPR &OPTIONAL ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - - - (%DEPENDENT-REDUCTION-VALIDATE FORM)  analysis/ops.lisp
@@ -3255,25 +3272,26 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%TYPE-EXTREME-SCALAR-INFO EXPR LOCATION)  analysis/ops.lisp [See above]
 - - - - - (%FLOAT-TYPE-EXTREME TYPE-SYM BITS)  analysis/ops.lisp [See above]
 - - - - (%TYPE-EXTREME-SCALAR-INFO EXPR LOCATION)  analysis/ops.lisp [See above]
-- - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp
+- - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp
+- - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (%GRID-REDUCE-CAS-EXPAND EXPR)  analysis/ops.lisp
 - - (%GRID-REDUCE-CAS-PARTS EXPR)  analysis/ops.lisp [See above]
 - - (%NOTE-REDUCTION-LAUNCH-INIT OP RETURN-CELL IDENTITY)  analysis/ops.lisp [See above]
-- - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (%GRID-REDUCE-LAST-MAN-EXPAND EXPR)  analysis/ops.lisp
 - - (%GRID-REDUCE-LAST-MAN-PARTS EXPR)  analysis/ops.lisp [See above]
 - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp [See above]
-- - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (%GRID-REDUCE-SECOND-STAGE-EXPAND EXPR)  analysis/ops.lisp
 - - (%GRID-REDUCE-SECOND-STAGE-PARTS EXPR)  analysis/ops.lisp [See above]
 - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp [See above]
-- - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (%HAS-EXPLICIT-N ARGS)  autodiff.lisp
@@ -3284,6 +3302,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (%KEYWORD-LITERAL-TYPE->ENUM TYPE)  templates.lisp
 - - (%ENUMERATIONS-CONTAINING-KEYWORD KW)  templates.lisp
+
+- (%LAST-WORKGROUP-TICKET-FORM COUNTER FLAG TOTAL-GROUPS)  analysis/ops.lisp
 
 - (%LLVM-CONST-INT-VALUE VAL)  codegen.lisp
 
@@ -4864,7 +4884,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%GRID-ATOMIC-OP-NAME FN)  analysis/ops.lisp [See above]
 - - - - - (%GRID-REDUCE-REFUSE FMT &REST ARGS)  analysis/ops.lisp [See above]
 - - - - - (%NOTE-REDUCTION-LAUNCH-INIT OP RETURN-CELL IDENTITY)  analysis/ops.lisp [See above]
-- - - - - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - - - - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - - - - (COMPILER-NO-OP)  macros.lisp [See above]
 - - - - (%FUSED-GRID-REDUCE-LAST-MAN-FORM CLAUSES REST RWG)  analysis/ops.lisp
 - - - - - (%IDENTITY-SCAN-TYPE FORM)  analysis/ops.lisp [See above]
@@ -4872,7 +4892,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp [See above]
 - - - - - (%IMPLICIT-SCRATCH-ALLOC-FORM KEY ELEM-TYPE)  analysis/ops.lisp [See above]
 - - - - - (%CLAUSE-KEY CLAUSE MIN-LEN KEY)  analysis/ops.lisp [See above]
-- - - - - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - - - - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - - - - (COMPILER-NO-OP)  macros.lisp [See above]
 - - - (%FUSED-GRID-REDUCE-DEPENDENT-FORM FORM)  analysis/ops.lisp
 - - - - (%DEPENDENT-REDUCTION-VALIDATE FORM)  analysis/ops.lisp [See above]
@@ -4880,7 +4900,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp [See above]
 - - - - (%IMPLICIT-SCRATCH-ALLOC-FORM KEY ELEM-TYPE)  analysis/ops.lisp [See above]
 - - - - (%CLAUSE-KEY CLAUSE MIN-LEN KEY)  analysis/ops.lisp [See above]
-- - - - (WHEN-THREAD-IN-GROUP-IS ID &BODY BODY)  macros.lisp [See above]
+- - - - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
 - - - - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (INITIALIZE-TEMPLATES)  templates.lisp
@@ -4950,7 +4970,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (PRINT-OBJECT (OBJ PARAMETER-DEF) STREAM) :COMMON-LISP  parameters.lisp
 
 - (R-T-OUTPUT-0 &REST ARGS)  macros.lisp
-- - (WHEN-THREAD-IS &REST IDS-AND-BODY)  macros.lisp [See above]
+- - (WHEN-THREAD-IS IDS &BODY BODY)  macros.lisp [See above]
 - - (R-T-OUTPUT &REST ARGS)  macros.lisp
 
 - (REDUCE-VEC &WHOLE FORM &REST ARGS)  analysis/ops.lisp
@@ -5287,6 +5307,15 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (VALIDATE-VEC-MVB-SUB-GRAD IR-PATH)  metadata-val.lisp
 
 - (VALIDATE-VEC-TRANSCENDENTAL-GRAD IR-PATH)  metadata-val.lisp
+
+- (WHEN-GROUP-IS IDS &BODY BODY)  macros.lisp
+- - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp [See above]
+
+- (WHEN-IS-LAST-WORKGROUP BINDINGS &BODY BODY)  macros.lisp
+- - (%227-CHECK-LAST-WORKGROUP-BINDINGS BINDINGS)  macros.lisp
+- - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
+- - (WHEN-THREAD-IN-GROUP-IS IDS &BODY BODY)  macros.lisp [See above]
+- - (COMPILER-NO-OP)  macros.lisp [See above]
 
 - (WITH-STRUCT-ACCESSORS STRUCT-TYPE BINDINGS &BODY BODY)  macros.lisp
 

@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "as one list"
+;;
+;; Endeavour 227 -- the pre-227 flat spelling (when-thread-is 3 2 body...) is refused, naming the
+;; list form (when-thread-is (3 2) body...).  Pre-1.0, so no deprecation period.  Read under
+;; spelling C it would be id 3 and a body starting with the literal 2: legal Lisp, never what was
+;; meant, so the macro refuses a body whose first form is an integer literal.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel k_pair (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (8 8))
+           (local-size  :set-to (8 8)))
+  (when-thread-is 3 2
+    (set! (~ out 0) 1.0)))

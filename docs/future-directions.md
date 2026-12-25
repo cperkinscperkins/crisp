@@ -966,6 +966,20 @@ Deferred from 1.0 release. Likely going to be dropped.
 | `get-global-offset` | `ulong3` | The starting offset of the grid in 3 dimensions. |
 | `get-global-offset n` | `ulong` | Scalar global offset for compile-time dimension `n`. |
 
+`abs-when-thread-is` goes with them (deferred in endeavour 227): the same interface as `when-thread-is`, but
+electing by the ABSOLUTE thread id, offset included.  Without a global offset the two are the same form.
+
+A global offset exists only on SPIR-V / Level Zero (`zeKernelSetGlobalOffsetExp`; CUDA has none), and Crisp's
+host code never sets one.  If this is ever revived, settle the semantics first -- three places disagreed
+when 227 looked (2026-12-23):
+
+- ideal_001 says `get-global-id` "always starts at 0" (relative);
+- the codegen lowers it to SPIR-V `GlobalInvocationId`, which under OpenCL semantics INCLUDES the offset,
+  and synthesises `get-global-id-abs` as `GlobalInvocationId + GlobalOffset` -- the offset twice;
+- 193's `when-thread-is` subtracted the offset from `get-global-id` (227 removed that).
+
+The builtins are still compiled (087/08 pins `get-global-id-abs`), but undocumented in the 1.0 spec.
+
 
 
 `defmacro` helpers

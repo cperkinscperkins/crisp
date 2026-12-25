@@ -2121,6 +2121,17 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                            `(atomic-binop! (~ ,out 0) ,fn ,var))))
      (compiler-no-op)))
 
+(defun %last-workgroup-ticket-form (counter flag total-groups)
+  "Endeavour 227.  The 'last workgroup standing' ticket, run by thread 0 of each workgroup: draw a ticket
+   from the global COUNTER cell and set the local FLAG cell to 1u when it is the last one, TOTAL-GROUPS
+   minus 1 (a uint form), else 0u.  atomic-add! yields the value BEFORE the addition, so exactly one
+   workgroup in the grid draws TOTAL-GROUPS - 1 (verified on hardware, not assumed).  Shared by
+   grid-reduce!'s three last-man lowerings and when-is-last-workgroup -- one copy of the subtle part."
+  `(set! (~ ,flag)
+         (if (= (atomic-add! (~ ,counter) 1u)
+                (- ,total-groups 1u))
+             1u 0u)))
+
 (defun %fused-grid-reduce-last-man-form (clauses rest rwg)
   ":last-man-standing -- every workgroup's partial written, ONE ticket from ONE counter, ONE election
    flag, and the last workgroup's ONE fused strided sweep writing every return cell.  Scratch the call
@@ -2169,10 +2180,7 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                     ,@(loop for c in clauses for gv in gvs
                             collect `(set! (~ ,gv (to-int (get-workgroup-id 0))) ,(second c)))
                     (mem-fence)
-                    (set! (~ ,flag)
-                          (if (= (atomic-add! (~ ,ctr) 1u)
-                                 (- (to-uint (get-num-groups 0)) 1u))
-                              1u 0u)))
+                    ,(%last-workgroup-ticket-form ctr flag '(to-uint (get-num-groups 0))))
                   (sync-workgroup)
                   ;; the LAST workgroup sweeps every clause's partials in ONE fused reduction
                   (when+ (= (~ ,flag) 1u)
@@ -2470,10 +2478,7 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
                       ,@(loop for c in clauses for gv in gvs
                               collect `(set! (~ ,gv (to-int (get-workgroup-id 0))) ,(first c)))
                       (mem-fence)
-                      (set! (~ ,flag)
-                            (if (= (atomic-add! (~ ,ctr) 1u)
-                                   (- (to-uint (get-num-groups 0)) 1u))
-                                1u 0u)))
+                      ,(%last-workgroup-ticket-form ctr flag '(to-uint (get-num-groups 0))))
                     (sync-workgroup)
                     (when+ (= (~ ,flag) 1u)
                       ;; 183: the ACQUIRE half of publish-then-signal -- every thread of the elected workgroup
@@ -3103,10 +3108,7 @@ Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler."
            (mem-fence)
            ;; atomic-add! yields the value BEFORE the addition, so exactly one workgroup in the
            ;; grid draws num_groups-1.  Verified on hardware, not assumed.
-           (set! (~ ,flag)
-                 (if (= (atomic-add! (~ ,ctr) 1u)
-                        (- (to-uint (get-num-groups 0)) 1u))
-                     1u 0u)))
+           ,(%last-workgroup-ticket-form ctr flag '(to-uint (get-num-groups 0))))
          ;; Publish the verdict to the rest of the workgroup.
          (sync-workgroup)
          ;; Uniform by construction -- every thread reads the same cell after a barrier.  It has

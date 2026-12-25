@@ -3536,29 +3536,46 @@ being made, rather than hiding them behind abstractions.
 
 
 
-### when-thread-is / abs-when-thread-is ⚠️
+### when-thread-is ✅
 
-> **Implementation status**: `when-thread-is` is built (endeavour 193; one id compares the global linear id, two or three compare each dimension's global id less its offset).  `abs-when-thread-is` is not built yet.
+> **Implementation status**: built (endeavour 193, respelled in 227).  One id compares the global linear id;
+> a list of two or three compares each dimension's `get-global-id`.
 
  Oftentimes you will have kernels that are employing some parallel strategy 
 (like Grid Stride, see below) but perhaps before embarking on that you might need a small bit of
 initialization done by just one thread before or after the big show. Like preparing ballots for a shuffle,
 or gathering up the last results of a big reduction. For this purpose `when-thread-is` can be used.
-It simply surrounds its work with an implicit `(when (= someId (- (get-global-id 0) (get-global-offset ))) ...)` block.
-
-`when-thread-is` uses a _relative_  thread id. Meaning, no matter what `global_offset` might have been used when enqueeuing
-the kernel, the range of thread ids always starts at 0 and goes up to the `global_work_size` .  This means that if your kernel
-is launched concurrently in two different thread groups that it can safely and consistently use `when-thread-is`  (especially `(when-thread-is 0 ...)` which is the most common usage).
-
-This differs from OpenCL `get_global_id` which returns an absolute thread id (and is the source of many bugs and confusion).
-`abs-when-thread-is` uses the absolute thread id and has the same interface as `when-thread-is`
+It simply surrounds its work with an implicit `(when (= someId (get-global-linear-id)) ...)` block.
 
 ```
 (when-thread-is id <expr>)
-;; when a multi-dimensional NDRange is used to enqueue the kernel, use these
-(when-thread-is x-id y-id  <expr>)        
-(when-thread-is x-id y-id z-id <expr>)   
+;; when a multi-dimensional NDRange is used to enqueue the kernel, name the thread by coordinates
+(when-thread-is (x-id y-id) <expr>)
+(when-thread-is (x-id y-id z-id) <expr>)
 ```
+
+#### Ids: one, or a list with one per dimension
+
+The whole family (`when-thread-is`, `when-thread-in-group-is`, `when-group-is`, `when-thread-in-warp-is`)
+spells its ids the same way:
+
+- An **atom** is ONE id: `(when-thread-is 0 ...)`, `(when-thread-is n ...)`.  One id is the **linear** id.
+- A **list of two or three** gives one id per dimension, x first: `(when-thread-is (9 5) ...)`,
+  `(when-thread-is (x y z) ...)`.
+- An id is any expression.  A *computed* single id goes in a list of its own:
+  `(when-thread-is ((- n 1)) ...)`.  Written bare, `(when-thread-is (- n 1) ...)` would read as three
+  per-dimension ids (`-`, `n` and `1`); the compiler refuses it and says to wrap it.  A one-element list is
+  always one id.
+- The flat spelling `(when-thread-is 3 2 ...)` is refused, with a message naming the list form `(3 2)`.
+- One id in a multi-dimensional launch is the LINEAR id, and Crisp's linear ids are workgroup-major:
+  `get-global-linear-id` is `flat_workgroup * threads_per_workgroup + flat_local_id`.  That equals the
+  row-major index only in 1-D (and for id 0, the common case).  To name a thread by its coordinates, use
+  the list form.
+
+`sync-workgroup` inside `when-thread-is` is a compilation error: only one thread arrives.
+
+Crisp has no global offset: the ids always start at 0.  (OpenCL's `global_offset` is SPIR-V only, so it and
+an `abs-when-thread-is` that would honour it are in future-directions.md.)
 
 Example:
 ```
@@ -3572,21 +3589,25 @@ Example:
     ...))
 ```
 
-### when-thread-in-group-is / when-group-is 📝
+### when-thread-in-group-is / when-group-is ✅
 
 `when-thread-in-group-is` is much like `when-thread-is` except that instead of using the global thread id,
-the local id is used instead.  In other words, there is an implicit `(when (= someId (get-local-id 0)) ...)`
+the local id is used instead: it elects a thread of EVERY workgroup.  One id compares `get-local-linear-id`;
+a list names the thread's local coordinates.
 
-Similarly, `when-group-is` is akin to those except that the group id is used instead.  In other words, there is an implicit `(when (= someId (get-workgroup-id 0)) ...)`
+Similarly, `when-group-is` elects a whole workgroup -- every thread of it -- by its group id.  One id
+compares the linear group id, `wg0 + ng0*(wg1 + ng1*wg2)`; a list compares each `(get-workgroup-id d)`.
+
+The ids are spelled as for `when-thread-is` (see above).
 
 ```
 (when-thread-in-group-is id <expr>)
-(when-thread-in-group-is x-id y-id  <expr>)        
-(when-thread-in-group-is x-id y-id z-id <expr>)   
+(when-thread-in-group-is (x-id y-id) <expr>)
+(when-thread-in-group-is (x-id y-id z-id) <expr>)
 
 (when-group-is id <expr>)
-(when-group-is x-id y-id  <expr>)        
-(when-group-is x-id y-id z-id <expr>)   
+(when-group-is (x-id y-id) <expr>)
+(when-group-is (x-id y-id z-id) <expr>)
 ```
 
 #### sync-workgroup compilation issue.
@@ -3595,15 +3616,24 @@ Using `(sync-workgroup)` inside the scope of `when-thread-in-group-is` results i
 
 Crisp users are strongly encouraged to use `when-thread-in-group-is` as opposed to a generic construction like  `(when (= (get-local-id) 0) ...)`  for this reason. The compiler will _attempt_ to detect the deadlock possibility in a generic construction, but due to variables, assignments, etc that guarantee is not strong. Whereas in `when-thread-in-group-is` it is a surety.
 
+(It is also why the list form compares the linear local id with the coordinates' linear index rather than
+`(get-local-id d)` directly: on SPIR-V a comparison against `(get-local-id 0)` is unreliable, BUG 079.)
+
+`when-group-is` is the opposite case: every thread of the elected workgroup enters, so a `sync-workgroup` in
+its body is legal -- provided the ids are workgroup-uniform (literals, or values the compiler can prove
+uniform; see `to-workgroup-uniform` and `(declare (uniform ...))`).
+
 
 ### when-thread-in-warp-is ✅
 ```
-(when-thread-in-warp-is id <expr>)
+(when-thread-in-warp-is lane <expr>)
 ```
+Runs `<expr>` in lane `lane` of every warp.  Lanes are numbered in one dimension, so this takes one id: an
+atom, or a computed lane in a list of its own, `((- n 1))`.  A warp collective inside it is refused.
 
 
 
-### when-is-last-workgroup 📝
+### when-is-last-workgroup ✅
 `when-is-last-workgroup` captures the "last block standing" pattern. It provides a mechanism to elect a single workgroup to perform a final action after all other workgroups have completed their primary tasks up to that point. It does not cause other workgroups to wait. You can think of the other workgroups as party guests that continue on home, leaving the last one to whatever work is in the block.
 
 It uses an internal atomic counter to determine which workgroup is the last to arrive at this point in the kernel. The body of the `when-is-last-workgroup` is then executed only by the threads within that single, elected workgroup. This is useful for performing a final, small reduction or cleanup step on data that has been prepared by all workgroups.
@@ -3611,10 +3641,20 @@ When it reaches the last workgroup, then the body of `when-is-last-workgroup` be
 
 ```
 (when-is-last-workgroup () ...)
-(when-is-last-workgroup (id) ...)
-(when-is-last-workgroup (x-id y-id) ...)
+(when-is-last-workgroup (id) ...)               ; id: the elected workgroup's linear id
+(when-is-last-workgroup (x-id y-id) ...)        ; its per-dimension ids
 (when-is-last-workgroup (x-id y-id z-id) ...)
 ```
+
+Unlike the rest of the family, the list here holds BINDINGS -- names for the elected workgroup's ids --
+not ids to compare.  So it is always a list: `()` when you need no names.
+
+- Everything every workgroup wrote before the `when-is-last-workgroup` is visible inside its body.
+- The body may hold collectives (`sync-workgroup`, `reduce-workgroup`, ...): the whole elected workgroup
+  enters.
+- It is itself a collective (it holds barriers), so it cannot sit under a thread-divergent condition.
+- Each `when-is-last-workgroup` holds its own counter, an implicit global scratch cell (zeroed by the host
+  code); the elected workgroup puts it back to 0, ready for the next launch.
 
 Example:
 ```
@@ -3625,22 +3665,24 @@ Example:
 ```
 
 Implementation Notes
-```
-;; initialize *internal-global-counter* to (get-num-groups).  MUST BE :GLOBAL memory
-;; initialize old-count to 0 .  MUST BE :local MEMORY
-;; (declare (grid-level))
 
-; start when-is-last-workgroup
-;; Executed by thread 0 of each workgroup
-(mem-fence :global)
+It is the same last-man election `grid-reduce!` uses (one shared ticket form), with the release made by
+every thread, since the body may read what any thread wrote:
+```
+;; counter: an implicit (make-scratch-cell uint :address-space :global), zeroed by the host
+;; flag   : an implicit (make-scratch-cell uint)  -- local memory
+(mem-fence)                          ; RELEASE: every thread
 (sync-workgroup)
 (when-thread-in-group-is 0
-   (set! old-count (atomic-dec! *internal-global-counter*))
-   (sync-workgroup))
-
-(when (= old-count 1)
-    ;; body of when-is-last-workgroup
-    )
+  (mem-fence)
+  ;; atomic-add! yields the value BEFORE the addition: exactly one workgroup draws total-1
+  (set! (~ flag) (if (= (atomic-add! (~ counter) 1u) (- (to-uint (get-total-groups)) 1u)) 1u 0u)))
+(sync-workgroup)                     ; publish the verdict to the workgroup
+(when+ (= (~ flag) 1u)               ; the losers fall through and retire
+  (mem-fence)                        ; ACQUIRE: every thread of the elected group
+  (when-thread-in-group-is 0 (set! (~ counter) 0u))   ; ready for the next launch
+  ;; body of when-is-last-workgroup
+  )
 ```
 
 
@@ -7675,7 +7717,7 @@ workgroup will add its sum to the first element of the result vector.
                 (inc! sum (shuffle-xor sum s))))
     
     ;; Final reduction to a single value
-    (when-thread-in-group-is (0)
+    (when-thread-in-group-is 0
         ;; Use atomic-add to contribute this workgroup's sum to the final result
         (atomic-add! (~ Res 0) sum))))
 ```
@@ -9710,7 +9752,7 @@ Without `--runtime-checks` or `--logging-output` they compile away (see [Three L
 If `<testExpression>` is false, `die` is called.  Under `--logging-output` the remaining
 expressions are first written to the log as one message (see [The Log](#the-log)).
 
-`r-t-assert` is evaluated by EVERY thread.  `r-t-assert-0` is guarded by [`when-thread-is 0`](#when-thread-is--abs-when-thread-is) (global thread 0),
+`r-t-assert` is evaluated by EVERY thread.  `r-t-assert-0` is guarded by [`when-thread-is 0`](#when-thread-is) (global thread 0),
 so the test and the message happen in one thread only.  Use it for conditions that are the
 same for every thread: lengths, dispatch geometry.
 
@@ -9731,7 +9773,7 @@ its expressions, into the log.  Without the flag the form and its arguments are 
 
 Strings must be compile-time strings.  Everything else must be a scalar.
 
-`r-t-output` is engaged by EVERY thread.  `r-t-output-0` is guarded by [`when-thread-is 0`](#when-thread-is--abs-when-thread-is), so it writes
+`r-t-output` is engaged by EVERY thread.  `r-t-output-0` is guarded by [`when-thread-is 0`](#when-thread-is), so it writes
 one message per launch, from global thread 0.  For one message per workgroup, write
 `(when-thread-in-group-is 0 (r-t-output ...))`.
 
@@ -13200,7 +13242,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 ### control flow
 - single-task       [DP]
 - when-thread-is                   [3D]
-- abs-when-thread-is               [3D]
 - when-thread-in-group-is          [3D]
 - when-group-is                    [3D]
 - when-global-linear-id-is

@@ -2,7 +2,6 @@
 
 - single-task       [DP]
 - when-thread-is                   [3D]
-- abs-when-thread-is               [3D]
 - when-thread-in-group-is          [3D]
 - when-group-is                    [3D]
 - when-global-linear-id-is

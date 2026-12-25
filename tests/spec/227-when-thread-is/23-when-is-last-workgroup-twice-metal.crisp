@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 16 11 12 3
+;; SKIP-WITH[--differentiate]: "counts threads and elections; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- two when-is-last-workgroup sites in one kernel each hold their OWN
+;; counter and elect once.
+;;
+;; 16 threads in four workgroups of 4.  Each site's elected thread 0 adds 10 to its own slot:
+;; out[1] = 1 + 10, out[2] = 2 + 10.  A shared counter would mix the two sites' tickets, so one
+;; site elects early, late, twice or never (out[1] or out[2] off by 10).  out[0] counts the threads
+;; that ran (16).
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel two_last_elections (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (atomic-add! (~ out 0) 1.0)
+  (when-is-last-workgroup ()
+    (when-thread-in-group-is 0
+      (atomic-add! (~ out 1) 10.0)))
+  (when-is-last-workgroup ()
+    (when-thread-in-group-is 0
+      (atomic-add! (~ out 2) 10.0))))

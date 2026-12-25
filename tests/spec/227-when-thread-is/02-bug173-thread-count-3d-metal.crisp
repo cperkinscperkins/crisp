@@ -1,0 +1,36 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 64 33 18 3
+;; SKIP-WITH[--differentiate]: "counts threads with atomics; no differentiable value"
+;;
+;; Endeavour 227 -- BUG 173 regression, counted rather than reported: the threads that RUN.
+;;
+;; A 4 x 4 x 4 launch in 2 x 2 x 2 workgroups.  Every thread adds 1.0 atomically:
+;;
+;;   out[0] += 1 for every thread                 -> 0 + 64 = 64
+;;   out[1] += 1 when its LOCAL  z id is 1        -> 1 + 32 = 33
+;;   out[2] += 1 when its GLOBAL z id is 3        -> 2 + 16 = 18
+;;   out[3] keeps the harness pre-fill (3).       (the harness pre-fills out with 0 1 2 3)
+;;
+;; What the bug produced (plan/bugs.md BUG 173):
+;;   L0   : workgroups 2 x 2 x 1, 4 of them along z  -> 64  1 18   (no thread has local z = 1)
+;;   CUDA : 4 x 4 x 1 threads in all                 -> 16  1  2   (the z axis is gone)
+;;
+;; Spec 01 reads the geometry the kernel was told; this one counts the threads that ran, so a
+;; fix that reports the right sizes but launches the wrong grid still fails here.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel thread_count_3d (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to (4 4 4))
+           (local-size  :set-to (2 2 2)))
+  (atomic-add! (~ out 0) 1.0)
+  (when (= (get-local-id 2) (to-ulong 1))
+    (atomic-add! (~ out 1) 1.0))
+  (when (= (get-global-id 2) (to-ulong 3))
+    (atomic-add! (~ out 2) 1.0)))

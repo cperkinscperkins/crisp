@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 16 16 3 3
+;; SKIP-WITH[--differentiate]: "counts threads and elections; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- when-is-last-workgroup, no bindings (ideal_001 "when-is-last-workgroup"):
+;;
+;;   (when-is-last-workgroup () body...)   =>   body runs in every thread of the ONE workgroup that
+;;                                             arrives last; the others fall through and retire
+;;
+;; 16 threads in four workgroups of 4.  Every thread adds 1 to out[0] first.  Thread 0 of the last
+;; workgroup copies out[0] into out[1] -- 16 only if every other workgroup's adds are visible, which
+;; is the construct's whole promise (all threads release, the elected group acquires) -- and adds 1
+;; to out[2] (pre-filled 2), so 3 means exactly one workgroup was elected.  4 or more: several
+;; elected; out[1] = 1 (pre-fill): none.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel last_one_standing (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (atomic-add! (~ out 0) 1.0)
+  (when-is-last-workgroup ()
+    (when-thread-in-group-is 0
+      (set! (~ out 1) (~ out 0))
+      (atomic-add! (~ out 2) 1.0))))

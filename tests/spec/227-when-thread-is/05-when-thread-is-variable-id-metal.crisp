@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 103 1 2 3
+;; SKIP-WITH[--differentiate]: "elects a thread by id; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- spelling C: a single ATOM is a 1-D id, and it may be a variable.
+;;
+;;   (when-thread-is who body...)   =>   body runs only in the thread whose global linear id is who
+;;
+;; Until 227 the id had to be a literal integer (193/errors/04): the flat form told ids from body by
+;; integerp.  Under C an atom is always THE id, so a variable is unambiguous.
+;;
+;; The id comes from the data (in is pre-filled 0 1 2 3, so in[3] = 3), not a literal: 16 threads
+;; in four workgroups of 4, electing global thread 3.  It writes 100 + its global linear id into
+;; out[0], so 103 names thread 3.  A guard that compared the LOCAL id would elect 3, 7, 11 and 15,
+;; racing 103/107/111/115 into the slot.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_by_variable (in &out out)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (let ((who (to-ulong (truncate (~ in 3)))))
+    (when-thread-is who
+      (set! (~ out 0) (to-float (+ 100 (to-int (get-global-linear-id))))))))

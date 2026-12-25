@@ -7,9 +7,9 @@
 ;; HOIST-EXPECT: BUFFER out: 123 1 2 3
 ;; SKIP-WITH[--differentiate]: "elects a thread by coordinate; no differentiable value"
 ;;
-;; Endeavour 193 -- when-thread-is, the three-id form:
+;; Endeavour 193 -- when-thread-is, the three-id form (respelled as a list in 227):
 ;;
-;;   (when-thread-is <x> <y> <z> body...)   =>   body runs only in the thread at global (x, y, z)
+;;   (when-thread-is (<x> <y> <z>) body...)   =>   body runs only in the thread at global (x, y, z)
 ;;
 ;; A 4 x 4 x 4 launch in 2 x 2 x 2 workgroups (eight of them), electing (3, 2, 1): every
 ;; coordinate is different and x, y each sit in the second workgroup along their axis, so a
@@ -24,7 +24,7 @@
   (declare #'(&out vec-t => nil)
            (global-size :set-to (4 4 4))
            (local-size  :set-to (2 2 2)))
-  (when-thread-is 3 2 1
+  (when-thread-is (3 2 1)
     (set! (~ out 0) (to-float (+ (* 100 (to-int (get-global-id 2)))
                                  (* 10 (to-int (get-global-id 1)))
                                  (to-int (get-global-id 0)))))))

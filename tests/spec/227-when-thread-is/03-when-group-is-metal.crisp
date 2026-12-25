@@ -1,0 +1,30 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; SKIP-DEFAULT-PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 120 121 122 123
+;; SKIP-WITH[--differentiate]: "elects a workgroup by id; no differentiable value"
+;;
+;; Endeavour 227 (TDD) -- when-group-is, the one-id form (ideal_001 "when-thread-in-group-is /
+;; when-group-is", marked planned):
+;;
+;;   (when-group-is <id> body...)   =>   body runs in EVERY thread of workgroup <id>, no other
+;;
+;; 16 threads in four workgroups of 4.  Each thread of the elected group (2) writes
+;; 100 + 10*group + local-id into out[local-id]: 120 121 122 123.  Electing another group
+;; changes the tens digit; electing only one thread leaves pre-fill (0 1 2 3) in three slots;
+;; electing every group races four groups into the same four slots.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+
+(def-kernel elect_group (&out out)
+  (declare #'(&out vec-t => nil)
+           (global-size :set-to 16)
+           (local-size  :set-to 4))
+  (when-group-is 2
+    (set! (~ out (get-local-linear-id))
+          (to-float (+ 100
+                       (* 10 (to-int (get-workgroup-id 0)))
+                       (to-int (get-local-linear-id)))))))
