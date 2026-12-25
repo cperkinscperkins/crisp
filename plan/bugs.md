@@ -5737,3 +5737,23 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Used by %ad-check-unresolved-primals and %225-plan-top-level-replay.
         CHECKED: 226/05 PASSES on BMG (xs, rs, w, bias, v all within 2.2e-5); unit 398/398; full CI-style
         --differentiate 1998/1998.  The top-level variant is fixed by the same change but not separately probed.
+
+[ ] 214 grid-reduce! IN A 2-D / 3-D LAUNCH GIVES THE WRONG SUM (IT COUNTS ONLY THE X DIMENSION'S WORKGROUPS).
+        Found 2026-12-24 (endeavour 227, while sharing the last-man ticket with when-is-last-workgroup).
+        MEASURED on the BMG: global (16 16), local (8 8) = 2x2 workgroups, every thread contributes 1.0,
+        default (last-man) strategy: out = 128, expected 256.
+        OBSERVED IN THE CODE (src/analysis/ops.lisp): the three last-man lowerings
+        (%fused-grid-reduce-last-man-form, %fused-grid-reduce-dependent-form, %grid-reduce-last-man-expand)
+        pass (get-num-groups 0) as the ticket's workgroup total, index the partials by (get-workgroup-id 0),
+        size-check them against (get-num-groups 0), and sum (get-num-groups 0) partials.  Other lowerings write
+        a return-vec slot per (get-workgroup-id 0) too.  Nothing refuses a multi-dimensional launch.
+        LIKELY MECHANISM (hypothesis, consistent with 128): the 2nd workgroup to arrive draws ticket 1 =
+        ng0 - 1 and is elected; it sums 2 partial slots (workgroups that share an x id write the same slot) and
+        resets the counter; the remaining two workgroups then elect again and rewrite out.
+        LIKELY FIX: use the linear workgroup id (the +193-die-id-forms+ / %227-linear-group-id-form shape) and
+        (get-total-groups) wherever these lowerings use dimension 0.  when-is-last-workgroup already counts the
+        total.  Stop-gap: refuse a 2-D / 3-D launch with a clear error.  Also check :atomic / :cas (no partials,
+        probably fine) and the --differentiate VJP.
+        Probe: put_temp_files_here/227/probe214/99-probe-214-grid-reduce-2d.crisp (run it from a spec dir).
+        ALSO SEEN (separate issue): (grid-reduce! #'+ 1.0 0.0 out) with a LITERAL value fails with
+        ":local-scratch-vec is required"; the same call with the value bound in a let first compiles.

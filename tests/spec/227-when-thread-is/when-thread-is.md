@@ -63,6 +63,13 @@ LIVE copies by offset, never retyped) and emptied in the same step, since it hel
   form (and a BUG 174 docstring line).  `*227-original-internal-def-function*` is gone.
 - `src/hoist-l0/main.lisp`, `src/hoist-cuda/main.lisp` -- BUG 173, direct (hoist overlay hook is broken).
 
+**Fold verification (2026-12-24):** IR corpus 2674 jobs and hoist corpus 318 jobs byte-identical to the
+last overlay build (one before-side "Access is denied" temp-file flake, 105/12 `--differentiate`; the
+folded side compiled it).  The overlay build's three "Duplicate definition" warnings (the dead copies) are
+gone.  gen-specials dropped only `*227-ORIGINAL-INTERNAL-DEF-FUNCTION*`; reference / call graph / globals
+/ status csv regenerated.  Unit 398/398; negative 540/540 (the five 227 error specs are inside ci-stop
+now); E2E 227 19/19, 193 29/29, 175 82/82; `--differentiate` 227 19/19, 193 29/29.
+
 ### Decisions I made while Chris slept (review these)
 
 1. **A one-element list is one id**, `((- n 1))` and `(n)` alike -- the linear id, not "dimension 0".
@@ -90,7 +97,8 @@ LIVE copies by offset, never retyped) and emptied in the same step, since it hel
 
 - ~~CUDA metal for 01/02 (and the 227 metal specs).~~  DONE 2026-12-24 on an H100, 24/24 (see Tests).
 - grid-reduce! counts `(get-num-groups 0)` and indexes partials by `(get-workgroup-id 0)`: in a 2-D
-  launch it would be wrong (pre-existing; `when-is-last-workgroup` uses the total).  Worth a BUG number.
+  launch it is wrong (pre-existing; `when-is-last-workgroup` uses the total).  Logged as BUG 214:
+  measured on the BMG, a 2x2-workgroup launch sums to 128 instead of 256.
 - `--hoist-kernel=source`'s compile-API launch cross-check compares two block axes (`crisp_b[2]`); a z
   mismatch would go unflagged.
 - No relaunch test of the counter reset (no `HOIST-RELAUNCH`; same gap as grid-reduce!).
