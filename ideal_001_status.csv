@@ -1,0 +1,456 @@
+Name,index,status
+Thread Level / Grid Level / Dispatch,1,implemented
+Terminology: Storage Handles,2,implemented
+Top Level Execution Constructs,3,implemented
+`def-kernel`,4,implemented
+`def-function`,5,implemented
+`def-grid-function`,6,implemented
+Return Storage Handle Pattern `&out`,7,implemented
+`&out` and differentiation,8,implemented
+`&out` and performance,9,implemented
+Argument Passing and Side Channels,10,implemented
+Crisp Types,11,implemented
+Base Numeric Types,12,implemented
+"Type Limits: `type-min`, `type-max`, `type-infinity`",13,implemented
+Vector Numeric Types,14,implemented
+Dereferencing,15,implemented
+"Numeric Type Promotion, Casting, Conversion",16,implemented
+Value Conversion,17,implemented
+Bit Reinterpretation,18,implemented
+"Quantized Integers, Microfloats and Complex Numbers",19,implemented
+bool,20,implemented
+symbols,21,implemented
+keyword symbols,22,implemented
+higher order functions,23,implemented
+Declaring Types - Functions,24,implemented
+Lazy Monomorphic Generation,25,implemented
+Function Overloading,26,implemented
+Recursion Disallowed,27,implemented
+Declaring Types - Kernels,28,implemented
+def-kernel,29,implemented
+Implicit Arguments,30,implemented
+def-kernel-exact,31,implemented
+Marshall Functions,32,implemented
+Non Overrideable Member Access: `~XXXX~`,33,implemented
+overloading member access function,34,implemented
+`with-struct-accessors`  - ADVANCED,35,implemented
+def-setter,36,implemented
+def-record,37,implemented
+Array Type,38,implemented
+Incomplete Types,39,implemented
+Template Types,40,implemented
+Syntactic Sugar: `(<T> ...`,41,implemented
+XXXX type function,42,implemented
+gen-XXXX,43,implemented
+kernels,44,partially implemented
+kernels from `def-grid-function`,45,partially implemented
+type constraints,46,not implemented
+def-type-function,47,not implemented
+GPU Memory,48,partially implemented
+Storage Handle Types,49,implemented
+Alignment,50,implemented
+Storage Properties,51,implemented
+Cell Properties,52,implemented
+Vector / Matrix /Tensor Properties,53,implemented
+Settable Properties,54,implemented
+Pass Through,55,implemented
+Element Access,56,implemented
+`~ref~`,57,implemented
+Helper Functions,58,implemented
+Member Data Rules,59,implemented
+Storage Handle Type Definitions,60,implemented
+Cache hints: `:cache`,61,implemented
+Storage Handle Arguments for Kernels,62,implemented
+Creating Storage Handle Views,63,implemented
+vector literals `#(val0 val1 val2 ... valN)`,64,not implemented
+reinterpret storage  . `make-XXXX`,65,implemented
+Reduce Boilerplate: `in-XXXX` and `out-XXXX`,66,implemented
+soa-vector,67,not implemented
+Alignment & Layout,68,not implemented
+Base Properties,69,not implemented
+Struct Properties,70,not implemented
+`XXXX~` with index.,71,not implemented
+`XXXX~` without index,72,not implemented
+Automatic differentiation,73,implemented
+def-parameter,74,not implemented
+Side Channel Storage Handles,75,implemented
+make-scratch-XXXX,76,implemented
+`sizeExpression`,77,implemented
+Tensors & Matrices,78,implemented
+Overloading Element Access,79,implemented
+Mutable Strides,80,implemented
+Matrices,81,implemented
+col,82,implemented
+row,83,implemented
+num-cols / num-rows,84,implemented
+get-layout,85,implemented
+transpose,86,implemented
+transpose! notes,87,implemented
+load-tile-at / store-tile-at,88,implemented
+convert-layout,89,not implemented
+Type Aliases and Type Constructors,90,implemented
+Derived Types,91,implemented
+def-derived-type,92,implemented
+make-XXXX,93,implemented
+as-XXXX,94,implemented
+is-XXXX?,95,implemented
+Derived Types and Arithmetic Operations,96,implemented
+set-derived,97,implemented
+Branded Types,98,implemented
+brand,99,implemented
+"First Order Functions, Type Declarations",100,implemented
+No First Order Types,101,implemented
+Enumerations,102,implemented
+type constraints: is-XXXX?,103,implemented
+Using enumeration values,104,implemented
+`let`,105,implemented
+`set!`,106,implemented
+`declare`,107,partially implemented
+`type`,108,implemented
+`return-type`,109,implemented
+arrow form,110,implemented
+`declare` and templates,111,not implemented
+`type-is`,112,not implemented
+`value-is`,113,not implemented
+even-columns,114,implemented
+unroll,115,implemented
+grid-level / workgroup-level,116,implemented
+For Static Analysis,117,not implemented
+Control Flow,118,implemented
+when-thread-is,119,implemented
+when-thread-in-group-is / when-group-is,120,implemented
+when-thread-in-warp-is,121,implemented
+when-is-last-workgroup,122,implemented
+Hoisting and Enqueing a Kernel,123,partially implemented
+global-size / local-size,124,implemented
+:msg,125,not implemented
+:dims,126,not implemented
+:set-to,127,implemented
+:derive-from,128,implemented
+:strategy,129,implemented
+:tile-shape,130,implemented
+`:occupancy`,131,implemented
+num-groups,132,not implemented
+cluster-size,133,implemented
+occupancy-target,134,implemented
+Latency Hiding - warp sizes and workgroup sizes,135,implemented
+One Thread Per Element,136,implemented
+Looping - Grid Stride,137,implemented
+`loop-vector-stride`,138,implemented
+loop-soa-stride,139,not implemented
+strided strategy,140,implemented
+"General Purpose: `tensor-stride`, `grid-stride`,  `tile-stride` and `hardware-stride`",141,implemented
+Simple Safe tensor-stride,142,implemented
+Strict tensor-stride,143,implemented
+Mathematical grid-stride,144,implemented
+tile-stride,145,implemented
+hardware-stride - stride by workgroup or warp.,146,implemented
+`:workgroup-idx`,147,implemented
+`:warp-idx`,148,implemented
+Helper Macros,149,implemented
+`tile-indices`,150,implemented
+workgroup-stride,151,implemented
+Hardware Context Helpers,152,implemented
+`ceil-pow2`,153,not implemented
+Looping -- Uniform Loops,154,implemented
+`provably-uniform?` and `provably-divergent?`,155,implemented
+detecting uniform execution,156,implemented
+forcing uniform loop execution,157,implemented
+Two levels: workgroup-uniform and warp-uniform,158,implemented
+providing uniformity hints to the compiler,159,implemented
+dotimes+,160,implemented
+Looping Constructs,161,implemented
++ variants,162,implemented
+Operand rules,163,implemented
+dotimes / dotimes+,164,implemented
+dec-times / dec-times+,165,implemented
+do-times-by-doubling / do-times-by-doubling+,166,implemented
+do-times-by-multiply / do-times-by-multiply+,167,implemented
+dec-times-by-half / dec-times-by-half+,168,implemented
+dec-times-by-factor / dec-times-by-factor+,169,implemented
+do-power-step / do-power-step+,170,implemented
+dec-power-step / dec-power-step+,171,implemented
+return-from-loop,172,implemented
+Grid Level Operations,173,implemented
+`(declare (grid-level))`,174,implemented
+Workgroup Level Operations,175,implemented
+`(declare (workgroup-level))`,176,implemented
+Barriers and Fences,177,implemented
+sync-workgroup,178,implemented
+sync-warp,179,implemented
+mem-fence,180,implemented
+Sum a Vector using Local Memory,181,implemented
+Warps & Shuffles,182,implemented
+How many lanes is a warp?,183,implemented
+warp-size,184,implemented
+Sizing the workgroup,185,implemented
+Shuffles are warp collectives,186,implemented
+The width argument: segmenting a warp,187,implemented
+shuffle,188,implemented
+shuffle-up  / shuffle-down,189,implemented
+shuffle-xor,190,implemented
+Ballot Operations,191,implemented
+warp-ballot,192,implemented
+warp-any? / warp-all?,193,implemented
+Supported Types,194,implemented
+Differentiating a shuffle,195,implemented
+Sum a Vector using Warps and Shuffles,196,implemented
+Bit Twiddling Operations,197,not implemented
+`op-popcount`,198,not implemented
+`op-count-leading-zeros` / `op-count-trailing-zeros`,199,not implemented
+`op-find-msb` / `op-find-lsb`,200,not implemented
+`op-bit-reverse`,201,implemented
+`op-bitfield-extract` / `op-bitfield-insert`,202,not implemented
+Branching,203,implemented
+`cond` default,204,implemented
++ variant,205,implemented
+Higher Order Function Operations,206,implemented
+Compile Time Resolution,207,implemented
+map-stride,208,not implemented
+Invoking Functions: `funcall`,209,implemented
+`reduce-warp`,210,implemented
+`reduce-workgroup`,211,implemented
+`grid-reduce-atomic!`,212,implemented
+`grid-reduce-cas!`,213,implemented
+`grid-reduce-last-man!`,214,implemented
+`grid-reduce-second-stage!`,215,implemented
+`grid-reduce!`,216,implemented
+`reduce-vec`,217,implemented
+Boolean Reductions,218,not implemented
+`all?` / `none?`,219,not implemented
+`any?`,220,not implemented
+Segmented Reduction,221,not implemented
+Filtering / Prefix-Sum Scan,222,not implemented
+`prepare-for-scan--value`,223,not implemented
+`exclusive-scan-workgroup`,224,not implemented
+`inclusive-scan-workgroup`,225,not implemented
+global-exclusive-scan,226,not implemented
+global-inclusive-scan,227,not implemented
+`filter`,228,not implemented
+Gather / Scatter,229,not implemented
+`find-indices`,230,not implemented
+Sorting,231,not implemented
+Bitonic Sort,232,not implemented
+"A working bitonic sort, today",233,implemented
+`bitonic-sort-workgroup`,234,not implemented
+`bitonic_merge_pass`,235,not implemented
+Don't Make Me Think `gen-bitonic-sort-vector`,236,not implemented
+Radix Sort,237,not implemented
+Radix Sort in Crisp,238,implemented
+The library forms,239,not implemented
+`histogram-pass`,240,not implemented
+`scan-histogram`,241,not implemented
+`scatter-pass`,242,not implemented
+Atomics,243,partially implemented
+Atomic Operations,244,implemented
+atomic-add!,245,implemented
+atomic-sub!,246,implemented
+atomic-inc!,247,implemented
+atomic-dec!,248,implemented
+atomic-min!,249,implemented
+atomic-max!,250,implemented
+atomic-xchg!  |   atomic-set!,251,implemented
+atomic-binop!,252,implemented
+atomic-op!,253,implemented
+atomic-cas!,254,implemented
+atomic-load,255,implemented
+atomic-store!,256,implemented
+Vector and Tensor Operations,257,not implemented
+`fill` and `iota`,258,not implemented
+`copy`,259,not implemented
+dot product,260,not implemented
+dot-prod-grid / dot-prod-seq,261,not implemented
+matrix multiplication (matmul),262,not implemented
+matmul,263,not implemented
+Matrix Vector Multiply `(m*v M v)`,264,not implemented
+Convolution,265,not implemented
+Math Operations & Arithmetic,266,implemented
+Floating Point Precision,267,implemented
+precision,268,implemented
+selecting precision,269,implemented
+overriding precision: `--force-math-precision`,270,implemented
+`--denormal-handling [preserve | ftz]`,271,implemented
+Floating Point Only Operations,272,implemented
+Unary Operations,273,implemented
+Binary Operations,274,implemented
+Transcendental Functions,275,implemented
+Autodiff,276,implemented
+Precision behavior,277,implemented
+Floating Point and Integer Operations,278,implemented
+Integer Only Operations,279,implemented
+Shifts and rotates: `shift-left` `shift-right` `rotate-left` `rotate-right`,280,implemented
+Integer Division,281,implemented
+`rem` and `mod`,282,implemented
+`/` truncating division,283,implemented
+`floor`,284,implemented
+`ceil`,285,implemented
+`round`,286,implemented
+Hardware Supported Math Operations,287,implemented
+`op-fma` Fused Multiply Add,288,implemented
+`op-saturate`  Clamp Between 0.0 and 1.0,289,implemented
+`op-imad` Integer Multiply-Add,290,implemented
+`op-imad-sat`  Integer Multiply-Add with Saturation,291,implemented
+`op-abs-diff` Absolute Value of Difference,292,implemented
+`op-min3` / `op-max3`  Min / Max of 3 Arguments,293,implemented
+`op-rsqrt-approx` (Reciprocal Square Root),294,implemented
+`op-rcp-approx` (Reciprocal),295,implemented
+`op-log2-approx` (Base-2 Logarithm),296,implemented
+`op-exp2-approx` (Base-2 Exponential),297,implemented
+`op-sin-approx`,298,implemented
+`op-cos-approx`,299,implemented
+`op-sincos-approx`,300,implemented
+`op-abs-diff-add` Absolute Difference and Add,301,implemented
+`op-sad` Sum of Absolute Differences,302,implemented
+Autodiff of the Hardware Math Operations,303,implemented
+Quantized Integers,304,implemented
+def-qint,305,implemented
+"Accumulator Types: set-accum, accum, base",306,implemented
+def-qint-product,307,implemented
+Conversions,308,implemented
+Operations,309,implemented
+Refused at compile time,310,implemented
+`to-sat`,311,implemented
+The Tile-Level Path: Integer MMA,312,implemented
+Quantized Integers and Autodiff,313,implemented
+"Low Precision Floats (""microfloats"")",314,implemented
+Microfloat Formats,315,implemented
+def-microfloat-block,316,implemented
+Records Can Hold Storage Handles,317,implemented
+Operations,318,implemented
+quantize-to-XXXX,319,implemented
+dequantize-from-XXXX,320,implemented
+element-wise access,321,implemented
+`~`,322,implemented
+`to-float`,323,implemented
+fake-quant-XXXX,324,implemented
+Microfloats and Autodiff,325,implemented
+Refused at compile time,326,implemented
+Complex Numbers,327,implemented
+Making and reading a complex,328,implemented
+Functions,329,implemented
+Arithmetic,330,implemented
+Containers,331,implemented
+Automatic differentiation,332,implemented
+soa-vector and complex,333,implemented
+Fast Fourier Transform (FFT),334,implemented
+`fft!` and `ifft!`,335,implemented
+Conventions,336,implemented
+Precision and element types,337,implemented
+The tile: AoS or SoA,338,implemented
+Automatic differentiation,339,implemented
+Building blocks (the prelude),340,implemented
+How it is lowered,341,implemented
+Limits and refusals,342,implemented
+Real input: two signals in one transform,343,implemented
+Fused Softmax,344,not implemented
+Builtin GPU Functions,345,implemented
+NEEDS DOCUMENTATION - MOVE,346,implemented
+Logging and Debugging,347,partially implemented
+Compile Time Output and Assert,348,implemented
+`c-t-output`,349,implemented
+`c-t-assert`,350,partially implemented
+"`(die ""disaster"")`",351,implemented
+`r-t-assert`,352,implemented
+Runtime Logging,353,implemented
+`r-t-output`,354,implemented
+Logging Utilities,355,partially implemented
+The Log,356,implemented
+Conditional Compilation,357,implemented
+defmacro,358,implemented
+Assist defmacro Development,359,not implemented
+`is-logging?`,360,implemented
+`is-runtime-checking?`,361,implemented
+`is-set?`,362,implemented
+`(declare (grid-level))`,363,implemented
+`(declare (warp-convergent))` and `(declare (workgroup-convergent))`,364,not implemented
+Static Analysys,365,implemented
+max-registers / warn-max-registers,366,implemented
+barrier deadlock checks,367,implemented
+Auto Differentiation (AD),368,implemented
+`--differentiate`,369,implemented
+Promoted adjoint types,370,implemented
+soa-vectors at the kernel boundary,371,implemented
+Foreign Function Interface (FFI),372,implemented
+`def-foreign-function`,373,implemented
+pointers and handles: `c-pointer`,374,implemented
+`base-ptr~` accessor,375,implemented
+handles,376,implemented
+basic invocation,377,implemented
+deferred invocation,378,not implemented
+Topologically Aware Compilation,379,implemented
+Hardware Profiles,380,implemented
+`def-hardware-profile`,381,implemented
+`:mma-shapes`,382,implemented
+`:mma-lowerings`,383,implemented
+`:stream-bytes-in-flight`,384,implemented
+`:stream-occupancy-target`,385,implemented
+Probing Hardware Profile,386,implemented
+`make-async-barrier`,387,implemented
+`load-tile`,388,implemented
+`:multicast`,389,implemented
+`load-tile-at`,390,implemented
+`store-tile`,391,implemented
+`store-tile-at`,392,implemented
+`prefetch-tile`,393,implemented
+`await`,394,implemented
+`signal`,395,implemented
+More Tile helpers,396,implemented
+Sync Operations,397,implemented
+sync-cluster,398,implemented
+Split-Phase Execution (Design Sketch),399,not implemented
+sync-workgroup,400,implemented
+sync-warp,401,implemented
+Sync on Arrival,402,implemented
+Semaphore Operations,403,not implemented
+Rings,404,implemented
+`ring-get`,405,implemented
+`make-register-tile-ring`,406,implemented
+`make-async-barrier-ring`,407,implemented
+Warp Specialization,408,implemented
+Matrix Multiplication,409,implemented
+`mma-lowering`,410,implemented
+`make-register-tile`,411,implemented
+matrix-multiply-tile-stride,412,implemented
+inner-dimension,413,implemented
+outer-dimensions,414,implemented
+fill-tile,415,implemented
+Autodiff,416,implemented
+mma-accumulate-via-tile,417,implemented
+Matrix Multiply with pipelining,418,implemented
+Matrix Multiply with Pipelining via Warp Specialization,419,implemented
+Operand layout: Intel MMA operands must be `:row-major`,420,implemented
+Hopper warpgroup MMA — `make-wgmma-accumulator` ✅ + `wgmma-accumulate-via-tile`,421,implemented
+Blackwell tensor cores — `make-tcgen05-accumulator` ✅ + `tcgen05-accumulate-via-tile`,422,implemented
+Compiler Invocation and Options,423,implemented
+`--output-base=<NAME>`,424,not implemented
+`--ir-target=<ID>`,425,implemented
+`--ir-target-arch=<ID>`,426,implemented
+`--hardware-profile=<NAME>`,427,implemented
+`--hoist=<ID>`,428,partially implemented
+`--metadata`,429,implemented
+`--differentiate`,430,implemented
+`--runtime-checks`,431,implemented
+`--logging-output`,432,implemented
+`--logging-size=<bytes>`,433,implemented
+`--debug` or `-g`,434,implemented
+`--hoist-kernel=file|source`,435,implemented
+`--single-pass`,436,implemented
+`--log-level`,437,implemented
+Compiliation Flags,438,implemented
+`-D`,439,not implemented
+Math Flags `--math-precision`,440,implemented
+--denormal-handling=ftz|preserve,441,implemented
+Fast Compilation,442,implemented
+Hoisting Code,443,implemented
+C API for Runtime Compilation,444,implemented
+Shape of it,445,implemented
+What a caller can ask,446,implemented
+Flags,447,implemented
+How it runs,448,implemented
+Dogfood: `--hoist-kernel=source`,449,implemented
+dot product and matmul,450,not implemented
+max-pool,451,not implemented
+Average Pool,452,not implemented
+ReLU,453,not implemented
+Acknowledgements,454,implemented
+SUMMARY (Total: 454),Impl: 374 (82.4%),Not Impl: 70 (15.4%) | Part: 10 (2.2%)
