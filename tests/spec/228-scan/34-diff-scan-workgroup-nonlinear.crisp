@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=873.58 group=64 h=0.5 atol=1.0 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  A NONLINEAR use of the scan's result, so the backward pass needs the
+;; forward prefix y (a linear use passes even when the primal replay is wrong -- BUG 209's lesson).
+;; A_k = 0.01 k (the runner's ramp), y_i = A_0 + ... + A_i = 0.01 i(i+1)/2, C_i = y_i^2.
+;; d sum(C) / d A_j = sum over i >= j of 2 y_i = 0.01 * sum_{i=j}^{63} i(i+1): 873.58 at j = 2.
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_workgroup_nonlinear (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((sv  (make-scratch-vector float 4))
+        (tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col)))
+    (scan-workgroup #'+ v 0.0 :local-scratch-vec sv)
+    (set! (~ C row col) (* v v))))

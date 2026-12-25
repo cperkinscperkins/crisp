@@ -672,3 +672,11 @@
          (sync-workgroup)
          (compiler-no-op))))))
 
+
+;; src/macros.lisp -- BUG 100's list, plus the scans (endeavour 228): a scan rewrites its variable in place,
+;; so the backward's primal replay must re-run it (spec 34: a nonlinear use got the PRE-scan value, 40.3
+;; against 873.58).  The replayed statement keeps its :total, so the replay rewrites the total too.
+(defparameter *ad-versioned-reductions* '("REDUCE-WARP" "REDUCE-WORKGROUP" "SCAN-WARP" "SCAN-WORKGROUP")
+  "BUG 100.  The in-place reductions whose result the backward's primal replay re-runs: the
+   all-reduces, which touch nothing but the variable and their scratch.  Endeavour 228: and the scans
+   (their variable, and any :total, which the replayed statement rewrites).")

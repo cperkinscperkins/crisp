@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=2642.48 group=64 h=0.5 atol=2.0 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  A NONLINEAR use of the :total, so the backward pass needs the forward
+;; total T replayed (not its initial 0.0).  A_k = 0.01 k, y_i the inclusive prefix, T = sum A = 20.16,
+;; C_i = y_i + T^2.  d sum(C) / d A_j = (64 - j) + 64 * 2T: 62 + 2580.48 = 2642.48 at j = 2.
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_workgroup_total_nonlinear (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((sv  (make-scratch-vector float 4))
+        (tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col))
+        (tot 0.0))
+    (scan-workgroup #'+ v 0.0 :total tot :local-scratch-vec sv)
+    (set! (~ C row col) (+ v (* tot tot)))))

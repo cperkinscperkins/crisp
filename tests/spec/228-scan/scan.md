@@ -99,6 +99,45 @@ in the opposite direction) are the only way to a correct gradient.  (Probe:
 reduce family, which reduces a per-thread VALUE with any binop and an identity.  Its exclusive example
 (`#(3 2 7 1) => #(3 5 12 13)`) is an inclusive result.
 
+## Step 2 -- scan-warp and scan-workgroup (2026-12-25)
+
+```lisp
+(scan-warp      fn v identity [:inclusive | :exclusive] &key total)
+(scan-workgroup fn v identity [:inclusive | :exclusive] &key total local-scratch-vec)
+```
+
+**Lowering** (overlay, for src/analysis/ops.lisp):
+- `scan-warp`: Kogge-Stone in registers -- log2(warp) rounds of `shuffle-up`, the lower lane's value
+  combined on the LEFT (non-commutative binops keep lane order).  The total is the last lane's value,
+  broadcast with `shuffle`; `:exclusive` shifts up one more lane, lane 0 taking the identity.
+- `scan-workgroup`: each warp scans itself (same mode) and stores its total in shared scratch; after a
+  barrier every thread folds the EARLIER warps' totals left to right and combines that on the left of its
+  own value; `:total` folds them all; a trailing barrier makes reuse in a loop safe.  Its scratch is
+  supplied by the 176 implicit-scratch machinery (typed from the identity) when left out.
+- IR checked by hand: BMG spec 13 has the shuffle-up loop, the total's broadcast, 2 `ControlBarrier`;
+  spec 11 has 3 shuffles.  PTX spec 13: 2 `bar.sync`, `shfl.sync.up` unrolled for 32 lanes, 1 `shfl.sync.idx`.
+
+**Uniformity.**  The scanned variable becomes divergent (its `set!` of a lane-varying value does that); the
+`:total` is marked `:warp-uniform` (scan-warp) / `:uniform` (scan-workgroup), so a collective may be gated
+on it (specs 17, 18).
+
+**VJP (+ only)** (overlay, for src/autodiff.lisp).  For an inclusive scan x_adj[j] = T - excl[j] (T the
+total of y_adj, excl its exclusive scan); for an exclusive scan x_adj[j] = T - incl[j].  So the backward is
+the OPPOSITE-mode scan of the adjoint, subtracted from its total.  A `:total` adds the sum of its adjoints
+to every x_adj.  The scans are in `*ad-versioned-reductions*` (BUG 100), so the backward's primal replay
+re-runs them: spec 34 (a nonlinear use) got the PRE-scan value without it -- 40.3 against 873.58.
+
+**Results (BMG).**  Specs 10-18 metal: all pass.  Gradients: 30 = 62.0, 31 = 125.0, 32 = 14.0,
+34 = 873.58, 35 = 2642.48 (each the derived value).  Errors 01-05 refused with their messages.  Unit
+398/398, negative 545/545, 175 / 176 / 212 unchanged (82, 30, 12).
+
+**Follow-ups (not 1.0-blocking).**
+- `scan-workgroup` folds the warp totals serially (<= local size / warp reads per thread).  A second-level
+  scan-warp of the totals is faster for big workgroups.
+- SPIR-V has native subgroup scans for + / min / max (`OpGroupNonUniformIAdd` with InclusiveScan /
+  ExclusiveScan); a fast path for those.
+- A min / max scan VJP (needs the forward's argmax lanes).
+
 ## Decisions log
 
 Agreed with Chris 2026-12-25 (all five step-1 recommendations):
