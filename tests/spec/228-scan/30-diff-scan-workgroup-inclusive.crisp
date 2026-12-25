@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=62.0 group=64 h=0.5 atol=5e-1 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  The VJP of an inclusive + scan.  out_t = A_0 + ... + A_t over the 64 threads
+;; (local linear id order), loss = sum(C) = sum over t of out_t, so d loss / d A_j = 64 - j (A_j appears in
+;; out_j .. out_63): 62 at j = 2.  A hand-written scan gets 1.0 here (BUG 073; step 1 F3).
+;; The scratch is EXPLICIT (4 = 64 threads / 16-lane BMG warp): the VERIFY-AUTODIFF runner sizes only a
+;; numeric scratch (see 175/09).
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_workgroup_inclusive (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((sv  (make-scratch-vector float 4))
+        (tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col)))
+    (scan-workgroup #'+ v 0.0 :local-scratch-vec sv)
+    (set! (~ C row col) v)))

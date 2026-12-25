@@ -366,3 +366,309 @@
 
 
 (in-package :crisp.compiler)
+
+;;;; ===========================================================================================
+;;;; Endeavour 228 -- scan-warp and scan-workgroup (step 2).  tests/spec/228-scan/scan.md.
+;;;;   (scan-warp      FN VAR IDENTITY [:inclusive | :exclusive] &key total)
+;;;;   (scan-workgroup FN VAR IDENTITY [:inclusive | :exclusive] &key total local-scratch-vec)
+;;;; Value-shaped, like reduce-warp / reduce-workgroup (D1): any binop, a per-thread VAR rewritten in
+;;;; place to its prefix, an IDENTITY.  The mode is a bare word after the identity (D2), and :total
+;;;; names a variable that receives the scan's total in every thread (D3).  The forms are ANALYZED
+;;;; (not macros) so the autodiff walk sees them and their VJPs apply.
+;;;; ===========================================================================================
+
+;; src/analysis/ops.lisp
+(defun %228-fail (control &rest args)
+  "Endeavour 228.  Signals a crisp-compiler-error whose message is CONTROL formatted with ARGS, printing
+   the user's forms as written (in :crisp-language, lower case), like %227-fail."
+  (let ((*package* (or (find-package :crisp-language) *package*))
+        (*print-case* :downcase))
+    (error 'crisp-compiler-error :message (apply #'format nil control args) :source-location nil)))
+
+;; src/analysis/ops.lisp
+(defun %228-scan-keys (op)
+  "Endeavour 228.  The keys scan form OP accepts after its identity (and the mode word)."
+  (if (string-equal (symbol-name op) "SCAN-WORKGROUP")
+      '(:mode :total :local-scratch-vec)
+      '(:mode :total)))
+
+;; src/analysis/ops.lisp
+(defun %228-normalize-scan-form (expr)
+  "Endeavour 228.  Scan form EXPR in its canonical shape, (OP FN VAR IDENTITY :mode M . KEYS): the optional
+   bare mode word after the identity (:inclusive or :exclusive, D2) becomes a :mode key, inclusive when
+   absent.  Idempotent.  Owns the scan's argument refusals: VAR and :total must name variables, the mode
+   must be one of the two words, and the keys come in pairs from the form's own set.  Used by the
+   analyzers, the Pass-1 scanner and the VJPs, so every pass sees the same form."
+  (let* ((op (car expr))
+         (name (string-downcase (symbol-name op)))
+         (keys (%228-scan-keys op)))
+    (when (< (length expr) 4)
+      (%228-fail "~a takes a function, a variable and an identity: (~a #'+ v 0.0).  Got ~s."
+                 name name expr))
+    (destructuring-bind (fn var identity &rest tail) (cdr expr)
+      (unless (and var (symbolp var) (not (keywordp var)))
+        (%228-fail "~a: ~s is not a variable.  A scan rewrites its variable in place -- each thread's value becomes its prefix -- so it must name one: (let ((v ...)) (~a #'+ v 0.0) ...)."
+                   name var name))
+      (let ((mode nil))
+        (when (and tail (keywordp (first tail)) (not (member (first tail) keys)))
+          (if (member (first tail) '(:inclusive :exclusive))
+              (setf mode (pop tail))
+              (%228-fail "~a: ~s is not a scan mode.  After the identity the mode is :inclusive or :exclusive (inclusive when left out), then the keys ~{~s~^, ~}."
+                         name (first tail) keys)))
+        (unless (evenp (length tail))
+          (%228-fail "~a: the keys after the identity come in pairs (~{~s~^, ~}), got ~s." name keys tail))
+        (loop for (k v) on tail by #'cddr
+              do (unless (member k keys)
+                   (%228-fail "~a: ~s is not one of its keys (~{~s~^, ~})." name k keys))
+                 (when (and (eq k :total) (not (and v (symbolp v) (not (keywordp v)))))
+                   (%228-fail "~a: :total names a variable that receives the scan's total, in every thread -- (let ((tot 0.0)) (~a #'+ v 0.0 :total tot) ...) -- not ~s."
+                              name name v)))
+        (let ((m (or mode (getf tail :mode) :inclusive)))
+          (unless (member m '(:inclusive :exclusive))
+            (%228-fail "~a: the mode is :inclusive or :exclusive, not ~s." name m))
+          `(,op ,fn ,var ,identity :mode ,m
+                ,@(loop for (k v) on tail by #'cddr unless (eq k :mode) append (list k v))))))))
+
+;; src/analysis/ops.lisp
+(defun %228-scan-warp-expand (expr)
+  "Endeavour 228.  The forward lowering of a canonical (scan-warp FN VAR IDENTITY :mode M [:total T]).
+   An inclusive Kogge-Stone scan in registers: log2(warp) rounds of shuffle-up, a lane at or above the
+   distance combining the lower lane's value on the LEFT (so a non-commutative FN is scanned in lane
+   order).  The total is the last lane's inclusive value, broadcast.  :exclusive then shifts the
+   inclusive values up one lane, lane 0 taking IDENTITY.  A plain function, not a macro: the VJP
+   registry must see the unexpanded construct (BUG 081)."
+  (destructuring-bind (op fn var identity &key mode total &allow-other-keys) expr
+    (declare (ignore op))
+    (let ((d (gensym "SW-D"))
+          (lane (gensym "SW-LANE"))
+          (up (gensym "SW-UP"))
+          (prev (gensym "SW-PREV")))
+      `(progn
+         (%warp-collective-check :scan-warp)
+         (let ((,lane (warp-lane)))
+           (do-times-by-doubling+ (,d 1u (warp-size))
+             (let ((,up (shuffle-up ,var ,d)))
+               (set! ,var (if (>= ,lane ,d) ,(%175-apply-binop fn up var) ,var))))
+           ,@(when total
+               `((set! ,total (shuffle ,var (- (warp-size) 1u)))))
+           ,@(when (eq mode :exclusive)
+               `((let ((,prev (shuffle-up ,var 1u)))
+                   (set! ,var (if (= ,lane 0u) ,identity ,prev))))))
+         (compiler-no-op)))))
+
+;; src/analysis/ops.lisp
+(defun %228-scan-workgroup-expand (expr)
+  "Endeavour 228.  The forward lowering of a canonical (scan-workgroup FN VAR IDENTITY :mode M [:total T]
+   :local-scratch-vec S).  Each warp scans itself (scan-warp, same mode) and lane 0 stores the warp's
+   total in S[warp]; after a barrier every thread folds the totals of the EARLIER warps, left to right,
+   and combines that prefix on the left of its own value -- order kept for a non-commutative FN.  :total
+   folds all of S.  The fold is serial over at most (local size / warp) words, read as broadcasts: no
+   second-level shuffle scan, so any local size and any FN (a follow-up may scan the totals in a warp).
+   A trailing barrier lets the next scan through S (a loop) write it safely."
+  (destructuring-bind (op fn var identity &key mode total local-scratch-vec) expr
+    (unless local-scratch-vec
+      (%228-fail "scan-workgroup: :local-scratch-vec is missing and Crisp could not supply it.  Pass (make-scratch-vector T :match-num-warps-per-workgroup) yourself."))
+    (let* ((pkg (or (symbol-package op) (find-package :crisp-language)))
+           (sw (intern "SCAN-WARP" pkg))
+           (s local-scratch-vec)
+           (wt (gensym "SG-WT"))
+           (wp (gensym "SG-WP"))
+           (acc (gensym "SG-ACC"))
+           (j (gensym "SG-J"))
+           (k (gensym "SG-K"))
+           (wid (gensym "SG-WID"))
+           (nw (gensym "SG-NW")))
+      `(let ((,wt ,identity)
+             (,wp ,identity)
+             (,wid (to-ulong (warp-id)))
+             (,nw (/ (get-local-linear-size) (to-ulong (warp-size)))))
+         (,sw ,fn ,var ,identity :mode ,mode :total ,wt)
+         (when-thread-in-warp-is 0
+           (set! (~ ,s ,wid) ,wt))
+         (sync-workgroup)
+         (dotimes (,j ,wid)
+           (set! ,wp ,(%175-apply-binop fn wp `(~ ,s ,j))))
+         (set! ,var ,(%175-apply-binop fn wp var))
+         ,@(when total
+             `((let ((,acc ,identity))
+                 (dotimes (,k ,nw)
+                   (set! ,acc ,(%175-apply-binop fn acc `(~ ,s ,k))))
+                 (set! ,total ,acc))))
+         (sync-workgroup)
+         (compiler-no-op)))))
+
+;; src/analysis/ops.lisp
+(defun %228-mark-total-uniformity (norm env level)
+  "Endeavour 228.  After a scan, its :total variable holds the same value in every thread of the warp
+   (LEVEL :warp-uniform) or the workgroup (:uniform): record that, as reduce-warp does for its variable
+   (194), so a collective may be gated on it.  The scanned variable needs nothing: its set! of a
+   lane-varying value already marks it divergent."
+  (let ((total (getf (nthcdr 4 norm) :total)))
+    (when total
+      (let ((pd (find-variable-in-env total env)))
+        (when pd
+          (log:debug "228: :total ~a is ~s after ~a" total level (car norm))
+          (setf (parameter-def-uniformity pd) level))))))
+
+;; src/analysis/ops.lisp
+(defun %228-analyze-scan-warp (expr env context location)
+  "Endeavour 228.  Analyzer for scan-warp: normalizes the form, analyzes its lowering, marks :total
+   warp-uniform."
+  (let* ((norm (%228-normalize-scan-form expr))
+         (node (analyze-expression (%228-scan-warp-expand norm) env context location)))
+    (%228-mark-total-uniformity norm env :warp-uniform)
+    node))
+
+;; src/analysis/ops.lisp
+(defun %228-analyze-scan-workgroup (expr env context location)
+  "Endeavour 228.  Analyzer for scan-workgroup: normalizes the form, supplies its shared scratch when the
+   caller left it out (the reduce-workgroup machinery, 176: typed from the identity), analyzes the
+   lowering, marks :total uniform."
+  (let* ((norm (%228-normalize-scan-form expr))
+         (node (%analyze-reduction-maybe-implicit norm env context location #'%228-scan-workgroup-expand)))
+    (%228-mark-total-uniformity norm env :uniform)
+    node))
+
+;; src/analysis/ops.lisp
+(defun register-228-scan-analyzers ()
+  "Endeavour 228.  Registers scan-warp and scan-workgroup under both packages, by name (as the 175
+   reductions are).  Called at the end of register-ops-analyzers."
+  (dolist (pkg (list (find-package :crisp.compiler) (find-package :crisp-language)))
+    (when pkg
+      (setf (gethash (intern "SCAN-WARP" pkg) *expression-analyzers*) '%228-analyze-scan-warp
+            (gethash (intern "SCAN-WORKGROUP" pkg) *expression-analyzers*) '%228-analyze-scan-workgroup))))
+
+;; src/analysis/ops.lisp -- FOLD: add (register-228-scan-analyzers) at the end of register-ops-analyzers
+;; (after (register-bool-analyzers)) instead of this wrapper.
+(defvar *228-original-register-ops-analyzers* (fdefinition 'register-ops-analyzers))
+(defun register-ops-analyzers ()
+  "Endeavour 228 wrapper (overlay only): the src register-ops-analyzers, then the scans."
+  (funcall *228-original-register-ops-analyzers*)
+  (register-228-scan-analyzers))
+
+;; src/analysis/ops.lisp -- the 176 table, plus SCAN-WORKGROUP (its :local-scratch-vec, after 4 positionals)
+(defparameter *176-implicit-scratch-specs*
+  '(("REDUCE-WORKGROUP"          4 (:local-scratch-vec))
+    ("GRID-REDUCE-ATOMIC!"       5 (:local-scratch-vec))
+    ("GRID-REDUCE-CAS!"          5 (:local-scratch-vec))
+    ("GRID-REDUCE-LAST-MAN!"     5 (:local-scratch-vec :global-scratch-vec :atomic-counter :election-flag-cell))
+    ("GRID-REDUCE-SECOND-STAGE!" 6 (:local-scratch-vec))
+    ;; Endeavour 228: a scan-workgroup's per-warp totals (the form normalized first, so no bare mode word).
+    ("SCAN-WORKGROUP"            4 (:local-scratch-vec)))
+  "Endeavour 176.  For each reduction Crisp can supply scratch for: the operator's name, how many
+   leading elements of the form (operator included) are positional, and the scratch keys Crisp
+   allocates when the caller leaves them out, in the order they are bound.  228: scan-workgroup.")
+
+;; src/analysis/ops.lisp -- Pass 1: a scan-workgroup is scanned with its implicit scratch, like reduce-workgroup.
+(macrolet ((def-228-scan-scanners ()
+             `(progn
+                ,@(loop for pkg in '(:crisp.compiler :crisp-language)
+                        collect `(defmethod scan-operator ((op (eql (intern "SCAN-WORKGROUP" (find-package ,pkg)))) args)
+                                   (let ((norm (ignore-errors (%228-normalize-scan-form (cons op args)))))
+                                     (if norm
+                                         (%scan-reduction-maybe-implicit (car norm) (cdr norm)
+                                                                         (lambda () (call-next-method)))
+                                         (call-next-method))))))))
+  (def-228-scan-scanners))
+
+;; src/codegen.lisp -- the 212 list, plus the two scans
+(defparameter *warp-collective-operator-names*
+  '("SHUFFLE" "SHUFFLE-UP" "SHUFFLE-DOWN" "SHUFFLE-XOR"
+    "REDUCE-WARP" "REDUCE-WORKGROUP"
+    "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"
+    "SCAN-WARP" "SCAN-WORKGROUP")
+  "Operators whose correctness depends on the warp width the kernel actually runs at.
+   reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a
+   user writes, and listing them means the scan works whether or not they have been expanded.
+   Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.
+   Endeavour 228: scan-warp / scan-workgroup.")
+
+;; src/autodiff.lisp
+(defun %228-vjp-scan (form ctx)
+  "Endeavour 228.  VJP of scan-warp / scan-workgroup, + only.  For y = inclusive-scan(x),
+   x_adj[j] = sum over i >= j of y_adj[i] = T - excl[j], T the total of y_adj and excl its EXCLUSIVE scan;
+   for y = exclusive-scan(x), x_adj[j] = sum over i > j of y_adj[i] = T - incl[j].  So the backward is the
+   OPPOSITE-mode scan of the adjoint, in place, subtracted from its total.  A :total tot = sum(x) adds
+   the sum of tot's adjoints (over the warp / workgroup) to every x_adj, and zeroes tot's adjoint (the
+   scan overwrote tot).  The workgroup forms reuse the forward's scratch: the scan ends with a barrier,
+   so the reduction after it may write it."
+  (let* ((norm (%228-normalize-scan-form form))
+         (op (car norm))
+         (workgroup-p (string-equal (symbol-name op) "SCAN-WORKGROUP")))
+    (destructuring-bind (fn var identity &key mode total local-scratch-vec) (cdr norm)
+      (declare (ignore identity))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "~(~a~): autodiff is supported only for the + scan.  The adjoint of a sum scan is a sum scan in the opposite direction, exact and needing nothing from the forward pass; a min / max scan would route each adjoint to the lane that supplied the running extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."
+                   op))
+      (unless (and var (symbolp var))
+        (return-from %228-vjp-scan nil))
+      (let* ((local-adj (getf ctx :local-adj))
+             (vadj (funcall local-adj var))
+             (tadj (and total (funcall local-adj total)))
+             (pkg (or (symbol-package op) (find-package :crisp-language)))
+             (red (intern (if workgroup-p "REDUCE-WORKGROUP" "REDUCE-WARP") pkg))
+             (opposite (if (eq mode :exclusive) :inclusive :exclusive))
+             (skeys (when workgroup-p (list :local-scratch-vec local-scratch-vec)))
+             (ty (gensym "SCAN-TY"))
+             (tb (gensym "SCAN-TB")))
+        (log:debug "228 VJP ~a (~s): ~a <- ~s scan of ~a~@[, plus the total's adjoint ~a~]"
+                   op mode vadj opposite vadj tadj)
+        `(let ((,ty 0.0))
+           (,op ,fn ,vadj 0.0 ,opposite :total ,ty ,@skeys)
+           (set! ,vadj (- ,ty ,vadj))
+           ,@(when total
+               `((let ((,tb ,tadj))
+                   (,red ,fn ,tb 0.0 ,@skeys)
+                   (set! ,vadj (+ ,vadj ,tb))
+                   (set! ,tadj 0.0)))))))))
+
+;; src/autodiff.lisp
+(eval-when (:load-toplevel :execute)
+  (register-vjp "SCAN-WARP" (function %228-vjp-scan))
+  (register-vjp "SCAN-WORKGROUP" (function %228-vjp-scan)))
+
+;; src/analysis/ops.lisp -- 228: supersedes the copy above (own %warp-collective-check first)
+(defun %228-scan-workgroup-expand (expr)
+  "Endeavour 228.  The forward lowering of a canonical (scan-workgroup FN VAR IDENTITY :mode M [:total T]
+   :local-scratch-vec S).  Each warp scans itself (scan-warp, same mode) and lane 0 stores the warp's
+   total in S[warp]; after a barrier every thread folds the totals of the EARLIER warps, left to right,
+   and combines that prefix on the left of its own value -- order kept for a non-commutative FN.  :total
+   folds all of S.  The fold is serial over at most (local size / warp) words, read as broadcasts: no
+   second-level shuffle scan, so any local size and any FN (a follow-up may scan the totals in a warp).
+   A trailing barrier lets the next scan through S (a loop) write it safely.  Its own collective check
+   comes first, so a divergent call is refused naming scan-workgroup, not the scan-warp inside."
+  (destructuring-bind (op fn var identity &key mode total local-scratch-vec) expr
+    (unless local-scratch-vec
+      (%228-fail "scan-workgroup: :local-scratch-vec is missing and Crisp could not supply it.  Pass (make-scratch-vector T :match-num-warps-per-workgroup) yourself."))
+    (let* ((pkg (or (symbol-package op) (find-package :crisp-language)))
+           (sw (intern "SCAN-WARP" pkg))
+           (s local-scratch-vec)
+           (wt (gensym "SG-WT"))
+           (wp (gensym "SG-WP"))
+           (acc (gensym "SG-ACC"))
+           (j (gensym "SG-J"))
+           (k (gensym "SG-K"))
+           (wid (gensym "SG-WID"))
+           (nw (gensym "SG-NW")))
+      `(progn
+        (%warp-collective-check :scan-workgroup)
+        (let ((,wt ,identity)
+             (,wp ,identity)
+             (,wid (to-ulong (warp-id)))
+             (,nw (/ (get-local-linear-size) (to-ulong (warp-size)))))
+         (,sw ,fn ,var ,identity :mode ,mode :total ,wt)
+         (when-thread-in-warp-is 0
+           (set! (~ ,s ,wid) ,wt))
+         (sync-workgroup)
+         (dotimes (,j ,wid)
+           (set! ,wp ,(%175-apply-binop fn wp `(~ ,s ,j))))
+         (set! ,var ,(%175-apply-binop fn wp var))
+         ,@(when total
+             `((let ((,acc ,identity))
+                 (dotimes (,k ,nw)
+                   (set! ,acc ,(%175-apply-binop fn acc `(~ ,s ,k))))
+                 (set! ,total ,acc))))
+         (sync-workgroup)
+         (compiler-no-op))))))
+

@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "only for the + scan"
+;; CHECK-FAIL: "only for the + scan"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228.  Like reduce-workgroup, a scan differentiates only under #'+ for now: a max scan's adjoint
+;; must go to the lane that supplied each running maximum, which the forward pass does not record.
+;; (FAIL-WITH: the runner's own --differentiate phase must expect this refusal; see 175/errors/05.)
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_non_plus (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((sv  (make-scratch-vector float 4))
+        (tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col)))
+    (scan-workgroup #'max v 0.0 :local-scratch-vec sv)
+    (set! (~ C row col) v)))

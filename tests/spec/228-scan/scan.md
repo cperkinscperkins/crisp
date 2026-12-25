@@ -1,0 +1,114 @@
+# Endeavour 228 -- scan, and segmented reduction on top of it
+
+Opened 2026-12-25, branch `scan`.  Agreed with Chris the same day: segmented reduction is the next 1.0 item
+(it had been left off the 1.0 list), and it is scoped as **scan first, then segmented reduction built on it**.
+1.0 order after this: def-parameter, DLPack, sorting (radix sort reuses the scans).
+
+## Why scan first
+
+What exists today (2026-12-25):
+
+| form | status | note |
+|---|---|---|
+| `reduce-warp`, `reduce-workgroup`, `grid-reduce!` (+ strategies), `reduce-vec`, multi-variable | ✅ | one result per warp / workgroup / launch |
+| `look-back-scan` (endeavour 201) | ✅ | a building block: thread i of tile t gets the prefix of ITS OWN value over earlier tiles |
+| `exclusive-scan-workgroup`, `inclusive-scan-workgroup` | 📝 | ideal_001 "Filtering / Prefix-Sum Scan" |
+| `global-exclusive-scan`, `global-inclusive-scan` | 📝 | |
+| `segmented-reduction` | 📝 | ideal_001's sketch: one atomic per element, plus two hand-written prep passes |
+
+The ideal_001 sketch shows why the segmented API is poor:
+- The author must first scan the flags, and the scan forms do not exist.
+- The author must count the segments to size the output.
+- Every element then does an atomic on its segment's slot: a long segment serialises on one address, a float
+  result is not deterministic, and only operators with an atomic (+, min, max; others through CAS) work.
+
+Scan sits under three 1.0 items: segmented reduction, filtering / stream compaction, and radix sort (the
+endeavour 200 sort contest wrote its digit scan by hand).
+
+## Plan (TDD, steps)
+
+1. **Measure the gap.**  Write real kernels with TODAY's API and record what can't be written, or can't be
+   written well.  That becomes the spec for the new forms.  Candidates:
+   - CSR offsets, one workgroup per segment (EmbeddingBag-style sum);
+   - one warp per segment (short segments), one thread per segment (tiny segments);
+   - row-wise matrix sum (uniform segments);
+   - a segment longer than one workgroup;
+   - skewed lengths;
+   - the flags form (needs a scan);
+   - a hand-written workgroup scan and warp scan (how much boilerplate?).
+2. **Warp and workgroup scans**, inclusive and exclusive, with their VJPs.
+3. **Global scan**: workgroup scan + `look-back-scan` (and the per-workgroup mode 201 deferred to its phase 2).
+4. **Segmented reduction over offsets**, strategy by segment length (thread / warp / workgroup per segment;
+   an atomic or two-stage path for segments longer than a workgroup).
+5. **The flags form** as scan + offsets, replacing the ideal_001 sketch.
+6. **Metal** (BMG + H100) and a benchmark against CUB's segmented reduce / torch_scatter.
+
+### API direction (proposed, to be confirmed by step 1)
+
+Segments described by **offsets** (CSR row pointers) as the primary form:
+- What the ML side uses: PyTorch `EmbeddingBag` offsets, `segment_csr` (torch_scatter), ragged batches, SpMV.
+- Fits DLPack, which is next.
+- The segment count is free (`length - 1`), so the author's counting pass disappears.
+- The flags form is one scan away from offsets.
+
+## Testing note
+
+The hoist harness gives every global vector 4 elements, filled 0..N-1.  So metal specs that need real
+segment data GENERATE it in the kernel (offsets from a formula, values from the index) and check against a
+naive computation in the same kernel, reporting a count of bad results -- the 225 FFT specs' pattern
+(225/12).  Kernels with realistic signatures (an offsets vector input) are compile-checked.
+
+## Step 1 findings (2026-12-25)
+
+Kernels: `put_temp_files_here/228/gap/` (compile-only, both targets) and two metal baselines in this dir.
+
+**F1 -- expressible today, and correct on the BMG.**
+- `01-today-segment-sum-wg-per-segment-metal`: CSR offsets, one workgroup per segment, the workgroups
+  striding over the segments (so the launch need not be sized from the offsets), 64 skewed segments:
+  `res 0 65 2 3`.
+- `02-today-global-inclusive-scan-metal`: a whole-vector inclusive scan = a hand-written workgroup scan +
+  `look-back-scan` of each workgroup's total, 4096 elements: `res 0 4097 2 3`.
+- G2 (one warp per segment, `reduce-warp`), G7 (warp scan by `shuffle-up`), G8 (workgroup scan) compile
+  for SPIR-V and PTX.
+
+**F2 -- but only as boilerplate, and the slow way.**
+- 01 is ~20 lines of index math for what should be one form.
+- 02's hand scan is Hillis-Steele in shared memory: 8 rounds x 2 barriers, no shuffles.  A built-in would
+  scan in registers per warp, then scan the warp totals.
+- 02 makes every lane publish the SAME workgroup total to `look-back-scan` (per-thread only, 201 phase 1):
+  256x the status words and traffic a per-workgroup look-back needs.
+
+**F3 -- a hand-written scan's gradient is SILENTLY wrong (BUG 073, open since 175).**  The G8 shape on 4
+elements, `VERIFY-AUTODIFF` on the BMG: `analytical=1.0 numerical=2.0`.  It compiles under
+`--differentiate` with no warning.  The backward pass reverses one thread's instructions and cannot see the
+cross-thread edges through scratch.  Built-in scans with a semantic VJP (the adjoint of a scan is a scan
+in the opposite direction) are the only way to a correct gradient.  (Probe:
+`put_temp_files_here/228/gap/98-probe-hand-scan-grad.crisp`.)  The segment sums' gradient (through
+`reduce-workgroup`'s VJP) is NOT yet checked.
+
+**F4 -- not expressible today.**
+- A scan with any operator but `+` across workgroups: `look-back-scan` is a sum of 32-bit values.
+- A segmented scan across workgroups (its operator carries a flag), so the FLAGS form of a segmented
+  reduction whose segments cross a workgroup boundary.
+- One segment split over several workgroups, except through atomics (`+`, `min`, `max` only; float
+  results not deterministic).
+- Load balance under skew: one workgroup per segment gives a 1-element segment a whole workgroup.
+  (Performance, unmeasured.)
+
+**F5 -- ideal_001's scan sketch** scans a shared vector in place, with `+` only.  That does not match the
+reduce family, which reduces a per-thread VALUE with any binop and an identity.  Its exclusive example
+(`#(3 2 7 1) => #(3 5 12 13)`) is an inclusive result.
+
+## Decisions log
+
+Agreed with Chris 2026-12-25 (all five step-1 recommendations):
+
+- **D1 -- value-shaped scans like the reduce family.**  `(scan-warp fn v identity ...)`,
+  `(scan-workgroup fn v identity ...)`: any binop, a per-thread value, an identity; afterwards each thread's
+  `v` is its prefix.  Replaces ideal_001's vector-in-place sketch.
+- **D2 -- one form per level, `:exclusive` as a keyword**, inclusive by default (not two names each).
+- **D3 -- `:total`** names a variable that receives the scan's total (the workgroup's / warp's), in every thread.
+- **D4 -- `scan-vec`** for a whole vector, mirroring `reduce-vec`, over a per-workgroup look-back generalised
+  to any binop.  32-bit values first (today's status word packs tag << 32 | value bits); 64-bit a follow-up.
+- **D5 -- `(reduce-segments fn vals offsets identity out &key strategy)`** over CSR offsets, the strategy by
+  segment length.

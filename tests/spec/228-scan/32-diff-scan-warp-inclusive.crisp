@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=14.0 group=64 h=0.5 atol=5e-1 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  The VJP of scan-warp (inclusive +).  On the BMG a warp is 16 lanes, so
+;; thread 2 is lane 2 of warp 0 and A_2 appears in that warp's out_2 .. out_15: 14.  (NVIDIA: 30, spec 33.)
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_warp_inclusive (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col)))
+    (scan-warp #'+ v 0.0)
+    (set! (~ C row col) v)))

@@ -1,0 +1,26 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 257 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  (scan-warp #'+ v 0u): an INCLUSIVE scan across each warp's lanes,
+;; after which v is this lane's prefix.  Lane l holds l + 1, so its prefix is (l + 1)(l + 2) / 2 -- a
+;; formula in the lane alone, so the spec holds for a 16-lane BMG warp and a 32-lane NVIDIA one.
+;; 4 workgroups of 64; res[0] counts wrong prefixes, res[1] the threads checked (pre-fill 1).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_warp_inclusive (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 64))
+  (let ((lane (to-ulong (warp-lane)))
+        (v    (to-uint (+ lane 1ul)))
+        (want (to-uint (/ (* (+ lane 1ul) (+ lane 2ul)) 2ul))))
+    (scan-warp #'+ v 0u)
+    (when (!= v want)
+      (atomic-inc! (~ res 0ul)))
+    (atomic-inc! (~ res 1ul))))

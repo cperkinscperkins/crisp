@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "The identity must have the variable's type"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228.  With implicit scratch the scratch is typed from the IDENTITY (as for reduce-workgroup),
+;; so a float variable scanned with an int identity is refused, naming the fix.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_identity_mismatch (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((v 1.0))
+    (scan-workgroup #'+ v 0)
+    (set! (~ res 0ul) (to-uint v))))

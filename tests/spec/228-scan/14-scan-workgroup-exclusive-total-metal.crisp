@@ -1,0 +1,27 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  (scan-workgroup #'+ v 0.0 :exclusive :total tot) over FLOATS: every
+;; thread holds 1.0, so its exclusive prefix is its local id and the total is 256.0 (all exact in float).
+;; res[0] counts wrong prefixes, res[2] wrong totals, res[1] the threads checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_workgroup_exclusive_total (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((t0  (get-local-linear-id))
+        (v   1.0)
+        (tot 0.0))
+    (scan-workgroup #'+ v 0.0 :exclusive :total tot)
+    (when (!= v (to-float t0))
+      (atomic-inc! (~ res 0ul)))
+    (when (!= tot 256.0)
+      (atomic-inc! (~ res 2ul)))
+    (atomic-inc! (~ res 1ul))))

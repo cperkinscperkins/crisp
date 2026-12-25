@@ -1,0 +1,29 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  The :total is the same in every thread of the workgroup, so Crisp knows it is
+;; UNIFORM: a when+ on it (a barrier inside) is accepted.  And the scanned variable is NOT uniform after the
+;; scan, even when it was before: one (a literal, uniform) becomes t + 1.  Thread t's inclusive prefix of
+;; 1u is t + 1; the total is 256.  res[0] counts wrong prefixes, res[1] the threads that reached the
+;; barrier under the when+.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_workgroup_uniform_total (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((t0  (get-local-linear-id))
+        (one 1u)
+        (tot 0u))
+    (scan-workgroup #'+ one 0u :total tot)
+    (when (!= one (to-uint (+ t0 1ul)))
+      (atomic-inc! (~ res 0ul)))
+    (when+ (= tot 256u)
+      (sync-workgroup)
+      (atomic-inc! (~ res 1ul)))))

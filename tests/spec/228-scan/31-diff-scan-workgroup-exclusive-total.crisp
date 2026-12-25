@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=125.0 group=64 h=0.5 atol=5e-1 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  The VJP of an EXCLUSIVE + scan with a :total.  C_t = excl_t + total, where
+;; excl_t = A_0 + ... + A_(t-1) and total = A_0 + ... + A_63.  d sum(C) / d A_j = (63 - j) from the
+;; exclusive prefixes (A_j appears in excl_(j+1) .. excl_63) + 64 from the total (every thread's copy):
+;; 61 + 64 = 125 at j = 2.
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_workgroup_exclusive_total (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((sv  (make-scratch-vector float 4))
+        (tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col))
+        (tot 0.0))
+    (scan-workgroup #'+ v 0.0 :exclusive :total tot :local-scratch-vec sv)
+    (set! (~ C row col) (+ v tot))))

@@ -4496,6 +4496,8 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         passing on the default target (CHECK-FAIL would then pin the wrong refusal).
         LIKELY FIX: trim #\Return (and tabs) in read-check-fail-flags; the spec runner's own directive readers
         may want the same look.
+        CONFIRMED 2026-12-25 (endeavour 228): "--differentiate\r" IS silently ignored -- a CRLF negative spec
+        compiled its forward kernel and passed nothing it meant to test.  The CLI half is BUG 215.
 
 [x] 145 FIXED (endeavour 200, folded into src/ 2026-10-30) -- A while WHOSE TYPE IS ASKED FOR DIES WITH A RAW ETYPECASE DUMP.
         Found 2026-10-30 (sort_v2 onesweep look-back).  semantic-while was missing from semantic-node-type and
@@ -5757,3 +5759,12 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Probe: put_temp_files_here/227/probe214/99-probe-214-grid-reduce-2d.crisp (run it from a spec dir).
         ALSO SEEN (separate issue): (grid-reduce! #'+ 1.0 0.0 out) with a LITERAL value fails with
         ":local-scratch-vec is required"; the same call with the value bound in a let first compiles.
+
+[ ] 215 crisp-compile SILENTLY IGNORES AN UNKNOWN FLAG, so a misspelt or mangled flag compiles the wrong thing.
+        Found 2026-12-25 (endeavour 228).  MEASURED: `crisp-compile --bogus-flag f.crisp` exits 0 and compiles.
+        This is the CLI half of BUG 144 (the negative runner keeps a CR on the last flag of a CRLF spec): 228's
+        CRLF errors/04 ended its flags with "--differentiate\r", the compiler ignored it, compiled the FORWARD
+        kernel and exited 0, and the runner reported "Compiler SUCCEEDED but should have FAILED" for a refusal
+        that works.  (228's specs are LF now.)  The same silence hides a user's typo: --differentate builds a
+        forward kernel without a word.
+        LIKELY FIX: refuse an unknown argument that starts with "--", naming it and the nearest known flag.
