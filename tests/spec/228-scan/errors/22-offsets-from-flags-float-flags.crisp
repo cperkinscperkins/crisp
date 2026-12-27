@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "A flag is an integer"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  Flags are integers (nonzero = a segment starts).
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+(def-kernel flags_float (f &out o c)
+  (declare #'(f-vec &out u-vec u-cell => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (offsets-from-flags f o c))

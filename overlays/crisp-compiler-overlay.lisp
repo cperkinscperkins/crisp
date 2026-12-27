@@ -1431,3 +1431,814 @@
 ;; src/autodiff.lisp -- re-register: register-vjp captured the FUNCTION OBJECT of the copy above
 (eval-when (:load-toplevel :execute)
   (register-vjp "REDUCE-SEGMENTS" (function %228-vjp-reduce-segments)))
+
+
+;;;; Endeavour 228, step 5 -- the flags form (F1 offsets-from-flags + :segments, F2 reduce-segments-by-flags).
+;;;; Design: tests/spec/228-scan/scan.md, "Step 5".
+
+;; src/analysis/ops.lisp -- supersedes the copy above: adds :segments (step 5, F1)
+(defun %228-normalize-reduce-segments-form (expr)
+  "Endeavour 228, step 4.  reduce-segments form EXPR in its canonical shape,
+     (REDUCE-SEGMENTS FN VALS OFFSETS IDENTITY OUT :strategy S :segments K :%broadcast B),
+   S one of :auto :thread :warp :workgroup (default :auto), K the segment count or NIL (step 5:
+   NIL means (length~ offsets) - 1), B T or NIL.  :%broadcast is internal --
+   the VJP emits it: OUT[j] += VALS[s] for every j of segment s, by atomic-add! (VALS then holds one
+   value per SEGMENT, OUT one per element).  Idempotent.  Owns the argument refusals: VALS, OFFSETS and
+   OUT name vectors, the keys come in pairs from the set, the strategy is a literal one of the four, OUT
+   is neither VALS nor OFFSETS."
+  (let ((keys '(:strategy :segments :%broadcast)))
+    (when (< (length expr) 6)
+      (%228-fail "reduce-segments takes a function, a values vector, an offsets vector, an identity and an output vector: (reduce-segments #'+ vals offsets 0.0 out).  Got ~s."
+                 expr))
+    (destructuring-bind (fn vals offsets identity out &rest tail) (cdr expr)
+      (dolist (v (list vals offsets out))
+        (unless (and v (symbolp v) (not (keywordp v)))
+          (%228-fail "reduce-segments: ~s is not a vector.  reduce-segments reads a values vector and an offsets vector and writes one result per segment into an output vector, each named: (reduce-segments #'+ vals offsets 0.0 out)."
+                     v)))
+      (unless (evenp (length tail))
+        (%228-fail "reduce-segments: the keys after the output vector come in pairs (:strategy :warp), got ~s." tail))
+      (loop for (k nil) on tail by #'cddr
+            do (unless (member k keys)
+                 (%228-fail "reduce-segments: ~s is not one of its keys.  Its keys are :strategy -- :auto (the default), :thread, :warp or :workgroup -- and :segments, the number of segments when OFFSETS is longer than it needs to be (as offsets-from-flags leaves it)."
+                            k)))
+      (let ((s (or (getf tail :strategy) :auto))
+            (b (%228-scan-vec-bool (getf tail :%broadcast) :%broadcast)))
+        (unless (member s '(:auto :thread :warp :workgroup))
+          (%228-fail "reduce-segments: the strategy is :auto, :thread, :warp or :workgroup, written in the source (it picks the lowering), not ~s."
+                     s))
+        (unless b
+          (when (eq out vals)
+            (%228-fail "reduce-segments: the output ~s is also the values vector.  Another worker may still be reading the element a result is written over -- write the results into a separate vector of one element per segment."
+                       out)))
+        (when (eq out offsets)
+          (%228-fail "reduce-segments: the output ~s is also the offsets vector.  Write the results into a separate vector of one element per segment."
+                     out))
+        `(,(car expr) ,fn ,vals ,offsets ,identity ,out :strategy ,s :segments ,(getf tail :segments) :%broadcast ,b)))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: %rs-ns from :segments when given (step 5, F1)
+(defun %228-reduce-segments-expand (norm)
+  "Endeavour 228, step 4.  The lowering of normalized reduce-segments form NORM (R2-R3, R5 of scan.md).
+   Shared bindings (%rs-ns segments -- the :segments value when given
+   (step 5), else (length~ offsets) - 1; %rs-nt workgroups of %rs-l threads, %rs-wg the workgroup's
+   linear id, %rs-nw warps of %rs-w lanes), then the strategy's body.  :auto computes the strategy code
+   %rs-st at run time from N = (length~ vals) -- of OUT when broadcasting, whose OUT is per element --
+   against *228-segment-auto-thresholds* and runs one of the three bodies under a uniform condition.
+   Deterministic names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+    (declare (ignore op))
+    (destructuring-bind (t1 t2) *228-segment-auto-thresholds*
+      (let ((code (ecase strategy (:thread 0) (:warp 1) (:workgroup 2) (:auto nil))))
+        `(progn
+           (%warp-collective-check :reduce-segments)
+           (let ((%rs-no  (length~ ,offsets))
+                 (%rs-ns  ,(if segments
+                             `(to-ulong ,segments)
+                             '(if (> %rs-no 0ul) (- %rs-no 1ul) 0ul)))
+                 (%rs-n   (length~ ,(if %broadcast out vals)))
+                 (%rs-nt  (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+                 (%rs-wg  (+ (get-workgroup-id 0)
+                             (* (get-num-groups 0) (+ (get-workgroup-id 1)
+                                                      (* (get-num-groups 1) (get-workgroup-id 2))))))
+                 (%rs-l   (get-local-linear-size))
+                 (%rs-lid (get-local-linear-id))
+                 (%rs-w   (to-ulong (warp-size)))
+                 (%rs-nw  (/ %rs-l %rs-w))
+                 (%rs-st  ,(if code
+                               (%228-int-literal code "u")
+                               `(if (<= %rs-n (* %rs-ns ,(%228-int-literal t1 "ul"))) 0u
+                                    (if (<= %rs-n (* %rs-ns ,(%228-int-literal t2 "ul"))) 1u 2u)))))
+             ,@(cond
+                 (%broadcast
+                  (list (%228-segments-broadcast-form vals offsets out)))
+                 (code
+                  (list (ecase strategy
+                          (:thread    (%228-segments-thread-form fn vals offsets identity out))
+                          (:warp      (%228-segments-warp-form fn vals offsets identity out))
+                          (:workgroup (%228-segments-workgroup-form fn vals offsets identity out)))))
+                 (t
+                  `((when (= %rs-st 0u) ,(%228-segments-thread-form fn vals offsets identity out))
+                    (when (= %rs-st 1u) ,(%228-segments-warp-form fn vals offsets identity out))
+                    (when (= %rs-st 2u) ,(%228-segments-workgroup-form fn vals offsets identity out))))))
+           (compiler-no-op))))))
+
+;; src/autodiff.lisp -- supersedes the copy above: passes :segments through (step 5, F1)
+(defun %228-vjp-reduce-segments (form ctx)
+  "Endeavour 228, step 4 (R5).  VJP of (reduce-segments #'+ VALS OFFSETS IDENTITY OUT :strategy S), +
+   only.  out[s] sums vals[j] over segment s, so vals_adj[j] += out_adj[s]: a BROADCAST of OUT_GRAD
+   over the same segments, emitted as
+     (reduce-segments #'+ OUT_GRAD OFFSETS IDENTITY VALS_GRAD :strategy S :segments K :%broadcast t)
+   -- atomic-add! into VALS_GRAD, as every other read of an input adds its adjoint.  Linear: nothing of
+   the forward is needed.  Refused for another FN, for an OUT that is not a kernel output, and for
+   OFFSETS that are not a kernel input (computed in the kernel: the backward re-reads them but the
+   forward's writes are not replayed -- measured, spec 72's first cut got 0 for 1); :inert when VALS
+   is not a differentiable input."
+  (let ((norm (%228-normalize-reduce-segments-form form)))
+    (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+      (declare (ignore %broadcast))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "reduce-segments: autodiff is supported only for the + reduction.  The adjoint of a segment sum hands each element its segment's adjoint, exact and needing nothing from the forward pass; a min / max would route the adjoint to the element that supplied the extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP reduce-segments ~s -> ~s: inputs ~s outputs ~s" vals out inputs outputs)
+        (unless (member out outputs)
+          (%228-fail "reduce-segments: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate reduce-segments reads a kernel input and writes a kernel output." out))
+        (unless (member vals inputs)
+          (log:debug "228 VJP reduce-segments: ~s is not a differentiable input -- inert" vals)
+          (return-from %228-vjp-reduce-segments :inert))
+        (unless (member offsets inputs)
+          (%228-fail "reduce-segments: the offsets ~s are not a kernel input, so --differentiate cannot use them.  The backward kernel reads the offsets again, but it does not replay the writes that computed them in the forward pass (workgroup scratch starts empty in every launch), so the gradient would be silently wrong.  Pass the offsets to the kernel as an argument."
+                     offsets))
+        (let* ((pkg (or (symbol-package vals) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) ,offsets ,identity ,(funcall grad vals)
+                          :strategy ,strategy :segments ,segments :%broadcast t)))
+          (log:debug "228 VJP reduce-segments: ~s" bwd)
+          bwd)))))
+
+;; src/autodiff.lisp
+(eval-when (:load-toplevel :execute)
+  (register-vjp "REDUCE-SEGMENTS" (function %228-vjp-reduce-segments)))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: checks :segments (step 5, F1)
+(defun %228-analyze-reduce-segments (expr env context location)
+  "Endeavour 228, steps 4-5.  Analyzer for reduce-segments: normalizes the form, checks its types,
+   analyzes its lowering (%228-reduce-segments-expand).  Step 5: a :segments value must be an integer,
+   and -- for a strategy that runs warp or workgroup collectives in a loop over the segments (:warp,
+   :workgroup, :auto) -- the same in every thread of the workgroup, since it bounds that loop."
+  (let ((norm (%228-normalize-reduce-segments-form expr)))
+    (log:debug "228 reduce-segments: ~s -> ~s" expr norm)
+    (%228-reduce-segments-check-types norm env context location)
+    (let ((segments (getf (nthcdr 6 norm) :segments))
+          (strategy (getf (nthcdr 6 norm) :strategy)))
+      (when segments
+        (let* ((node (analyze-expression segments env context location))
+               (ty (resolve-type-alias (get-single-value-type node)))
+               (u (calculate-uniformity-state node env)))
+          (log:debug "228 reduce-segments :segments ~s: type ~s, uniformity ~s" segments ty u)
+          (unless (and (symbolp ty)
+                       (member (symbol-name ty) '("UINT" "INT" "ULONG" "LONG") :test #'string=))
+            (%228-fail "reduce-segments: :segments ~s is ~a.  It is the number of segments: a uint, int, ulong or long."
+                       segments ty))
+          (unless (or (eq strategy :thread) (eq u :uniform))
+            (%228-fail "reduce-segments: :segments ~s is not known to be the same in every thread of the workgroup (its uniformity is ~(~a~)).  The ~(~s~) strategy loops over the segments with warp and workgroup collectives inside, so every thread must see the same count: pass a kernel argument, a cell read such as (~~ count), or a value computed from them.  :strategy :thread has no collectives and takes any count."
+                       segments u strategy)))))
+    (analyze-expression (%228-reduce-segments-expand norm) env context location)))
+
+;;;; ===========================================================================================
+;;;; Endeavour 228, step 5 -- the flags form.
+;;;;   (offsets-from-flags FLAGS OFFSETS COUNT)                         F1, kernel 1 of 2
+;;;;   (reduce-segments-by-flags FN VALS FLAGS IDENTITY OUT &key count) F2, one pass
+;;;; A head flag (nonzero) marks the first element of a segment; element 0 always starts one.
+;;;; Both are one pass over a SEGMENTED scan of the pair (c, v): c the number of heads, v the fold of
+;;;; the elements since the last head, combined (c1,v1) . (c2,v2) = (c1+c2, c2>0 ? v2 : fn(v1,v2)) --
+;;;; associative, not commutative, for any associative FN (D6).  scan-vec's shape: the workgroup with
+;;;; ticket TK owns a contiguous chunk of ELEMENTS (so the work is balanced whatever the segment
+;;;; lengths), each thread a run in it; a warp then workgroup scan of the runs' pairs, then a look-back
+;;;; over the workgroups' pairs, then each thread walks its run again writing the segments that END in
+;;;; it.  F1 needs only c (its walk writes offsets), F2 both, F2's VJP only c.
+;;;; ===========================================================================================
+
+;; src/analysis/ops.lisp
+(defun %228-seg-combine (fn lc lv rc rv)
+  "Endeavour 228, step 5.  The value form of the segmented combine (LC,LV) . (RC,RV): RV when the right
+   part holds a head (RC > 0), else FN(LV, RV).  The count is (+ LC RC); callers form it themselves,
+   AFTER the value, which reads the right part's old count."
+  (declare (ignore lc))
+  `(if (= ,rc 0u) ,(%175-apply-binop fn lv rv) ,rv))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-head-form (flags j)
+  "Endeavour 228, step 5.  The uint form, 1u when element J starts a segment and 0u otherwise: element 0
+   always does, any other when its flag is nonzero (read through to-ulong, so any integer flag type)."
+  `(if (= ,j 0ul) 1u (if (= (to-ulong (~ ,flags ,j)) 0ul) 0u 1u)))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-warp-and-workgroup-scan (fn identity valuep)
+  "Endeavour 228, step 5.  Forms, inside %228-flags-expand's bindings, for the EXCLUSIVE segmented scan
+   of the runs' pairs (%sf-hc, %sf-v) over the workgroup, into (%sf-ec, %sf-ev), and the workgroup's
+   total into (%sf-wc, %sf-wv).  A Kogge-Stone scan in registers per warp (two shuffle-ups a round,
+   the lower lane on the LEFT), shifted up one lane for exclusive; lane 0 stores the warp's total in
+   local scratch; after a barrier each thread folds the earlier warps' totals, left to right (serial,
+   as scan-workgroup does: at most local-size / warp words, read as broadcasts).  VALUEP NIL: the count
+   alone (F1, the VJP).  Values cross memory as 32 bits (%lbs-to-bits)."
+  (let ((comb (lambda (lc lv rc rv) (%228-seg-combine fn lc lv rc rv))))
+    `((do-times-by-doubling+ (%sf-d 1u (warp-size))
+        (let ((%sf-uc (shuffle-up %sf-xc %sf-d))
+              ,@(when valuep `((%sf-uv (shuffle-up %sf-xv %sf-d)))))
+          ,@(when valuep
+              `((set! %sf-xv (if (>= %sf-lane %sf-d) ,(funcall comb '%sf-uc '%sf-uv '%sf-xc '%sf-xv) %sf-xv))))
+          (set! %sf-xc (if (>= %sf-lane %sf-d) (+ %sf-uc %sf-xc) %sf-xc))))
+      (let ((%sf-tc (shuffle %sf-xc (- (warp-size) 1u)))
+            ,@(when valuep `((%sf-tv (shuffle %sf-xv (- (warp-size) 1u)))))
+            (%sf-pc (shuffle-up %sf-xc 1u))
+            ,@(when valuep `((%sf-pv (shuffle-up %sf-xv 1u)))))
+        (set! %sf-ec (if (= %sf-lane 0u) 0u %sf-pc))
+        ,@(when valuep `((set! %sf-ev (if (= %sf-lane 0u) ,identity %sf-pv))))
+        (when-thread-in-warp-is 0
+          (set! (~ seg-flags-warp-c %sf-wid) %sf-tc)
+          ,@(when valuep `((set! (~ seg-flags-warp-v %sf-wid) (%lbs-to-bits %sf-tv))))))
+      (sync-workgroup)
+      (let ((%sf-qc 0u)
+            ,@(when valuep `((%sf-qv ,identity))))
+        (dotimes (%sf-j %sf-nw)
+          (let ((%sf-jc (~ seg-flags-warp-c %sf-j))
+                ,@(when valuep `((%sf-jv (%lbs-from-bits ,identity (~ seg-flags-warp-v %sf-j))))))
+            (when (= (to-ulong %sf-j) %sf-wid)
+              ;; the warps before this one are folded: this thread's exclusive pair in the workgroup
+              ,@(when valuep `((set! %sf-ev ,(funcall comb '%sf-qc '%sf-qv '%sf-ec '%sf-ev))))
+              (set! %sf-ec (+ %sf-qc %sf-ec)))
+            ,@(when valuep `((set! %sf-qv ,(funcall comb '%sf-qc '%sf-qv '%sf-jc '%sf-jv))))
+            (set! %sf-qc (+ %sf-qc %sf-jc))))
+        (set! %sf-wc %sf-qc)
+        ,@(when valuep `((set! %sf-wv %sf-qv))))
+      (sync-workgroup))))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-look-back (fn identity valuep)
+  "Endeavour 228, step 5.  Forms, inside %228-flags-expand's bindings, for the decoupled look-back over
+   the workgroups' pairs: (%sf-gc, %sf-gv) becomes the segmented fold of the pairs of every workgroup
+   whose ticket is below %sf-tk.  scan-vec's protocol (%228-look-back-workgroup-form: thread 0
+   publishes an AGGREGATE, walks back folding aggregates until an INCLUSIVE word, publishes its own
+   inclusive pair, broadcasts the exclusive one; the last ticket bumps the epoch), but the pair needs
+   TWO status words per workgroup, seg-flags-status-c and -v, each (tag << 32) | 32 bits, written in
+   that order.  A reader accepts a workgroup only when BOTH words carry the same tag of this epoch --
+   one tag per kind per epoch, so matching tags are one publication -- and otherwise reads both again;
+   no ordering between the two stores is needed.  VALUEP NIL: the count word alone."
+  (let ((comb (lambda (lc lv rc rv) (%228-seg-combine fn lc lv rc rv))))
+    (flet ((publish (tag c v)
+             `((atomic-store! (~ seg-flags-status-c %sf-tk) (logior (ash ,tag 32) (to-ulong ,c)))
+               ,@(when valuep
+                   `((atomic-store! (~ seg-flags-status-v %sf-tk)
+                                    (logior (ash ,tag 32) (to-ulong (%lbs-to-bits ,v))))))))
+           (matched (tag body)
+             (if valuep
+                 `(when (= %sf-t1 ,tag) (when (= %sf-t2 ,tag) ,@body))
+                 `(when (= %sf-t1 ,tag) ,@body)))
+           (fold-in ()
+             ;; (%sf-ac, %sf-av) := (pc, pv) . (ac, av) -- the earlier workgroup on the LEFT
+             `(,@(when valuep `((set! %sf-av ,(funcall comb '%sf-pc '%sf-pv '%sf-ac '%sf-av))))
+               (set! %sf-ac (+ %sf-pc %sf-ac)))))
+      `((when (= %sf-lid 0ul)
+          (let ((%sf-ep (atomic-load (~ seg-flags-epoch)))
+                (%sf-ta (to-ulong (+ (* %sf-ep 4u) 1u)))
+                (%sf-ti (to-ulong (+ (* %sf-ep 4u) 2u)))
+                (%sf-ac 0u)
+                ,@(when valuep `((%sf-av ,identity))))
+            (when (= %sf-tk 0ul)
+              ,@(publish '%sf-ti '%sf-wc '%sf-wv))
+            (when (> %sf-tk 0ul)
+              (let ((%sf-pt (- %sf-tk 1ul))
+                    (%sf-done 0u))
+                ,@(publish '%sf-ta '%sf-wc '%sf-wv)
+                (%while (= %sf-done 0u)
+                  (let ((%sf-w1 (atomic-load (~ seg-flags-status-c %sf-pt)))
+                        ,@(when valuep `((%sf-w2 (atomic-load (~ seg-flags-status-v %sf-pt)))))
+                        (%sf-t1 (ash %sf-w1 -32))
+                        ,@(when valuep `((%sf-t2 (ash %sf-w2 -32))))
+                        (%sf-pc (to-uint (logand %sf-w1 4294967295ul)))
+                        ,@(when valuep
+                            `((%sf-pv (%lbs-from-bits ,identity (to-uint (logand %sf-w2 4294967295ul)))))))
+                    ,(matched '%sf-ti `(,@(fold-in) (set! %sf-done 1u)))
+                    ,(matched '%sf-ta `(,@(fold-in) (set! %sf-pt (- %sf-pt 1ul))))))
+                (let ((%sf-ic (+ %sf-ac %sf-wc))
+                      ,@(when valuep `((%sf-iv ,(funcall comb '%sf-ac '%sf-av '%sf-wc '%sf-wv)))))
+                  ,@(publish '%sf-ti '%sf-ic '%sf-iv))))
+            (set! (~ seg-flags-bcast-c) %sf-ac)
+            ,@(when valuep `((set! (~ seg-flags-bcast-v) (%lbs-to-bits %sf-av))))
+            (when (= %sf-tk (- %sf-nt 1ul))
+              (atomic-add! (~ seg-flags-epoch) 1u))))
+        (sync-workgroup)
+        (set! %sf-gc (~ seg-flags-bcast-c))
+        ,@(when valuep `((set! %sf-gv (%lbs-from-bits ,identity (~ seg-flags-bcast-v)))))))))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-expand (kind fn vals flags identity out count)
+  "Endeavour 228, step 5.  The one-pass lowering behind the flags forms, KIND one of
+     :offsets   -- offsets-from-flags: OUT (the offsets) gets each head's position, OUT[S] = N, and
+                   the cell COUNT gets S, the number of segments (F1);
+     :reduce    -- reduce-segments-by-flags: OUT[k] = FN folded over segment k of VALS, and COUNT (if
+                   given) gets S (F2);
+     :broadcast -- F2's VJP: OUT (per element) += VALS[k], k the element's segment (VALS per segment),
+                   by atomic-add!.
+   N is the length of FLAGS (:offsets), VALS (:reduce) or OUT (:broadcast).  The workgroup holding
+   ticket TK owns the chunk [TK*C, min((TK+1)*C, N)), C = ceil(N/NT), its thread LID the run of
+   R = ceil(C/L) elements at TK*C + LID*R (scan-vec's split).  Then:
+     1. walk the run -> (hc, v): its heads, and the fold since its last head (all of it if none);
+     2. segmented exclusive scan over the workgroup -> the thread's pair; and the workgroup's total;
+     3. look back over earlier workgroups -> the workgroup's pair; joined, the thread's global pair
+        (cnt = heads before the run, run = the fold from the last of them to the run's start);
+     4. walk the run again: a head at j > 0 ENDS segment cnt-1 at j-1 -- this thread writes it, and
+        only this one -- then starts segment cnt; the thread holding element N-1 writes the last
+        segment, OUT[S] = N (:offsets) and COUNT.
+   A write past the end of OUT (fewer than S + 1 offsets, or S results) is dropped, not made.  N = 0:
+   ticket 0's thread 0 writes COUNT = 0 (and OUT[0] = 0 for :offsets).  Deterministic names -- never
+   gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (let* ((valuep (eq kind :reduce))
+         (nvec (ecase kind (:offsets flags) (:reduce vals) (:broadcast out)))
+         (write-out (lambda (k v)
+                      `(when (< ,k (length~ ,out))
+                         (set! (~ ,out ,k) ,v))))
+         (step-body
+           (ecase kind
+             (:offsets
+              `((when (= %sf-h 1u)
+                  ,(funcall write-out '(to-ulong %sf-cnt) '(to-uint %sf-j))
+                  (set! %sf-cnt (+ %sf-cnt 1u)))))
+             (:reduce
+              `((let ((%sf-x (~ ,vals %sf-j)))
+                  (when (= %sf-h 1u)
+                    (when (> %sf-j 0ul)
+                      ,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run))
+                    (set! %sf-cnt (+ %sf-cnt 1u))
+                    (set! %sf-run %sf-x))
+                  (when (= %sf-h 0u)
+                    (set! %sf-run ,(%175-apply-binop fn '%sf-run '%sf-x))))))
+             (:broadcast
+              `((when (= %sf-h 1u)
+                  (set! %sf-cnt (+ %sf-cnt 1u)))
+                (atomic-add! (~ ,out %sf-j) (~ ,vals (to-ulong (- %sf-cnt 1u))))))))
+         (tail
+           (ecase kind
+             (:offsets `(,(funcall write-out '(to-ulong %sf-cnt) '(to-uint %sf-n))
+                         (set! (~ ,count) %sf-cnt)))
+             (:reduce `(,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run)
+                        ,@(when count `((set! (~ ,count) %sf-cnt)))))
+             (:broadcast nil)))
+         (empty
+           (ecase kind
+             (:offsets `(,(funcall write-out '0ul '0u) (set! (~ ,count) 0u)))
+             (:reduce (when count `((set! (~ ,count) 0u))))
+             (:broadcast nil))))
+    `(progn
+       (%warp-collective-check ,(if (eq kind :offsets) :offsets-from-flags :reduce-segments-by-flags))
+       (let ((%sf-tk   (ordered-workgroup-id))
+             (%sf-n    (length~ ,nvec))
+             (%sf-nt   (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+             (%sf-l    (get-local-linear-size))
+             (%sf-lid  (get-local-linear-id))
+             (%sf-c    (/ (+ %sf-n (- %sf-nt 1ul)) %sf-nt))
+             (%sf-r    (/ (+ %sf-c (- %sf-l 1ul)) %sf-l))
+             (%sf-cs   (* %sf-tk %sf-c))
+             (%sf-ce   (if (< (+ %sf-cs %sf-c) %sf-n) (+ %sf-cs %sf-c) %sf-n))
+             (%sf-s    (+ %sf-cs (* %sf-lid %sf-r)))
+             (%sf-e    (if (< (+ %sf-s %sf-r) %sf-ce) (+ %sf-s %sf-r) %sf-ce))
+             (%sf-lane (warp-lane))
+             (%sf-wid  (to-ulong (warp-id)))
+             (%sf-nw   (/ %sf-l (to-ulong (warp-size))))
+             (seg-flags-warp-c   (make-scratch-vector uint :match-num-warps-per-workgroup))
+             ,@(when valuep `((seg-flags-warp-v (make-scratch-vector uint :match-num-warps-per-workgroup))))
+             (seg-flags-status-c (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+             ,@(when valuep `((seg-flags-status-v (make-scratch-vector ulong :match-num-workgroups :address-space :global))))
+             (seg-flags-epoch    (make-scratch-cell uint :address-space :global))
+             (seg-flags-bcast-c  (make-scratch-cell uint))
+             ,@(when valuep `((seg-flags-bcast-v (make-scratch-cell uint))))
+             (%sf-hc 0u)
+             ,@(when valuep `((%sf-v ,identity)))
+             (%sf-xc 0u)
+             ,@(when valuep `((%sf-xv ,identity)))
+             (%sf-ec 0u)
+             ,@(when valuep `((%sf-ev ,identity)))
+             (%sf-wc 0u)
+             ,@(when valuep `((%sf-wv ,identity)))
+             (%sf-gc 0u)
+             ,@(when valuep `((%sf-gv ,identity))))
+         ;; 1. the run's pair
+         (dotimes (%sf-k %sf-r)
+           (let ((%sf-j (+ %sf-s (to-ulong %sf-k))))
+             (when (< %sf-j %sf-e)
+               (let ((%sf-h ,(%228-flags-head-form flags '%sf-j)))
+                 (set! %sf-hc (+ %sf-hc %sf-h))
+                 ,@(when valuep
+                     `((set! %sf-v (if (= %sf-h 1u) (~ ,vals %sf-j)
+                                       ,(%175-apply-binop fn '%sf-v `(~ ,vals %sf-j))))))))))
+         ;; 2. the thread's exclusive pair in the workgroup; the workgroup's total
+         (set! %sf-xc %sf-hc)
+         ,@(when valuep `((set! %sf-xv %sf-v)))
+         ,@(%228-flags-warp-and-workgroup-scan fn identity valuep)
+         ;; 3. the workgroup's pair over the earlier workgroups
+         ,@(%228-flags-look-back fn identity valuep)
+         ;; 4. the run again, from the thread's global pair
+         (let ((%sf-cnt (+ %sf-gc %sf-ec))
+               ,@(when valuep `((%sf-run ,(%228-seg-combine fn '%sf-gc '%sf-gv '%sf-ec '%sf-ev)))))
+           (dotimes (%sf-k %sf-r)
+             (let ((%sf-j (+ %sf-s (to-ulong %sf-k))))
+               (when (< %sf-j %sf-e)
+                 (let ((%sf-h ,(%228-flags-head-form flags '%sf-j)))
+                   ,@step-body))))
+           ,@(when tail
+               `((when (= %sf-e %sf-n)
+                   (when (> %sf-e %sf-s)
+                     ,@tail))))
+           ,@(when empty
+               `((when (= %sf-n 0ul)
+                   (when (= %sf-tk 0ul)
+                     (when (= %sf-lid 0ul)
+                       ,@empty)))))))
+       (compiler-no-op))))
+
+;; src/analysis/ops.lisp
+(defun %228-normalize-offsets-from-flags-form (expr)
+  "Endeavour 228, step 5 (F1).  offsets-from-flags form EXPR checked and returned as is,
+     (OFFSETS-FROM-FLAGS FLAGS OFFSETS COUNT).
+   Owns the argument refusals: three names, the offsets not the flags."
+  (unless (= (length expr) 4)
+    (%228-fail "offsets-from-flags takes a flags vector, an offsets vector and a count cell: (offsets-from-flags flags offsets count).  Got ~s."
+               expr))
+  (destructuring-bind (flags offsets count) (cdr expr)
+    (dolist (v (list flags offsets count))
+      (unless (and v (symbolp v) (not (keywordp v)))
+        (%228-fail "offsets-from-flags: ~s is not a name.  It reads a flags vector and writes an offsets vector and a count cell, each named: (offsets-from-flags flags offsets count)."
+                   v)))
+    (when (eq offsets flags)
+      (%228-fail "offsets-from-flags: the offsets ~s are also the flags.  Another thread may still be reading the flag an offset is written over -- write the offsets into a separate vector (of N + 1 elements)."
+                 offsets))
+    expr))
+
+;; src/analysis/ops.lisp
+(defun %228-normalize-reduce-segments-by-flags-form (expr)
+  "Endeavour 228, step 5 (F2).  reduce-segments-by-flags form EXPR in its canonical shape,
+     (REDUCE-SEGMENTS-BY-FLAGS FN VALS FLAGS IDENTITY OUT :count C :%broadcast B),
+   C a cell name or NIL, B T or NIL.  :%broadcast is internal -- the VJP emits it: OUT[j] += VALS[k]
+   for every element j of segment k, by atomic-add! (VALS then holds one value per SEGMENT, OUT one
+   per element).  Idempotent.  Owns the argument refusals."
+  (let ((keys '(:count :%broadcast)))
+    (when (< (length expr) 6)
+      (%228-fail "reduce-segments-by-flags takes a function, a values vector, a flags vector, an identity and an output vector: (reduce-segments-by-flags #'+ vals flags 0.0 out).  Got ~s."
+                 expr))
+    (destructuring-bind (fn vals flags identity out &rest tail) (cdr expr)
+      (dolist (v (list vals flags out))
+        (unless (and v (symbolp v) (not (keywordp v)))
+          (%228-fail "reduce-segments-by-flags: ~s is not a vector.  It reads a values vector and a flags vector and writes one result per segment into an output vector, each named: (reduce-segments-by-flags #'+ vals flags 0.0 out)."
+                     v)))
+      (unless (evenp (length tail))
+        (%228-fail "reduce-segments-by-flags: the keys after the output vector come in pairs (:count n), got ~s." tail))
+      (loop for (k nil) on tail by #'cddr
+            do (unless (member k keys)
+                 (%228-fail "reduce-segments-by-flags: ~s is not one of its keys.  Its one key is :count, a uint cell that receives the number of segments."
+                            k)))
+      (let ((c (getf tail :count))
+            (b (%228-scan-vec-bool (getf tail :%broadcast) :%broadcast)))
+        (when c
+          (unless (and (symbolp c) (not (keywordp c)))
+            (%228-fail "reduce-segments-by-flags: :count ~s is not a name.  It names a uint cell that receives the number of segments." c)))
+        (unless b
+          (when (eq out vals)
+            (%228-fail "reduce-segments-by-flags: the output ~s is also the values vector.  Another thread may still be reading the element a result is written over -- write the results into a separate vector of one element per segment."
+                       out)))
+        (when (eq out flags)
+          (%228-fail "reduce-segments-by-flags: the output ~s is also the flags vector.  Write the results into a separate vector of one element per segment."
+                     out))
+        `(,(car expr) ,fn ,vals ,flags ,identity ,out :count ,c :%broadcast ,b)))))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-check-vector (who v what env context location)
+  "Endeavour 228, step 5.  Refuses V unless it is a vector; returns its element type."
+  (let* ((vt (semantic-node-type (analyze-expression v env context location)))
+         (rank (%get-tensor-arity vt)))
+    (unless (eql rank 1)
+      (%228-fail "~a: the ~a ~s must be a vector (a rank-1 tensor), but its type ~s ~a."
+                 who what v vt (if rank (format nil "has rank ~d" rank) "is not a tensor")))
+    (resolve-type-alias (semantic-node-type (analyze-expression `(~ ,v 0) env context location)))))
+
+;; src/analysis/ops.lisp
+(defun %228-flags-check-flags-and-count (who flags count env context location)
+  "Endeavour 228, step 5.  Refuses FLAGS unless an integer vector, and COUNT (when given) unless a uint
+   cell."
+  (let ((ft (%228-flags-check-vector who flags "flags" env context location)))
+    (log:debug "228 ~a: flags ~s elements ~s" who flags ft)
+    (unless (and (symbolp ft)
+                 (member (symbol-name ft) '("UINT" "INT" "ULONG" "LONG" "USHORT" "SHORT" "UCHAR" "CHAR")
+                         :test #'string=))
+      (%228-fail "~a: the flags ~s are ~a.  A flag is an integer, nonzero where a segment starts: uint, int, ulong, long, ushort, short, uchar or char."
+                 who flags ft)))
+  (when count
+    (let* ((ct (semantic-node-type (analyze-expression count env context location)))
+           (cellp (%crisp-cell-param-type-p ct))
+           (et (and cellp (resolve-type-alias
+                           (semantic-node-type (analyze-expression `(~ ,count) env context location))))))
+      (log:debug "228 ~a: count ~s type ~s cell ~s elements ~s" who count ct cellp et)
+      (unless (and cellp (symbolp et) (string= (symbol-name et) "UINT"))
+        (%228-fail "~a: the count ~s must be a uint cell -- it receives the number of segments -- but its type is ~s."
+                   who count ct)))))
+
+;; src/analysis/ops.lisp
+(defun %228-offsets-from-flags-check-types (norm env context location)
+  "Endeavour 228, step 5 (F1).  Refuses offsets-from-flags unless FLAGS is an integer vector, OFFSETS a
+   uint vector and COUNT a uint cell.  The offsets are uint: the counts the scan carries are 32 bits."
+  (destructuring-bind (op flags offsets count) norm
+    (declare (ignore op))
+    (%228-flags-check-flags-and-count "offsets-from-flags" flags count env context location)
+    (let ((ot (%228-flags-check-vector "offsets-from-flags" offsets "offsets" env context location)))
+      (unless (and (symbolp ot) (string= (symbol-name ot) "UINT"))
+        (%228-fail "offsets-from-flags: the offsets ~s are ~a.  offsets-from-flags writes uint offsets (the segment counts it scans are 32 bits); declare the offsets vector of uint."
+                   offsets ot)))))
+
+;; src/analysis/ops.lisp
+(defun %228-reduce-segments-by-flags-check-types (norm env context location)
+  "Endeavour 228, step 5 (F2).  Refuses reduce-segments-by-flags unless FLAGS is an integer vector,
+   COUNT a uint cell, and VALS / OUT vectors of the identity's type, 32-bit (uint, int or float: the
+   look-back carries each workgroup's fold in a 32-bit half of a status word, as scan-vec's does)."
+  (destructuring-bind (op fn vals flags identity out &key count %broadcast) norm
+    (declare (ignore op fn %broadcast))
+    (%228-flags-check-flags-and-count "reduce-segments-by-flags" flags count env context location)
+    (let ((ity (resolve-type-alias
+                (get-single-value-type (analyze-expression identity env context location)))))
+      (dolist (v (remove-duplicates (list vals out)))
+        (let ((et (%228-flags-check-vector "reduce-segments-by-flags" v
+                                           (if (eq v out) "output" "values") env context location)))
+          (log:debug "228 reduce-segments-by-flags: ~s elements ~s; identity ~s" v et ity)
+          (unless (and (symbolp et) (member (symbol-name et) '("UINT" "INT" "FLOAT") :test #'string=))
+            (%228-fail "reduce-segments-by-flags: the elements of ~s are ~a.  It reduces 32-bit uint, int or float elements -- the look-back carries each workgroup's fold in 32 bits of a status word, as scan-vec's does.  64-bit elements are a follow-up."
+                       v et))
+          (unless (and (symbolp ity) (string-equal (symbol-name et) (symbol-name ity)))
+            (%228-fail "reduce-segments-by-flags: the elements of ~s are ~a but the identity ~s is ~a.  The identity must have the element type -- write it as a ~a."
+                       v et identity ity et)))))))
+
+;; src/analysis/ops.lisp
+(defun %228-analyze-offsets-from-flags (expr env context location)
+  "Endeavour 228, step 5 (F1).  Analyzer for offsets-from-flags: checks the form and its types,
+   analyzes its lowering (%228-flags-expand :offsets)."
+  (let ((norm (%228-normalize-offsets-from-flags-form expr)))
+    (log:debug "228 offsets-from-flags: ~s" norm)
+    (%228-offsets-from-flags-check-types norm env context location)
+    (destructuring-bind (op flags offsets count) norm
+      (declare (ignore op))
+      (analyze-expression (%228-flags-expand :offsets nil nil flags nil offsets count)
+                          env context location))))
+
+;; src/analysis/ops.lisp
+(defun %228-reduce-segments-by-flags-expand (norm)
+  "Endeavour 228, step 5 (F2).  The lowering of normalized reduce-segments-by-flags form NORM:
+   %228-flags-expand, :reduce or (:%broadcast, the VJP's) :broadcast."
+  (destructuring-bind (op fn vals flags identity out &key count %broadcast) norm
+    (declare (ignore op))
+    (%228-flags-expand (if %broadcast :broadcast :reduce) fn vals flags identity out count)))
+
+;; src/analysis/ops.lisp
+(defun %228-analyze-reduce-segments-by-flags (expr env context location)
+  "Endeavour 228, step 5 (F2).  Analyzer for reduce-segments-by-flags: normalizes the form, checks its
+   types, analyzes its lowering."
+  (let ((norm (%228-normalize-reduce-segments-by-flags-form expr)))
+    (log:debug "228 reduce-segments-by-flags: ~s -> ~s" expr norm)
+    (%228-reduce-segments-by-flags-check-types norm env context location)
+    (analyze-expression (%228-reduce-segments-by-flags-expand norm) env context location)))
+
+;; src/analysis/ops.lisp -- supersedes the copies above (adds OFFSETS-FROM-FLAGS, REDUCE-SEGMENTS-BY-FLAGS)
+(defun register-228-scan-analyzers ()
+  "Endeavour 228.  Registers scan-warp, scan-workgroup, scan-vec, reduce-segments, offsets-from-flags
+   and reduce-segments-by-flags under both packages, by name (as the 175 reductions are).  Called at
+   the end of register-ops-analyzers."
+  (dolist (pkg (list (find-package :crisp.compiler) (find-package :crisp-language)))
+    (when pkg
+      (setf (gethash (intern "SCAN-WARP" pkg) *expression-analyzers*) '%228-analyze-scan-warp
+            (gethash (intern "SCAN-WORKGROUP" pkg) *expression-analyzers*) '%228-analyze-scan-workgroup
+            (gethash (intern "SCAN-VEC" pkg) *expression-analyzers*) '%228-analyze-scan-vec
+            (gethash (intern "REDUCE-SEGMENTS" pkg) *expression-analyzers*) '%228-analyze-reduce-segments
+            (gethash (intern "OFFSETS-FROM-FLAGS" pkg) *expression-analyzers*) '%228-analyze-offsets-from-flags
+            (gethash (intern "REDUCE-SEGMENTS-BY-FLAGS" pkg) *expression-analyzers*) '%228-analyze-reduce-segments-by-flags))))
+
+;; src/analysis/ops.lisp -- Pass 1: the flags forms are scanned as their lowerings, so the ticket, the
+;; look-back's status words and epoch, and the warp-totals scratch become implicit kernel arguments.
+(macrolet ((def-228-flags-scanners ()
+             `(progn
+                ,@(loop for pkg in '(:crisp.compiler :crisp-language)
+                        collect `(defmethod scan-operator ((op (eql (intern "OFFSETS-FROM-FLAGS" (find-package ,pkg)))) args)
+                                   (let ((norm (ignore-errors (%228-normalize-offsets-from-flags-form (cons op args)))))
+                                     (if norm
+                                         (destructuring-bind (o flags offsets count) norm
+                                           (declare (ignore o))
+                                           (scan-form (%228-flags-expand :offsets nil nil flags nil offsets count)))
+                                         (call-next-method))))
+                        collect `(defmethod scan-operator ((op (eql (intern "REDUCE-SEGMENTS-BY-FLAGS" (find-package ,pkg)))) args)
+                                   (let ((norm (ignore-errors (%228-normalize-reduce-segments-by-flags-form (cons op args)))))
+                                     (if norm
+                                         (scan-form (%228-reduce-segments-by-flags-expand norm))
+                                         (call-next-method))))))))
+  (def-228-flags-scanners))
+
+;; src/codegen.lisp -- supersedes the copies above (adds the flags forms)
+(defparameter *warp-collective-operator-names*
+  '("SHUFFLE" "SHUFFLE-UP" "SHUFFLE-DOWN" "SHUFFLE-XOR"
+    "REDUCE-WARP" "REDUCE-WORKGROUP"
+    "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"
+    "SCAN-WARP" "SCAN-WORKGROUP" "SCAN-VEC" "REDUCE-SEGMENTS"
+    "OFFSETS-FROM-FLAGS" "REDUCE-SEGMENTS-BY-FLAGS")
+  "Operators whose correctness depends on the warp width the kernel actually runs at.
+   reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a
+   user writes, and listing them means the scan works whether or not they have been expanded.
+   Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.
+   Endeavour 228: scan-warp / scan-workgroup / scan-vec / reduce-segments / the flags forms.")
+
+;; src/autodiff.lisp
+(defun %228-vjp-offsets-from-flags (form ctx)
+  "Endeavour 228, step 5 (F1).  offsets-from-flags reads integer flags and writes integer offsets and a
+   count: nothing in it carries a gradient, so it is :inert."
+  (declare (ignore ctx))
+  (log:debug "228 VJP offsets-from-flags ~s: integer only -- inert" form)
+  :inert)
+
+;; src/autodiff.lisp
+(defun %228-vjp-reduce-segments-by-flags (form ctx)
+  "Endeavour 228, step 5 (F2).  VJP of (reduce-segments-by-flags #'+ VALS FLAGS IDENTITY OUT), + only.
+   out[k] sums vals[j] over segment k, so vals_adj[j] += out_adj[k]: a BROADCAST of OUT_GRAD over the
+   same segments, emitted as
+     (reduce-segments-by-flags #'+ OUT_GRAD FLAGS IDENTITY VALS_GRAD :%broadcast t)
+   -- the same one pass, counts only, atomic-add! into VALS_GRAD.  Linear: nothing of the forward is
+   needed.  Refused for another FN, for an OUT that is not a kernel output, and for FLAGS that are not
+   a kernel input (BUG 216: computed in the kernel, the backward re-reads them but the forward's
+   writes are not replayed); :inert when VALS is not a differentiable input.  The :count cell is an
+   integer and carries no gradient."
+  (let ((norm (%228-normalize-reduce-segments-by-flags-form form)))
+    (destructuring-bind (op fn vals flags identity out &key count %broadcast) norm
+      (declare (ignore count %broadcast))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "reduce-segments-by-flags: autodiff is supported only for the + reduction.  The adjoint of a segment sum hands each element its segment's adjoint, exact and needing nothing from the forward pass; a min / max would route the adjoint to the element that supplied the extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP reduce-segments-by-flags ~s -> ~s: inputs ~s outputs ~s" vals out inputs outputs)
+        (unless (member out outputs)
+          (%228-fail "reduce-segments-by-flags: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate it reads a kernel input and writes a kernel output." out))
+        (unless (member vals inputs)
+          (log:debug "228 VJP reduce-segments-by-flags: ~s is not a differentiable input -- inert" vals)
+          (return-from %228-vjp-reduce-segments-by-flags :inert))
+        (unless (member flags inputs)
+          (%228-fail "reduce-segments-by-flags: the flags ~s are not a kernel input, so --differentiate cannot use them.  The backward kernel reads the flags again, but it does not replay the writes that computed them in the forward pass (BUG 216: workgroup scratch starts empty in every launch), so the gradient would be silently wrong.  Pass the flags to the kernel as an argument."
+                     flags))
+        (let* ((pkg (or (symbol-package vals) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) ,flags ,identity ,(funcall grad vals) :%broadcast t)))
+          (log:debug "228 VJP reduce-segments-by-flags: ~s" bwd)
+          bwd)))))
+
+;; src/autodiff.lisp
+(eval-when (:load-toplevel :execute)
+  (register-vjp "OFFSETS-FROM-FLAGS" (function %228-vjp-offsets-from-flags))
+  (register-vjp "REDUCE-SEGMENTS-BY-FLAGS" (function %228-vjp-reduce-segments-by-flags)))
+
+
+;;;; Endeavour 228, step 5 -- fix after the first compile.
+
+;; src/analysis/ops.lisp -- supersedes the copy above: the canonical form now carries :segments (step 5)
+(defun %228-reduce-segments-check-types (norm env context location)
+  "Endeavour 228, step 4.  Refuses a reduce-segments whose VALS, OFFSETS or OUT is not a vector, whose
+   offsets are not integers, whose VALS / OUT elements differ from the identity's type, or -- for a
+   strategy that combines lanes (:warp, :workgroup, :auto) -- whose elements a shuffle cannot move."
+  (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+    (declare (ignore op fn segments %broadcast))
+    (let ((ity (resolve-type-alias
+                (get-single-value-type (analyze-expression identity env context location)))))
+      (flet ((rank-1 (v what)
+               (let* ((vt (semantic-node-type (analyze-expression v env context location)))
+                      (rank (%get-tensor-arity vt)))
+                 (unless (eql rank 1)
+                   (%228-fail "reduce-segments: the ~a ~s must be a vector (a rank-1 tensor), but its type ~s ~a."
+                              what v vt (if rank (format nil "has rank ~d" rank) "is not a tensor")))
+                 (resolve-type-alias (semantic-node-type
+                                      (analyze-expression `(~ ,v 0) env context location))))))
+        (let ((ot (rank-1 offsets "offsets")))
+          (log:debug "228 reduce-segments: offsets ~s elements ~s" offsets ot)
+          (unless (and (symbolp ot) (member (symbol-name ot) '("UINT" "INT" "ULONG" "LONG") :test #'string=))
+            (%228-fail "reduce-segments: the offsets ~s are ~a.  Offsets are segment start positions (CSR row pointers): uint, int, ulong or long."
+                       offsets ot)))
+        (dolist (v (remove-duplicates (list vals out)))
+          (let ((et (rank-1 v (if (eq v out) "output" "values"))))
+            (log:debug "228 reduce-segments: ~s elements ~s; identity ~s; strategy ~s" v et ity strategy)
+            (unless (and (symbolp ity) (symbolp et) (string-equal (symbol-name et) (symbol-name ity)))
+              (%228-fail "reduce-segments: the elements of ~s are ~a but the identity ~s is ~a.  The identity must have the element type -- write it as a ~a."
+                         v et identity ity et))
+            (unless (or (eq strategy :thread)
+                        (member (symbol-name et) (mapcar #'symbol-name *shuffle-value-types*) :test #'string=))
+              (%228-fail "reduce-segments: the elements of ~s are ~a.  The ~(~s~) strategy combines lanes with shuffles, which move ~{~(~a~)~^, ~} -- use :strategy :thread for other element types."
+                         v et strategy *shuffle-value-types*))))))))
+
+
+;;;; Endeavour 228, step 5 -- the VJP's broadcast reads no segment past the end.
+
+;; src/analysis/ops.lisp -- supersedes the copy above: :broadcast skips segments past (length~ vals)
+(defun %228-flags-expand (kind fn vals flags identity out count)
+  "Endeavour 228, step 5.  The one-pass lowering behind the flags forms, KIND one of
+     :offsets   -- offsets-from-flags: OUT (the offsets) gets each head's position, OUT[S] = N, and
+                   the cell COUNT gets S, the number of segments (F1);
+     :reduce    -- reduce-segments-by-flags: OUT[k] = FN folded over segment k of VALS, and COUNT (if
+                   given) gets S (F2);
+     :broadcast -- F2's VJP: OUT (per element) += VALS[k], k the element's segment (VALS per segment),
+                   by atomic-add!.
+   N is the length of FLAGS (:offsets), VALS (:reduce) or OUT (:broadcast).  The workgroup holding
+   ticket TK owns the chunk [TK*C, min((TK+1)*C, N)), C = ceil(N/NT), its thread LID the run of
+   R = ceil(C/L) elements at TK*C + LID*R (scan-vec's split).  Then:
+     1. walk the run -> (hc, v): its heads, and the fold since its last head (all of it if none);
+     2. segmented exclusive scan over the workgroup -> the thread's pair; and the workgroup's total;
+     3. look back over earlier workgroups -> the workgroup's pair; joined, the thread's global pair
+        (cnt = heads before the run, run = the fold from the last of them to the run's start);
+     4. walk the run again: a head at j > 0 ENDS segment cnt-1 at j-1 -- this thread writes it, and
+        only this one -- then starts segment cnt; the thread holding element N-1 writes the last
+        segment, OUT[S] = N (:offsets) and COUNT.
+   A write past the end of OUT (fewer than S + 1 offsets, or S results) is dropped, not made; so
+   :broadcast skips a segment past the end of VALS (its forward result was dropped: no gradient).  N = 0:
+   ticket 0's thread 0 writes COUNT = 0 (and OUT[0] = 0 for :offsets).  Deterministic names -- never
+   gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (let* ((valuep (eq kind :reduce))
+         (nvec (ecase kind (:offsets flags) (:reduce vals) (:broadcast out)))
+         (write-out (lambda (k v)
+                      `(when (< ,k (length~ ,out))
+                         (set! (~ ,out ,k) ,v))))
+         (step-body
+           (ecase kind
+             (:offsets
+              `((when (= %sf-h 1u)
+                  ,(funcall write-out '(to-ulong %sf-cnt) '(to-uint %sf-j))
+                  (set! %sf-cnt (+ %sf-cnt 1u)))))
+             (:reduce
+              `((let ((%sf-x (~ ,vals %sf-j)))
+                  (when (= %sf-h 1u)
+                    (when (> %sf-j 0ul)
+                      ,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run))
+                    (set! %sf-cnt (+ %sf-cnt 1u))
+                    (set! %sf-run %sf-x))
+                  (when (= %sf-h 0u)
+                    (set! %sf-run ,(%175-apply-binop fn '%sf-run '%sf-x))))))
+             (:broadcast
+              `((when (= %sf-h 1u)
+                  (set! %sf-cnt (+ %sf-cnt 1u)))
+                (when (< (to-ulong (- %sf-cnt 1u)) (length~ ,vals))
+                  (atomic-add! (~ ,out %sf-j) (~ ,vals (to-ulong (- %sf-cnt 1u)))))))))
+         (tail
+           (ecase kind
+             (:offsets `(,(funcall write-out '(to-ulong %sf-cnt) '(to-uint %sf-n))
+                         (set! (~ ,count) %sf-cnt)))
+             (:reduce `(,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run)
+                        ,@(when count `((set! (~ ,count) %sf-cnt)))))
+             (:broadcast nil)))
+         (empty
+           (ecase kind
+             (:offsets `(,(funcall write-out '0ul '0u) (set! (~ ,count) 0u)))
+             (:reduce (when count `((set! (~ ,count) 0u))))
+             (:broadcast nil))))
+    `(progn
+       (%warp-collective-check ,(if (eq kind :offsets) :offsets-from-flags :reduce-segments-by-flags))
+       (let ((%sf-tk   (ordered-workgroup-id))
+             (%sf-n    (length~ ,nvec))
+             (%sf-nt   (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+             (%sf-l    (get-local-linear-size))
+             (%sf-lid  (get-local-linear-id))
+             (%sf-c    (/ (+ %sf-n (- %sf-nt 1ul)) %sf-nt))
+             (%sf-r    (/ (+ %sf-c (- %sf-l 1ul)) %sf-l))
+             (%sf-cs   (* %sf-tk %sf-c))
+             (%sf-ce   (if (< (+ %sf-cs %sf-c) %sf-n) (+ %sf-cs %sf-c) %sf-n))
+             (%sf-s    (+ %sf-cs (* %sf-lid %sf-r)))
+             (%sf-e    (if (< (+ %sf-s %sf-r) %sf-ce) (+ %sf-s %sf-r) %sf-ce))
+             (%sf-lane (warp-lane))
+             (%sf-wid  (to-ulong (warp-id)))
+             (%sf-nw   (/ %sf-l (to-ulong (warp-size))))
+             (seg-flags-warp-c   (make-scratch-vector uint :match-num-warps-per-workgroup))
+             ,@(when valuep `((seg-flags-warp-v (make-scratch-vector uint :match-num-warps-per-workgroup))))
+             (seg-flags-status-c (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+             ,@(when valuep `((seg-flags-status-v (make-scratch-vector ulong :match-num-workgroups :address-space :global))))
+             (seg-flags-epoch    (make-scratch-cell uint :address-space :global))
+             (seg-flags-bcast-c  (make-scratch-cell uint))
+             ,@(when valuep `((seg-flags-bcast-v (make-scratch-cell uint))))
+             (%sf-hc 0u)
+             ,@(when valuep `((%sf-v ,identity)))
+             (%sf-xc 0u)
+             ,@(when valuep `((%sf-xv ,identity)))
+             (%sf-ec 0u)
+             ,@(when valuep `((%sf-ev ,identity)))
+             (%sf-wc 0u)
+             ,@(when valuep `((%sf-wv ,identity)))
+             (%sf-gc 0u)
+             ,@(when valuep `((%sf-gv ,identity))))
+         ;; 1. the run's pair
+         (dotimes (%sf-k %sf-r)
+           (let ((%sf-j (+ %sf-s (to-ulong %sf-k))))
+             (when (< %sf-j %sf-e)
+               (let ((%sf-h ,(%228-flags-head-form flags '%sf-j)))
+                 (set! %sf-hc (+ %sf-hc %sf-h))
+                 ,@(when valuep
+                     `((set! %sf-v (if (= %sf-h 1u) (~ ,vals %sf-j)
+                                       ,(%175-apply-binop fn '%sf-v `(~ ,vals %sf-j))))))))))
+         ;; 2. the thread's exclusive pair in the workgroup; the workgroup's total
+         (set! %sf-xc %sf-hc)
+         ,@(when valuep `((set! %sf-xv %sf-v)))
+         ,@(%228-flags-warp-and-workgroup-scan fn identity valuep)
+         ;; 3. the workgroup's pair over the earlier workgroups
+         ,@(%228-flags-look-back fn identity valuep)
+         ;; 4. the run again, from the thread's global pair
+         (let ((%sf-cnt (+ %sf-gc %sf-ec))
+               ,@(when valuep `((%sf-run ,(%228-seg-combine fn '%sf-gc '%sf-gv '%sf-ec '%sf-ev)))))
+           (dotimes (%sf-k %sf-r)
+             (let ((%sf-j (+ %sf-s (to-ulong %sf-k))))
+               (when (< %sf-j %sf-e)
+                 (let ((%sf-h ,(%228-flags-head-form flags '%sf-j)))
+                   ,@step-body))))
+           ,@(when tail
+               `((when (= %sf-e %sf-n)
+                   (when (> %sf-e %sf-s)
+                     ,@tail))))
+           ,@(when empty
+               `((when (= %sf-n 0ul)
+                   (when (= %sf-tk 0ul)
+                     (when (= %sf-lid 0ul)
+                       ,@empty)))))))
+       (compiler-no-op))))

@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "takes a flags vector, an offsets vector and a count cell"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  The count cell is required: the offsets alone do not say where they end.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel flags_two_args (f &out o)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (offsets-from-flags f o))

@@ -1,0 +1,19 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=300@0:0.01 offs=[0 50 50 177 200] at.A=137 expect.A=0.0 group=64 groups=1 h=0.5 atol=5e-2 output-vec=4
+;;
+;; Endeavour 228, step 5 (TDD).  reduce-segments :segments under --differentiate: the offsets 0 50 50 177 200
+;; describe four segments, but :segments 2u keeps the first two.  Element 137 lies in segment 2: without
+;; :segments its gradient is 1 (spec 70); with it, 0 -- forward (never summed) and backward (the VJP's
+;; broadcast passes :segments on) alike.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel diff_reduce_segments_counted (A offs &out C)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (reduce-segments #'+ A offs 0.0 C :segments 2u :strategy :warp))

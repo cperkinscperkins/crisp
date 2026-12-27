@@ -1,0 +1,23 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "are not a kernel input"
+;; CHECK-FAIL: "are not a kernel input"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228, step 5.  Flags computed in the kernel are refused under --differentiate (BUG 216: the
+;; backward kernel reads them again but does not replay the writes that made them).  It compiles without
+;; --differentiate.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_by_flags_scratch_flags (A &out C)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((f   (make-scratch-vector uint 300))
+        (lid (get-local-linear-id)))
+    (dotimes (k 5)
+      (let ((i (+ (* (to-ulong k) 64ul) lid)))
+        (when (< i 300ul)
+          (set! (~ f i) (if (= (mod i 50ul) 0ul) 1u 0u)))))
+    (sync-workgroup)
+    (reduce-segments-by-flags #'+ A f 0.0 C)))

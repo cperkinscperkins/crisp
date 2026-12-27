@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is not known to be the same in every thread"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  :segments bounds a loop with collectives inside, so a per-thread count is refused.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel segments_count_divergent (a offs &out out)
+  (declare #'(u-vec u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ a offs 0u out :segments (get-local-linear-id) :strategy :warp))

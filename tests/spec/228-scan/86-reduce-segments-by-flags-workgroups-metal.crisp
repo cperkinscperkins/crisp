@@ -1,0 +1,38 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 6 14 321 7
+;; SKIP-WITH[--differentiate]: "segment results checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 5 (TDD).  reduce-segments-by-flags across workgroups.  z: one segment, o1[0] = 0+1+2+3 = 6, c1 = 1.
+;; a: four, o2 = 0 1 2 3, c2 = 4.  res = o1[0], c1*10 + c2, o2[1] + 10*o2[2] + 100*o2[3],
+;; o2[0] + 7.
+;; SEVERAL workgroups, so the look-back carries: 4 workgroups of 32 over the harness's 4-element vector
+;; (filled 0 1 2 3), the chunk split giving each workgroup one element.  Two flag patterns: a (0 1 2 3:
+;; every element a head) and z, a global scratch vector never written (zero: element 0 is the only head,
+;; one segment over all four workgroups).  The results go to global scratch; the workgroup that finishes
+;; LAST (when-is-last-workgroup: every other workgroup's writes are visible to it) folds them into res,
+;; so a result never written shows (global scratch starts at 0).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+(def-kernel reduce_segments_by_flags_workgroups (a &out res)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (let ((z  (make-scratch-vector uint 4 :address-space :global))
+        (o1 (make-scratch-vector uint 4 :address-space :global))
+        (o2 (make-scratch-vector uint 4 :address-space :global))
+        (c1 (make-scratch-cell uint :address-space :global))
+        (c2 (make-scratch-cell uint :address-space :global)))
+    (reduce-segments-by-flags #'+ a z 0u o1 :count c1)
+    (reduce-segments-by-flags #'+ a a 0u o2 :count c2)
+    (when-is-last-workgroup ()
+      (when-thread-in-group-is 0
+        (set! (~ res 0) (~ o1 0))
+        (set! (~ res 1) (+ (* (~ c1) 10u) (~ c2)))
+        (set! (~ res 2) (+ (~ o2 1) (+ (* (~ o2 2) 10u) (* (~ o2 3) 100u))))
+        (set! (~ res 3) (+ (~ o2 0) 7u))))))

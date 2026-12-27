@@ -533,3 +533,161 @@ CUB `DeviceSegmentedReduce` (offsets) and torch_scatter `segment_coo` (sorted ke
   compile check is enough.
 - Errors: flags not an integer vector; count not a cell; offsets not uint; `:segments` not uniform
   (refused, since it drives the strategy and the loops).
+
+## Step 5 -- as built (2026-12-27): F1 and F2 in one pass
+
+Chris approved F1 and asked for F2 to follow at once ("if you feel comfortable, just do them both in a
+pass").  Both are built on ONE lowering, so they came together.
+
+### The shared lowering (`%228-flags-expand`)
+
+Both forms are a **segmented scan of the pair (c, v)**: c is the number of heads, v the fold of the
+elements since the last head.  The combine is `(c1,v1) . (c2,v2) = (c1+c2, c2>0 ? v2 : fn(v1,v2))`.  It
+is associative and not commutative, for any associative `fn` (D6).  scan-vec's shape, with elements (not
+segments) split evenly over the workgroups, so the work is balanced whatever the segment lengths:
+
+1. Each thread walks its run: (heads in the run, fold since the run's last head).
+2. A segmented exclusive scan over the workgroup.  Kogge-Stone in registers per warp (two shuffle-ups a
+   round), the warps' totals through local scratch, folded serially as scan-workgroup does.
+3. A look-back over the earlier workgroups (scan-vec's protocol and epoch).  The pair needs **two status
+   words per workgroup**, each `(tag << 32) | 32 bits`.  A reader takes a workgroup only when both words
+   carry the same tag of this epoch, else it reads both again.  One tag per kind per epoch, so matching
+   tags are one publication; no ordering between the two stores is needed.
+4. Each thread walks its run again.  A head at j > 0 ENDS segment cnt-1, and the thread holding j writes
+   it (only that thread).  The thread holding element N-1 writes the last segment, and the count.
+
+The three users differ only in what step 4 writes and whether v is carried:
+
+| form | v carried | step 4 writes |
+|---|---|---|
+| `(offsets-from-flags flags offsets count)` | no | `offsets[k]` = position of head k, `offsets[S]` = N, `count` = S |
+| `(reduce-segments-by-flags fn vals flags identity out :count c)` | yes | `out[k]` = fold of segment k, `c` = S |
+| its VJP (`:%broadcast t`, internal) | no | `vals_grad[j] += out_grad[segment of j]` (atomic-add!) |
+
+Plus `reduce-segments ... :segments n` (F1's second half): the segment count when the offsets vector is
+longer than S + 1, as offsets-from-flags leaves it.  Kernel 2 passes `(~ count)`.
+
+### Calls made while coding (Chris away; listed for review)
+
+1. **F1 does not use scan-vec.**  The design said "built on scan-vec of the head bits".  That needs a
+   temporary vector of head bits and two passes.  The shared lowering does it in one pass with no
+   temporary, and F1 is then F2's machinery without the values.
+2. **Element 0 always starts a segment**, whatever its flag.  Every element is in exactly one segment, so
+   the flags form cannot express an empty segment.  That is inherent: CSR offsets can.
+3. **The offsets are uint and the count a uint cell, both required.**  The scan's counts are 32 bits.  The
+   count is required because the offsets alone do not say where they end.
+4. **Writes past the end are dropped, not made**: fewer than S + 1 offsets, or fewer than S results.  The
+   VJP likewise skips a segment past the end of the gradient it reads.  Spec 89 uses this on purpose
+   (5 segments, C of 4).  A `--runtime-checks` report of it is a follow-up.
+5. **`reduce-segments-by-flags` has one key, `:count`, and no `:strategy`.**  It balances by elements, so
+   there is nothing to choose; `:strategy` is refused (errors/32).
+6. **Types.**  Flags: any integer type (uchar in spec 80).  Values: 32-bit uint, int or float, as
+   scan-vec (the look-back carries 32 bits).  64-bit is the same follow-up as scan-vec's.
+7. **`:segments`** must be an integer, and uniform for `:warp`, `:workgroup` and `:auto`, which loop over
+   the segments with collectives inside.  A cell read such as `(~ count)` is uniform; so is a literal.
+   `:thread` takes any count.
+8. **Under --differentiate the flags must be a kernel input** (the BUG 216 guard, as for offsets).
+   offsets-from-flags is integer-only: :inert.
+
+Shared limits, not new: the local size must be a multiple of the warp width (scan-workgroup's).  A flags
+form inside a loop has scan-vec's epoch hazard; the scan-vec loop refusal follow-up must cover all three.
+vals and flags must have the same length.  That is a run-time fact, not checked (a `--runtime-checks`
+candidate).
+
+### Specs (80-91, errors/22-33)
+
+The harness's 4-element vectors cannot hold real flags, so:
+
+- **80-85 build their data in workgroup scratch** (one workgroup of 64), and thread 0 checks every result
+  against a serial fold.  They use step 4's segment families as flags (the empty segments vanish).  80:
+  sum, skewed, uchar flags.  81: last-nonzero (not commutative).  82: float, tiny segments.  83: two
+  long ones.  84: offsets-from-flags.  85: offsets-from-flags, then reduce-segments `:segments (~ cnt)`;
+  `out[S]` must stay untouched.  On the BMG: 0 33, 0 33, 0 48, 0 2, 0 34, 0 33, exact.  Negative control:
+  80 with a check that adds 1 per element gave `33 33 2 3`.
+- **86-87 run on four workgroups**, so the look-back carries.  The flags are the input (every element a
+  head) or a never-written global scratch vector (zero: one segment over all four workgroups).  The
+  workgroup that finishes last (`when-is-last-workgroup`) folds the results into `res`, so an unwritten
+  result shows.  On the BMG: `6 14 321 7` and `14 40 321 4`, exact.
+- **VERIFY-AUTODIFF.**  88 and 89 use 16 inputs over 4 workgroups, with flags `1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1`
+  (five segments, C of 4).  88: element 13 (segment 3, whose index needs every earlier workgroup's count),
+  1.0/1.0.  89: element 15 (segment 4, dropped), 0.0/0.0.  So a miscounted look-back moves an element
+  across the line.  90: the same on CUDA (`[CUDA]`, H100 pending).  91: reduce-segments `:segments 2u`,
+  at element 137, 0.0/0.0, where spec 70 without `:segments` gives 1.
+- **errors/22-33** cover the following refusals:
+  - float flags;
+  - int offsets;
+  - a count that is a vector;
+  - a divergent `:segments`;
+  - out = vals;
+  - double values;
+  - a non-+ VJP;
+  - scratch flags under --differentiate;
+  - divergent code;
+  - a missing count;
+  - `:strategy` on the flags form;
+  - a float `:segments`.
+
+  Each one's positive control (the kernel the message asks for) compiles among the probes and the specs
+  above.
+
+### IR (BMG, by hand)
+
+- **Forward reduce-segments-by-flags (spec 88):** 6 shuffles: two a Kogge-Stone round, the totals, the
+  shift.  4 barriers.  10 atomic loads/stores (two words per publication).
+- **Backward:** the count-only pass, with 3 shuffles, 4 barriers, 6 atomics and one `atomicrmw fadd`
+  into `A_GRAD`.
+- `reduce-segments :segments (~ cnt) :strategy :auto` compiles: the cell read is uniform.
+
+### Real-size check on the BMG (`put_temp_files_here/228/flagsize/run.py`)
+
+**Setup**
+- N = 2^20; the values are regenerated for a relaunch, and the flags come from a file.
+- Kernels:
+  - F2, for each fn (`+` uint, last-nonzero, `+` float) at local sizes 256 and 64;
+  - F1, at 256 and 64;
+  - reduce-segments `:segments` (each strategy, local 256).
+    - Its offsets are N + 1 long with garbage past S, and its results vector is S + 64 long.
+    - The 64 elements past S must stay poisoned.
+- 8 distributions:
+  - step 4's uniform1, uniform32, uniform1000, power-law and giant;
+  - a single head;
+  - random 1% heads;
+  - heads only at 0 and N-1.
+- Group counts: 1, 64 and 512.
+
+**Result: 288/288 correct, BAD CASES 0.**  `results.txt` and `results-*.txt` are next to the script.
+
+Time at 512 groups (µs).  The step-4 column is the best `reduce-segments` strategy on the same family
+(its power-law has empty segments too):
+
+| distribution | F2 + uint, L=256 | F2 + uint, L=64 | F1 offsets, L=64 | step 4 best |
+|---|---|---|---|---|
+| uniform1 | 66 | 59 | 51 | 25 (thread) |
+| uniform32 | 65 | 50 | 40 | 8 (thread) |
+| uniform1000 | 64 | 50 | 40 | 14 (warp) |
+| power-law | 65 | 51 | 41 | 249 (workgroup) |
+| giant | 65 | 53 | 42 | 3252 (warp) |
+| single head | 64 | 50 | 40 | -- |
+
+- **The point of F2 shows.**  Its time does not move with the distribution: about 50 µs at L=64, against
+  step 4's 249 µs on power-law (5x) and 3252 µs on giant (60x).
+- **It loses on regular data.**  With short regular segments it is 2-6x slower than step 4's best
+  (8-25 µs).  It reads the flags as well as the values, and every thread's run is contiguous, so the
+  lanes' loads are R apart and do not coalesce.  8 MB in 50 µs is about 160 GB/s, a third of the BMG.
+- **Step 6 tuning item: a striped load** (lanes read adjacent elements through local memory, then each
+  thread scans its run).  scan-vec has the same layout.  That, and `:flat` for CSR offsets (now the same
+  machinery: offsets -> head flags is implicit), are sized by the step-6 benchmark.
+
+### Fold note (overlay -> src, at endeavour end)
+
+Take the LAST copy of each function in `overlays/crisp-compiler-overlay.lisp`.  These have more than one
+copy, and the earlier ones are dropped:
+
+- `%228-scan-workgroup-expand`, `%228-scan-vec-expand`, `%228-scan-vec-check-types`;
+- `register-228-scan-analyzers` (4 copies) and `*warp-collective-operator-names*`;
+- `%228-normalize-reduce-segments-form`, `%228-reduce-segments-expand`, `%228-reduce-segments-check-types`,
+  `%228-analyze-reduce-segments`, `%228-vjp-reduce-segments` (3 copies);
+- `%228-flags-expand` (228j supersedes 228h);
+- the repeated `register-vjp` forms.
+
+The step-5 source is in `put_temp_files_here/228/patch/overlay-228h.lisp`, `-228i` and `-228j`.
