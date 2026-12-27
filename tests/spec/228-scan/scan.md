@@ -455,3 +455,81 @@ private copy of the reduction fixture with an `init=file` input, so the CSR offs
 
 **Suites (2026-12-27):** 228 64/64 default and 64/64 under --differentiate; 201 6/6, 175 82/82, 176 30/30;
 195 11/11 under --differentiate (the control for the runner change); unit all pass; negative 561/561.
+
+**BUG 216 filed (2026-12-27, agreed with Chris).**  The gradient gap above is the general one: the
+backward kernel does not replay a scratch VECTOR the forward filled with `set!` (tiles are replayed).
+Because a differentiable kernel's inputs are read-only, forward scratch can always be rebuilt (by replay
+or a checkpoint), so it is a fixable bug, not a limitation.  The refusal (errors/21) stays until it is
+fixed.
+
+## Step 5 -- the flags form: design (proposed 2026-12-27, for review)
+
+The flags form: `flags[i] != 0` marks element i as the first of a segment ("head flags", as in CUB
+and thrust).  Element 0 always starts a segment, flagged or not.  The segment count S is the number
+of heads, known only at run time.
+
+**The core constraint.**  To turn flags into offsets, every head needs its segment number k, which
+is an exclusive scan of the flags.  Head i then writes `offsets[k] = i`.  The segments' reduction
+reads offsets that OTHER workgroups wrote, and Crisp has no grid-wide barrier.  So "scan, then
+reduce" over offsets is TWO launches.  One launch needs a single-pass algorithm instead.
+
+**F1 -- two launches (recommended now).**
+```lisp
+(offsets-from-flags flags offsets count)              ; kernel 1
+(reduce-segments fn vals offsets identity out
+                 &key strategy segments)              ; kernel 2: :segments is new
+```
+- `offsets-from-flags`:
+  - flags: a uint / int vector (bool when a bool vector exists); offsets: a uint vector of at least
+    S + 1 elements (N + 1 always suffices); count: a uint cell;
+  - built on `scan-vec`: the exclusive scan of the head bits gives each head its k, and head i writes
+    `offsets[k] = i`;
+  - the thread holding element N - 1 writes `offsets[S] = N` and `count = S`;
+  - one launch, the scan-vec look-back plus a scatter.  Integer only: inert under --differentiate.
+- `reduce-segments :segments n`: the segment count, when the offsets vector holds more than S + 1
+  entries.  The default stays `(length~ offsets) - 1`.  Kernel 2 passes `(~ count)`, so the count
+  never makes a host round trip.  It must be uniform (a cell read is).
+- Why it is a good API anyway: the offsets are REUSABLE.  An embedding-bag, a GNN layer or a ragged
+  batch reduces many value vectors over one segmentation, so the conversion happens once.  The
+  gradient path is the reduce-segments VJP already built, with offsets as a kernel input, so no
+  BUG 216.
+- Cost: an extra pass over the flags, and the offsets written then read.
+
+**F2 -- one launch (proposed as a follow-up, with R4's `:flat`).**  `(reduce-segments-by-flags fn vals
+flags identity out count)` as a single pass:
+- Each workgroup owns a contiguous chunk of ELEMENTS, as scan-vec does, so it is load-balanced
+  whatever the skew.
+- It writes the segments that close inside its chunk directly.  The segment that spans the chunk
+  boundary is finished from a look-back over the SEGMENTED operator,
+  `(f1,v1) + (f2,v2) = (f1|f2, f2 ? v2 : fn(v1,v2))`, which is associative but not commutative.
+- The output slot comes from a second look-back of the head counts.
+- It needs the look-back to carry (flag, value) with a count beside it: more than today's 32-bit
+  value + 32-bit tag, so two published words or a flag bit in the tag.
+- That same segmented look-back is what R4's `:flat` needs for the OFFSETS form (each chunk finds its
+  first segment by a binary search of the offsets).  So F2 and `:flat` are one piece of work.
+  Step 4's real-size run measured why it matters: skew costs one-worker-per-segment ~20-200x.
+
+**Recommendation: F1 in step 5.  F2 + `:flat` as one follow-up, sized by step 6's benchmark** against
+CUB `DeviceSegmentedReduce` (offsets) and torch_scatter `segment_coo` (sorted keys).
+
+**Other decisions.**
+- A KEYS form (a sorted segment id per element, torch_scatter's `segment_coo` and PyTorch's
+  `index_reduce` over sorted indices) is the flags form with `flags[i] = key[i] != key[i-1]`, and the
+  output index IS the key, so no count scan is needed.  Recorded as a future direction, possibly
+  F2's first customer; not in step 5.
+- `offsets-from-flags` with fewer than S + 1 offsets: undefined (documented).  A `--runtime-checks`
+  bound check is a follow-up.
+
+**Testing (F1).**
+- Metal (harness): cannot exercise it.  The harness fills flags with 0 1 2 3, so every element is a
+  head, S = 4, and the 5 offsets do not fit its 4-element vectors.  Metal specs cover `:segments` on
+  reduce-segments: offsets 0 1 2 3 with `:segments` 2 must leave out[2] untouched.  Kernel-1 specs are
+  compile-and-IR checks.
+- Real-size BMG: the segsize driver with a flags input (`init=file`) produces the offsets and count.
+  The check compares offsets and count against the host, then feeds them to reduce-segments (two
+  launches) and compares out.  Distributions: every element a head, a single head, the step-4
+  power-law and giant, and random 1%.
+- VERIFY-AUTODIFF: kernel 2 only, as in step 4.  Kernel 1 under --differentiate is inert, so a
+  compile check is enough.
+- Errors: flags not an integer vector; count not a cell; offsets not uint; `:segments` not uniform
+  (refused, since it drives the strategy and the loops).

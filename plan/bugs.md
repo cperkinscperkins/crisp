@@ -5768,3 +5768,25 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         that works.  (228's specs are LF now.)  The same silence hides a user's typo: --differentate builds a
         forward kernel without a word.
         LIKELY FIX: refuse an unknown argument that starts with "--", naming it and the nearest known flag.
+
+[ ] 216 A SCRATCH VECTOR THE FORWARD FILLS WITH set! IS NOT REPLAYED IN THE BACKWARD: A VJP THAT READS IT SEES EMPTY SCRATCH.
+        Found 2026-12-27 (endeavour 228, step 4).  MEASURED on the BMG, VERIFY-AUTODIFF: a kernel builds CSR
+        offsets in workgroup scratch (thread 0 set!s (make-scratch-vector uint 5), sync-workgroup), then
+        (reduce-segments #'+ A offs 0.0 C).  A at element 137: analytical 0.0, numerical 1.0.  It compiled
+        under --differentiate with no warning.
+        OBSERVED IN THE IR: the forward's `store i32 177` into the local offsets is absent from the _grad
+        kernel; _grad takes the scratch as a fresh local argument, so it reads uninitialised workgroup memory.
+        LIKELY CAUSE (hypothesis): 149's demand-driven replay (%ad-check-unresolved-primals, with BUG 213's
+        closure over later bindings) requests replays for scratch TILE reads only; a VJP's backward form
+        (here reduce-segments' :%broadcast) that names a scratch VECTOR filled by set! requests nothing.
+        WHY IT IS FIXABLE: a differentiable kernel's inputs are read-only (&out), so forward scratch is a
+        deterministic function of the inputs and the launch shape.  Two routes: (a) replay -- re-run the
+        forward statements that write the scratch (and their barriers) at the top of the backward, as tiles
+        already are; (b) checkpoint -- the forward copies the scratch to an implicit global buffer and the
+        backward reads it (memory for time).  Distinct from cross-thread GRADIENT flow through scratch
+        (BUG 073's class), which needs semantic VJPs.
+        STOP-GAP (in place, overlay 228g): reduce-segments' VJP refuses offsets that are not a kernel input
+        ("are not a kernel input"; spec 228-scan/errors/21).  Any future VJP that reads a computed index
+        vector (gather, scatter, sort permutation) needs the same guard until this is fixed.  Not 1.0-blocking:
+        passing the offsets as a kernel argument (the normal case) differentiates correctly (228/70-72).
+        Probe: put_temp_files_here/228/seg/s72.crisp (the first cut of 228/72); s72-grad.ll is its backward.
