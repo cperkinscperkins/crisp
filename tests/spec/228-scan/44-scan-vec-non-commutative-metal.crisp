@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 0 0 1 2
+;; SKIP-WITH[--differentiate]: "integer scan, checked on metal; no differentiable value"
+;;
+;; Endeavour 228, step 3 (TDD).  A NON-commutative binop, exclusive.  a = 0 1 2 3, so the exclusive
+;; last-nonzero prefix is 0 0 1 2.  Combining in the wrong order gives first-nonzero, 0 0 1 1; a scan that
+;; did nothing leaves 0 1 2 3.  4 workgroups, one element each: the order is the look-back's.
+;; The hoist harness gives each vector 4 elements, filled 0 1 2 3 (the output too, so a skipped write
+;; shows).  scan-vec splits the vector evenly over the workgroups first (C = ceil(N / NT) each), so with
+;; workgroups of 32 even 4 elements reach several workgroups and exercise the look-back.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+;; last-nonzero is associative but NOT commutative: the later operand wins unless it is 0 (0 is the
+;; identity).  A scan that combined its operands in the wrong order would return an EARLIER non-zero.
+(def-function last-nonzero (a b)
+  (declare #'(uint uint => uint))
+  (if (!= b 0u) b a))
+
+(def-kernel scan_vec_non_commutative (a &out out)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (scan-vec #'last-nonzero a 0u out :exclusive))

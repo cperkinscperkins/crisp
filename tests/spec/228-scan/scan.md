@@ -151,3 +151,117 @@ Agreed with Chris 2026-12-25 (all five step-1 recommendations):
   to any binop.  32-bit values first (today's status word packs tag << 32 | value bits); 64-bit a follow-up.
 - **D5 -- `(reduce-segments fn vals offsets identity out &key strategy)`** over CSR offsets, the strategy by
   segment length.
+- **D6 -- what the binop must satisfy** (2026-12-26).  A scan's binop must be ASSOCIATIVE; it need not be
+  commutative (the lowering always combines earlier values on the left; specs 12 and 15 hold it to that).  A
+  reduction's binop must be associative AND commutative: `reduce-warp`'s butterfly (`shuffle-xor`) puts a
+  later lane on the left in half the lanes.  Decided: DOCUMENT this (writing-crisp, ideal_001) at endeavour
+  end, rather than make the reductions order-preserving (a shuffle-down tree + broadcast, one more shuffle:
+  a future direction).  Matters for step 4: `reduce-segments`, built on the scan, accepts order-dependent
+  binops that `reduce-warp` does not, and its docs say so.
+
+## Step 3 -- `scan-vec`: design (proposed 2026-12-26, for review)
+
+- **S1 Surface.**  `(scan-vec fn vec identity out [:inclusive | :exclusive] &key reverse)`, reduce-vec's
+  argument order.  `out` may be `vec` itself (in place).  Any global-size and local-size: every element is
+  covered (global-size stays the author's intent).  `:reverse t` scans from the end, defined as
+  flip-scan-flip (JAX's `reverse=True`): out[i] combines x[N-1] .. x[i], later elements on the LEFT.
+- **S2 Partition.**  Each workgroup owns one contiguous chunk, chosen by its `ordered-workgroup-id` ticket
+  (that makes the look-back deadlock-free).  Each thread owns a contiguous run of R = ceil(N / (NT * L))
+  elements.  Steps:
+  1. Fold the run in order: the thread's aggregate.
+  2. `scan-workgroup` the aggregates, `:exclusive` with `:total`.
+  3. Look back over the earlier workgroups' totals: the workgroup's prefix.
+  4. Walk the run again, combining and writing `out`.
+  Ordered at every level, so any associative binop works (D6).  Traffic: the input is read twice and `out`
+  written once.  With R = 1 the second read is a cache hit.  Tuning goes to step 6: a striped load through
+  shared memory, holding the run in registers.  A workgroup whose chunk is past the end still publishes the
+  identity, so later workgroups are not left waiting.
+- **S3 The look-back.**  An internal per-workgroup form, `%look-back-workgroup fn value identity tile`, for
+  any binop and a 32-bit value.  It keeps 201's status word (`tag << 32 | bits`) and epoch scheme.  It
+  differs in three ways:
+  - one status word per workgroup (`:match-num-workgroups`), not one per thread;
+  - thread 0 walks back, then broadcasts the prefix through local memory;
+  - earlier aggregates are combined on the LEFT.
+  It is not public yet.  201 phase 2's per-workgroup mode can expose it later.  A parallel warp-wide
+  look-back is a step-6 tuning item.
+- **S4 Autodiff.**  `+` only, as in step 2.  The VJP is the same scan on the adjoint, the other way round:
+  vec_adj += scan-vec(+, out_adj, :reverse (not reverse), same mode).  It is linear and needs no primal
+  value, so the backward kernel never replays a forward look-back, which would deadlock (201's LIMIT).  In
+  place, it is exactly fft!'s pattern (`%225-fft-vjp`).  The backward needs `:reverse` anyway, so S1 makes
+  it public.
+- **S5 Types.**  uint, int and float elements.  64-bit values are refused with a message naming the
+  follow-up (D4).
+- **S6 Limits refused.**  A scan-vec under divergent control is refused by the barrier checks.  A scan-vec
+  inside a loop: a fast workgroup's second iteration could read the epoch before the last workgroup bumps
+  it, so it is refused (one call per launch per occurrence, as for look-back-scan).
+- **S7 Testing.**  The hoist harness's vectors have 4 elements, so the metal specs vary the launch shape
+  over 4 elements:
+  - L=1, G=4: four workgroups, a 4-long look-back chain;
+  - G=2: R=2;
+  - G=8, L=2: workgroups past the end;
+  - in place, exclusive, non-commutative, reverse.
+  Real sizes are covered by the step-6 benchmark.
+
+## Step 3 -- as built (2026-12-26)
+
+Overlay: put_temp_files_here/228/patch/overlay-228d.lisp, then 228e, which supersedes two functions.
+- `%228-normalize-scan-vec-form` canonicalises the form to `(scan-vec fn vec id out :mode m :reverse r
+  :%accumulate a)`.
+- `%228-look-back-workgroup-form` is the per-workgroup look-back, for any binop.
+- `%228-scan-vec-expand` is the lowering.
+- `%228-scan-vec-check-types` and `%228-analyze-scan-vec` check and analyze it.
+- A Pass-1 `scan-operator` method scans the same expansion, so the ticket, status and epoch scratch and
+  the inner scan-workgroup's implicit scratch become kernel arguments.
+- `%228-vjp-scan-vec` is the VJP.
+- The registrations and `*warp-collective-operator-names*` gain SCAN-VEC.
+
+Decisions taken while building it:
+- **S2 revised: split over workgroups first.**  The chunk per workgroup is C = ceil(N / NT), and the run
+  per thread is R = ceil(C / L).  This balances the workgroups, and it lets 4 elements reach 4 workgroups
+  of 32 in the metal specs.
+- **The scanned variable is `scan-vec-agg`, not `%sv-agg`.**  The inner scan-workgroup's implicit scratch is
+  named after it, and the hoists print that name as a C++ identifier, so a `%` broke the L0 hoist.
+- **Open question 1 settled: the gradient of `out` (`OUT_GRAD`) is only read, never written.**
+  `OUT_GRAD` is the read-only seed.  The VJP emits
+  `(scan-vec #'+ OUT_GRAD 0.0 VEC_GRAD mode :reverse (not r) :%accumulate t)`, which reads it and
+  atomic-adds into `VEC_GRAD`, as every input read does.  There is no copy and no overwrite.  The
+  internal key `:%accumulate` is used only by the VJP and is not documented.
+- **In place is refused under --differentiate** (errors/06).  When `vec` is not a differentiable input,
+  the VJP is inert.
+- **Open question 2: `:reverse` stays public** (S1, agreed).
+- **S6, the loop refusal, is NOT built.**  The analyzer has no loop-depth tracking.  This is the same
+  documented limit as look-back-scan: one call per launch per occurrence.  Two calls in sequence are fine
+  (spec 48).
+- **Step-2 limit found (follow-up): partial warps.**  scan-workgroup, like reduce-workgroup, assumes the
+  local size is a multiple of the warp size.  The warp total comes from the last lane.  So metal specs use
+  workgroups of 32 or more.
+
+Results (BMG):
+- **Specs:**
+  - metal 40-48: buffers exact (`0 1 3 6`, `0 0 1 3`, in place, idle workgroups, last-nonzero `0 0 1 2`,
+    reverse last-nonzero `1 1 2 3`, reverse exclusive `6 5 3 0`, one workgroup, two calls);
+  - errors 06-12: refused with the intended messages;
+  - VERIFY-AUTODIFF: 50 = 24.0, 51 = 40.0, 52 = 43.0 (300 elements, R = 5), analytical = numerical.
+- **Suites:**
+  - 228: 42/42 in the default phase and 42/42 under --differentiate;
+  - related E2E: 201 6/6, 175 82/82, 176 30/30, 178 24/24, 181 10/10;
+  - unit 398/398, negative 552/552.
+- **IR, checked by hand:**
+  - forward: 4 `ControlBarrier` (ticket, scan-workgroup x2, look-back broadcast), 2 `atomicrmw` (ticket,
+    epoch), 2 atomic loads, the status stores;
+  - backward kernel: one scan-vec only (4 barriers, ticket, epoch, `atomicrmw fadd` into `A_GRAD`).  The
+    forward look-back is NOT replayed.
+
+Real-size check (BMG, 2026-12-26): put_temp_files_here/228/realsize/run.py, using the reduction fixture.
+- **Coverage:**
+  - kernels: + inclusive (uint), reverse exclusive (float), last-nonzero exclusive, reverse max;
+  - local sizes 256 and 64;
+  - N = 1, 255, 256, 1000, 65543 and 2^20;
+  - 1, 7, 64 and 512 workgroups.
+  Each case runs 7 launches on the same zero-once scratch, then a relaunch with new inputs.  The outputs
+  are poisoned before every launch, and every element of both readbacks is checked against a host scan.
+- **Result: 192/192 correct, BAD CASES 0.**  This covers the ticket reset and the epoch across launches,
+  and runs of thousands of elements per thread.
+- **Timing (indicative only; the benchmark is step 6):** 2^20 uint at 512 workgroups takes about
+  48-56 us.  That is about 12 MB of traffic (two reads, one write), about 230 GB/s.  With few workgroups
+  the long serial runs dominate (1 workgroup: 790 us).

@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=h100 --ir-target=ptx]: PASS
+;; COMPILE-WITH[--hardware-profile=h100 --ir-target=ptx --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: h100
+;; VERIFY-AUTODIFF[CUDA]: A=300@0:0.01 at.A=257 expect.A=43.0 group=32 groups=2 h=0.5 atol=5e-1 output-vec=300
+;;
+;; Endeavour 228, step 3 (TDD).  52's kernel on CUDA (the un-pinned directives run on L0 / OpenCL only).
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_scan_vec_inclusive_cuda (A &out C)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 32))
+  (scan-vec #'+ A 0.0 C))

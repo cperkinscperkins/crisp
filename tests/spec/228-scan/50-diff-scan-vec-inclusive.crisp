@@ -1,0 +1,16 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=64@0:0.01 at.A=40 expect.A=24.0 group=32 groups=2 h=0.5 atol=5e-1 output-vec=64
+;;
+;; Endeavour 228, step 3 (TDD).  The VJP of an inclusive scan-vec.  C_i = A_0 + ... + A_i, loss = sum(C), so
+;; d loss / d A_j = 64 - j (A_j appears in C_j .. C_63): 24 at j = 40, in the second workgroup's chunk.  The backward is a reverse scan of C's gradient added into A's.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_scan_vec_inclusive (A &out C)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 32))
+  (scan-vec #'+ A 0.0 C))

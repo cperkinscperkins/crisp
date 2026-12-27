@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "scans 32-bit uint, int or float elements"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 3.  The look-back packs a workgroup's total with a 32-bit tag in one 64-bit status
+;; word, so 64-bit elements are refused for now (D4), naming the reason.
+
+(def-type d-vec (vector double :address-space :global :align :compact))
+
+(def-kernel scan_vec_double (a &out out)
+  (declare #'(d-vec &out d-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (scan-vec #'+ a 0.0d out))

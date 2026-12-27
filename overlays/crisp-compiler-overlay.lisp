@@ -680,3 +680,364 @@
   "BUG 100.  The in-place reductions whose result the backward's primal replay re-runs: the
    all-reduces, which touch nothing but the variable and their scratch.  Endeavour 228: and the scans
    (their variable, and any :total, which the replayed statement rewrites).")
+
+;;;; ===========================================================================================
+;;;; Endeavour 228, step 3 -- scan-vec: a whole-vector scan over a per-workgroup look-back.
+;;;;   (scan-vec FN VEC IDENTITY OUT [:inclusive | :exclusive] &key reverse)
+;;;; reduce-vec's argument order (D4); OUT may be VEC (in place).  Any associative FN (D6): every level
+;;;; combines earlier elements on the LEFT.  Design: tests/spec/228-scan/scan.md, "Step 3".
+;;;; ANALYZED, not a macro, so the autodiff walk sees the form and its VJP applies; Pass 1 scans the
+;;;; same expansion (scan-operator below), so the look-back's scratch reaches the kernel signature.
+;;;; ===========================================================================================
+
+;; src/analysis/ops.lisp
+(defun %228-scan-vec-bool (v key)
+  "Endeavour 228.  The compile-time boolean V given for scan-vec's KEY: T for t / true, NIL for nil /
+   false.  Anything else is refused -- the key picks the lowering, so it cannot be a run-time value."
+  (cond ((null v) nil)
+        ((and (symbolp v) (member (symbol-name v) '("T" "TRUE") :test #'string=)) t)
+        ((and (symbolp v) (member (symbol-name v) '("NIL" "FALSE") :test #'string=)) nil)
+        (t (%228-fail "scan-vec: ~s ~s must be t or nil, written in the source.  It decides the lowering, so a value computed at run time cannot choose it."
+                      key v))))
+
+;; src/analysis/ops.lisp
+(defun %228-normalize-scan-vec-form (expr)
+  "Endeavour 228, step 3.  scan-vec form EXPR in its canonical shape,
+     (SCAN-VEC FN VEC IDENTITY OUT :mode M :reverse R :%accumulate A),
+   M :inclusive or :exclusive, R and A T or NIL.  The optional bare mode word after OUT becomes :mode
+   (D2).  :%accumulate is internal -- scan-vec's VJP emits it, OUT[i] += the scan, by atomic-add! -- and
+   is refused in user source only by not being documented.  Idempotent.  Owns the argument refusals:
+   VEC and OUT name vectors, the mode is one of the two words, the keys come in pairs from the set."
+  (let ((keys '(:mode :reverse :%accumulate)))
+    (when (< (length expr) 5)
+      (%228-fail "scan-vec takes a function, a vector, an identity and an output vector: (scan-vec #'+ a 0.0 out), or (scan-vec #'+ a 0.0 a) in place.  Got ~s."
+                 expr))
+    (destructuring-bind (fn vec identity out &rest tail) (cdr expr)
+      (dolist (v (list vec out))
+        (unless (and v (symbolp v) (not (keywordp v)))
+          (%228-fail "scan-vec: ~s is not a vector.  scan-vec reads a vector and writes the scan into an output vector, each named: (scan-vec #'+ a 0.0 out)."
+                     v)))
+      (let ((mode nil))
+        (when (and tail (keywordp (first tail)) (not (member (first tail) keys)))
+          (if (member (first tail) '(:inclusive :exclusive))
+              (setf mode (pop tail))
+              (%228-fail "scan-vec: ~s is not a scan mode.  After the output vector the mode is :inclusive or :exclusive (inclusive when left out), then the key :reverse."
+                         (first tail))))
+        (unless (evenp (length tail))
+          (%228-fail "scan-vec: the keys after the output vector come in pairs (:reverse t), got ~s." tail))
+        (loop for (k nil) on tail by #'cddr
+              do (unless (member k keys)
+                   (%228-fail "scan-vec: ~s is not one of its keys.  The mode (:inclusive or :exclusive) follows the output vector, then :reverse t for a scan from the end."
+                              k)))
+        (let ((m (or mode (getf tail :mode) :inclusive)))
+          (unless (member m '(:inclusive :exclusive))
+            (%228-fail "scan-vec: the mode is :inclusive or :exclusive, not ~s." m))
+          `(,(car expr) ,fn ,vec ,identity ,out :mode ,m
+            :reverse ,(%228-scan-vec-bool (getf tail :reverse) :reverse)
+            :%accumulate ,(%228-scan-vec-bool (getf tail :%accumulate) :%accumulate)))))))
+
+;; src/analysis/ops.lisp
+(defun %228-look-back-workgroup-form (fn total identity tile lid)
+  "Endeavour 228, step 3.  The per-WORKGROUP decoupled look-back, any binop: a form whose value, in
+   every thread, is FN folded over the TOTALs of the workgroups whose ticket is below TILE (IDENTITY for
+   tile 0), earlier tiles on the LEFT.  TOTAL is workgroup-uniform; TILE is the workgroup's
+   ordered-workgroup-id (so every tile waited on has started); LID the local linear id.
+   Endeavour 201's status word and epoch, one word per WORKGROUP (:match-num-workgroups) rather than
+   per thread: word = (tag << 32) | bits(value), tag = epoch*4+1 for a tile's AGGREGATE, epoch*4+2 for
+   its INCLUSIVE prefix.  Thread 0 publishes, walks back, publishes its inclusive prefix and broadcasts
+   the exclusive one through a local cell; the barrier after makes the call site refuse divergence.
+   Relaunch: the LAST tile's thread 0 bumps the epoch after publishing.  By then every tile has read it:
+   each tile reads the epoch before it publishes anything, and the last tile's walk ended on an
+   inclusive word whose own walk ended on an earlier one, down to tile 0 -- every tile in between
+   published an aggregate.  32-bit values (uint, int, float), through 201's %lbs-to-bits / -from-bits."
+  `(let ((scan-vec-status    (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+         (scan-vec-epoch     (make-scratch-cell uint :address-space :global))
+         (scan-vec-broadcast (make-scratch-cell uint))
+         (%sv-lb-nt (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+         (%sv-lb-ex ,identity))
+     (when (= ,lid 0ul)
+       (let ((%sv-lb-epoch (atomic-load (~ scan-vec-epoch)))
+             (%sv-lb-tag-a (to-ulong (+ (* %sv-lb-epoch 4u) 1u)))
+             (%sv-lb-tag-i (to-ulong (+ (* %sv-lb-epoch 4u) 2u)))
+             (%sv-lb-acc   ,identity))
+         (if (= ,tile 0ul)
+             (atomic-store! (~ scan-vec-status ,tile)
+                            (logior (ash %sv-lb-tag-i 32) (to-ulong (%lbs-to-bits ,total))))
+             (let ((%sv-lb-pt   (- ,tile 1ul))
+                   (%sv-lb-done 0u))
+               (atomic-store! (~ scan-vec-status ,tile)
+                              (logior (ash %sv-lb-tag-a 32) (to-ulong (%lbs-to-bits ,total))))
+               (%while (= %sv-lb-done 0u)
+                 (let ((%sv-lb-w   (atomic-load (~ scan-vec-status %sv-lb-pt)))
+                       (%sv-lb-tag (ash %sv-lb-w -32))
+                       (%sv-lb-c   (%lbs-from-bits ,total (to-uint (logand %sv-lb-w 4294967295ul)))))
+                   (when (= %sv-lb-tag %sv-lb-tag-i)
+                     (set! %sv-lb-acc ,(%175-apply-binop fn '%sv-lb-c '%sv-lb-acc))
+                     (set! %sv-lb-done 1u))
+                   (when (= %sv-lb-tag %sv-lb-tag-a)
+                     (set! %sv-lb-acc ,(%175-apply-binop fn '%sv-lb-c '%sv-lb-acc))
+                     (set! %sv-lb-pt (- %sv-lb-pt 1ul)))))
+               (atomic-store! (~ scan-vec-status ,tile)
+                              (logior (ash %sv-lb-tag-i 32)
+                                      (to-ulong (%lbs-to-bits ,(%175-apply-binop fn '%sv-lb-acc total)))))))
+         (set! (~ scan-vec-broadcast) (%lbs-to-bits %sv-lb-acc))
+         (when (= ,tile (- %sv-lb-nt 1ul))
+           (atomic-add! (~ scan-vec-epoch) 1u))))
+     (sync-workgroup)
+     (set! %sv-lb-ex (%lbs-from-bits ,total (~ scan-vec-broadcast)))
+     %sv-lb-ex))
+
+;; src/analysis/ops.lisp
+(defun %228-scan-vec-expand (norm)
+  "Endeavour 228, step 3.  The lowering of normalized scan-vec form NORM (S1-S2 of scan.md).  N
+   elements, NT workgroups of L threads.  The workgroup holding ticket TK (ordered-workgroup-id) owns
+   the chunk [TK*C, min((TK+1)*C, N)), C = ceil(N/NT); its thread LID owns the run of R = ceil(C/L)
+   elements starting at TK*C + LID*R, clipped to the chunk.  Then:
+     1. fold the run in order -> the thread's aggregate;
+     2. scan-workgroup the aggregates, :exclusive with :total -> the thread's prefix in the workgroup;
+     3. look back over earlier workgroups' totals -> the workgroup's prefix P;
+     4. walk the run again from fn(P, the thread's prefix), writing OUT.
+   Positions are in SCAN order; :reverse maps position j to element N-1-j (flip-scan-flip).  Each
+   element is read and written by one thread, so OUT may be VEC.  :%accumulate (the VJP's) adds the
+   scan into OUT with atomic-add! instead of storing it.  Deterministic names -- never gensyms -- so
+   Pass 1 and Pass 2 see the same scratch bindings."
+  (destructuring-bind (op fn vec identity out &key mode reverse %accumulate) norm
+    (declare (ignore op))
+    (flet ((elem (j) (if reverse `(- (- %sv-n 1ul) ,j) j))
+           (apply-fn (a b) (%175-apply-binop fn a b)))
+      (let* ((store (lambda (j v)
+                      (if %accumulate
+                          `(atomic-add! (~ ,out ,(elem j)) ,v)
+                          `(set! (~ ,out ,(elem j)) ,v))))
+             (step-body
+               (if (eq mode :exclusive)
+                   `(,(funcall store '%sv-j '%sv-run)
+                     (set! %sv-run ,(apply-fn '%sv-run '%sv-x)))
+                   `((set! %sv-run ,(apply-fn '%sv-run '%sv-x))
+                     ,(funcall store '%sv-j '%sv-run)))))
+        `(progn
+           (%warp-collective-check :scan-vec)
+           (let ((%sv-tk  (ordered-workgroup-id))
+                 (%sv-n   (length~ ,vec))
+                 (%sv-nt  (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+                 (%sv-l   (get-local-linear-size))
+                 (%sv-lid (get-local-linear-id))
+                 (%sv-c   (/ (+ %sv-n (- %sv-nt 1ul)) %sv-nt))
+                 (%sv-r   (/ (+ %sv-c (- %sv-l 1ul)) %sv-l))
+                 (%sv-cs  (* %sv-tk %sv-c))
+                 (%sv-ce  (if (< (+ %sv-cs %sv-c) %sv-n) (+ %sv-cs %sv-c) %sv-n))
+                 (%sv-s   (+ %sv-cs (* %sv-lid %sv-r)))
+                 (%sv-e   (if (< (+ %sv-s %sv-r) %sv-ce) (+ %sv-s %sv-r) %sv-ce))
+                 (%sv-agg ,identity)
+                 (%sv-wt  ,identity))
+             ;; 1. the run's aggregate, in order
+             (dotimes (%sv-k %sv-r)
+               (let ((%sv-j (+ %sv-s (to-ulong %sv-k))))
+                 (when (< %sv-j %sv-e)
+                   (set! %sv-agg ,(apply-fn '%sv-agg `(~ ,vec ,(elem '%sv-j)))))))
+             ;; 2. the thread's prefix within the workgroup, and the workgroup's total
+             (scan-workgroup ,fn %sv-agg ,identity :exclusive :total %sv-wt)
+             ;; 3. the workgroup's prefix over the earlier workgroups; 4. the run, written
+             (let ((%sv-p ,(%228-look-back-workgroup-form fn '%sv-wt identity '%sv-tk '%sv-lid)))
+               (let ((%sv-run ,(apply-fn '%sv-p '%sv-agg)))
+                 (dotimes (%sv-k %sv-r)
+                   (let ((%sv-j (+ %sv-s (to-ulong %sv-k))))
+                     (when (< %sv-j %sv-e)
+                       (let ((%sv-x (~ ,vec ,(elem '%sv-j))))
+                         ,@step-body)))))))
+           (compiler-no-op))))))
+
+;; src/analysis/ops.lisp
+(defun %228-scan-vec-check-types (norm env context location)
+  "Endeavour 228, step 3.  Refuses a scan-vec whose VEC or OUT is not a vector, whose element types
+   differ from the identity's, or whose type is not 32 bits (the look-back carries one value with a
+   32-bit tag in a 64-bit status word, D4)."
+  (destructuring-bind (op fn vec identity out &rest keys) norm
+    (declare (ignore op fn keys))
+    (let ((ity (resolve-type-alias
+                (get-single-value-type (analyze-expression identity env context location)))))
+      (unless (and (symbolp ity) (member (symbol-name ity) '("UINT" "INT" "FLOAT") :test #'string=))
+        (%228-fail "scan-vec: the identity ~s is ~a.  scan-vec scans 32-bit uint, int or float elements -- the look-back carries each workgroup's total with a 32-bit tag in one 64-bit status word.  64-bit elements are a follow-up."
+                   identity ity))
+      (dolist (v (remove-duplicates (list vec out)))
+        (let* ((vt (semantic-node-type (analyze-expression v env context location)))
+               (rank (%get-tensor-arity vt)))
+          (unless (eql rank 1)
+            (%228-fail "scan-vec: ~s must be a vector (a rank-1 tensor), but its type ~s ~a."
+                       v vt (if rank (format nil "has rank ~d" rank) "is not a tensor")))
+          (let ((et (resolve-type-alias (semantic-node-type
+                                         (analyze-expression `(~ ,v 0) env context location)))))
+            (log:debug "228 scan-vec: ~s is ~s, elements ~s; identity ~s" v vt et ity)
+            (unless (and (symbolp et) (string-equal (symbol-name et) (symbol-name ity)))
+              (%228-fail "scan-vec: the elements of ~s are ~a but the identity ~s is ~a.  The identity must have the element type -- write it as a ~a."
+                         v et identity ity et))))))))
+
+;; src/analysis/ops.lisp
+(defun %228-analyze-scan-vec (expr env context location)
+  "Endeavour 228, step 3.  Analyzer for scan-vec: normalizes the form, checks its types, analyzes its
+   lowering (%228-scan-vec-expand)."
+  (let ((norm (%228-normalize-scan-vec-form expr)))
+    (log:debug "228 scan-vec: ~s -> ~s" expr norm)
+    (%228-scan-vec-check-types norm env context location)
+    (analyze-expression (%228-scan-vec-expand norm) env context location)))
+
+;; src/analysis/ops.lisp -- supersedes the step-2 copy above (adds SCAN-VEC)
+(defun register-228-scan-analyzers ()
+  "Endeavour 228.  Registers scan-warp, scan-workgroup and scan-vec under both packages, by name (as the
+   175 reductions are).  Called at the end of register-ops-analyzers."
+  (dolist (pkg (list (find-package :crisp.compiler) (find-package :crisp-language)))
+    (when pkg
+      (setf (gethash (intern "SCAN-WARP" pkg) *expression-analyzers*) '%228-analyze-scan-warp
+            (gethash (intern "SCAN-WORKGROUP" pkg) *expression-analyzers*) '%228-analyze-scan-workgroup
+            (gethash (intern "SCAN-VEC" pkg) *expression-analyzers*) '%228-analyze-scan-vec))))
+
+;; src/analysis/ops.lisp -- Pass 1: a scan-vec is scanned as its lowering, so the look-back's and the
+;; ticket's scratch (and the inner scan-workgroup's implicit scratch) become implicit kernel arguments.
+(macrolet ((def-228-scan-vec-scanners ()
+             `(progn
+                ,@(loop for pkg in '(:crisp.compiler :crisp-language)
+                        collect `(defmethod scan-operator ((op (eql (intern "SCAN-VEC" (find-package ,pkg)))) args)
+                                   (let ((norm (ignore-errors (%228-normalize-scan-vec-form (cons op args)))))
+                                     (if norm
+                                         (scan-form (%228-scan-vec-expand norm))
+                                         (call-next-method))))))))
+  (def-228-scan-vec-scanners))
+
+;; src/codegen.lisp -- supersedes the step-2 copy above (adds SCAN-VEC)
+(defparameter *warp-collective-operator-names*
+  '("SHUFFLE" "SHUFFLE-UP" "SHUFFLE-DOWN" "SHUFFLE-XOR"
+    "REDUCE-WARP" "REDUCE-WORKGROUP"
+    "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"
+    "SCAN-WARP" "SCAN-WORKGROUP" "SCAN-VEC")
+  "Operators whose correctness depends on the warp width the kernel actually runs at.
+   reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a
+   user writes, and listing them means the scan works whether or not they have been expanded.
+   Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.
+   Endeavour 228: scan-warp / scan-workgroup / scan-vec.")
+
+;; src/autodiff.lisp
+(defun %228-vjp-scan-vec (form ctx)
+  "Endeavour 228, step 3 (S4).  VJP of (scan-vec #'+ VEC IDENTITY OUT mode :reverse R), + only.  An
+   inclusive scan's out[i] sums x[j] for j <= i (in scan order), so x_adj[j] sums out_adj[i] for i >= j:
+   the same-mode scan of OUT_GRAD in the OTHER direction (exclusive likewise, i > j).  Emitted as
+     (scan-vec #'+ OUT_GRAD 0.0 VEC_GRAD mode :reverse (not R) :%accumulate t)
+   -- added into VEC_GRAD by atomic-add!, as every other read of an input adds its adjoint.  Linear:
+   nothing of the forward is needed, so the backward kernel never waits on a forward look-back.
+   Refused in place (VEC = OUT: the input's values are gone, and an input may not be written) and for a
+   VEC that is not a kernel input or an OUT that is not an output."
+  (let ((norm (%228-normalize-scan-vec-form form)))
+    (destructuring-bind (op fn vec identity out &key mode reverse %accumulate) norm
+      (declare (ignore identity %accumulate))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "scan-vec: autodiff is supported only for the + scan.  The adjoint of a sum scan is a sum scan in the opposite direction, exact and needing nothing from the forward pass; a min / max scan would route each adjoint to the element that supplied the running extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP scan-vec ~s -> ~s: inputs ~s outputs ~s" vec out inputs outputs)
+        (when (eq vec out)
+          (%228-fail "scan-vec: an in-place scan (~s into itself) is not differentiable.  Its input values are overwritten, and a kernel's inputs may not be written.  Scan into a separate output vector: (scan-vec #'+ ~s 0.0 out)."
+                     vec vec))
+        (unless (member out outputs)
+          (%228-fail "scan-vec: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate scan-vec reads a kernel input and writes a kernel output." out))
+        (unless (member vec inputs)
+          (log:debug "228 VJP scan-vec: ~s is not a differentiable input -- inert" vec)
+          (return-from %228-vjp-scan-vec :inert))
+        (let* ((pkg (or (symbol-package vec) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) 0.0 ,(funcall grad vec) ,mode
+                          :reverse ,(not reverse) :%accumulate t)))
+          (log:debug "228 VJP scan-vec: ~s" bwd)
+          bwd)))))
+
+;; src/autodiff.lisp
+(eval-when (:load-toplevel :execute)
+  (register-vjp "SCAN-VEC" (function %228-vjp-scan-vec)))
+
+;;;; Endeavour 228, step 3 -- fixes after the first spec run.
+
+;; src/analysis/ops.lisp -- supersedes the copy above: the scanned variable is scan-vec-agg, not %sv-agg -- the
+;; inner scan-workgroup's implicit scratch is named after it, and the hoists print that name as a C++ identifier.
+(defun %228-scan-vec-expand (norm)
+  "Endeavour 228, step 3.  The lowering of normalized scan-vec form NORM (S1-S2 of scan.md).  N
+   elements, NT workgroups of L threads.  The workgroup holding ticket TK (ordered-workgroup-id) owns
+   the chunk [TK*C, min((TK+1)*C, N)), C = ceil(N/NT); its thread LID owns the run of R = ceil(C/L)
+   elements starting at TK*C + LID*R, clipped to the chunk.  Then:
+     1. fold the run in order -> the thread's aggregate;
+     2. scan-workgroup the aggregates, :exclusive with :total -> the thread's prefix in the workgroup;
+     3. look back over earlier workgroups' totals -> the workgroup's prefix P;
+     4. walk the run again from fn(P, the thread's prefix), writing OUT.
+   Positions are in SCAN order; :reverse maps position j to element N-1-j (flip-scan-flip).  Each
+   element is read and written by one thread, so OUT may be VEC.  :%accumulate (the VJP's) adds the
+   scan into OUT with atomic-add! instead of storing it.  Deterministic names -- never gensyms -- so
+   Pass 1 and Pass 2 see the same scratch bindings."
+  (destructuring-bind (op fn vec identity out &key mode reverse %accumulate) norm
+    (declare (ignore op))
+    (flet ((elem (j) (if reverse `(- (- %sv-n 1ul) ,j) j))
+           (apply-fn (a b) (%175-apply-binop fn a b)))
+      (let* ((store (lambda (j v)
+                      (if %accumulate
+                          `(atomic-add! (~ ,out ,(elem j)) ,v)
+                          `(set! (~ ,out ,(elem j)) ,v))))
+             (step-body
+               (if (eq mode :exclusive)
+                   `(,(funcall store '%sv-j '%sv-run)
+                     (set! %sv-run ,(apply-fn '%sv-run '%sv-x)))
+                   `((set! %sv-run ,(apply-fn '%sv-run '%sv-x))
+                     ,(funcall store '%sv-j '%sv-run)))))
+        `(progn
+           (%warp-collective-check :scan-vec)
+           (let ((%sv-tk  (ordered-workgroup-id))
+                 (%sv-n   (length~ ,vec))
+                 (%sv-nt  (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+                 (%sv-l   (get-local-linear-size))
+                 (%sv-lid (get-local-linear-id))
+                 (%sv-c   (/ (+ %sv-n (- %sv-nt 1ul)) %sv-nt))
+                 (%sv-r   (/ (+ %sv-c (- %sv-l 1ul)) %sv-l))
+                 (%sv-cs  (* %sv-tk %sv-c))
+                 (%sv-ce  (if (< (+ %sv-cs %sv-c) %sv-n) (+ %sv-cs %sv-c) %sv-n))
+                 (%sv-s   (+ %sv-cs (* %sv-lid %sv-r)))
+                 (%sv-e   (if (< (+ %sv-s %sv-r) %sv-ce) (+ %sv-s %sv-r) %sv-ce))
+                 (scan-vec-agg ,identity)
+                 (%sv-wt  ,identity))
+             ;; 1. the run's aggregate, in order
+             (dotimes (%sv-k %sv-r)
+               (let ((%sv-j (+ %sv-s (to-ulong %sv-k))))
+                 (when (< %sv-j %sv-e)
+                   (set! scan-vec-agg ,(apply-fn 'scan-vec-agg `(~ ,vec ,(elem '%sv-j)))))))
+             ;; 2. the thread's prefix within the workgroup, and the workgroup's total
+             (scan-workgroup ,fn scan-vec-agg ,identity :exclusive :total %sv-wt)
+             ;; 3. the workgroup's prefix over the earlier workgroups; 4. the run, written
+             (let ((%sv-p ,(%228-look-back-workgroup-form fn '%sv-wt identity '%sv-tk '%sv-lid)))
+               (let ((%sv-run ,(apply-fn '%sv-p 'scan-vec-agg)))
+                 (dotimes (%sv-k %sv-r)
+                   (let ((%sv-j (+ %sv-s (to-ulong %sv-k))))
+                     (when (< %sv-j %sv-e)
+                       (let ((%sv-x (~ ,vec ,(elem '%sv-j))))
+                         ,@step-body)))))))
+           (compiler-no-op))))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: the element type is checked FIRST, so a double vector is
+;; refused for being 64-bit rather than for its identity (0.0 reads as a float).
+(defun %228-scan-vec-check-types (norm env context location)
+  "Endeavour 228, step 3.  Refuses a scan-vec whose VEC or OUT is not a vector, whose elements are not
+   32 bits (the look-back carries one value with a 32-bit tag in a 64-bit status word, D4), or whose
+   element types differ from the identity's."
+  (destructuring-bind (op fn vec identity out &rest keys) norm
+    (declare (ignore op fn keys))
+    (let ((ity (resolve-type-alias
+                (get-single-value-type (analyze-expression identity env context location)))))
+      (dolist (v (remove-duplicates (list vec out)))
+        (let* ((vt (semantic-node-type (analyze-expression v env context location)))
+               (rank (%get-tensor-arity vt)))
+          (unless (eql rank 1)
+            (%228-fail "scan-vec: ~s must be a vector (a rank-1 tensor), but its type ~s ~a."
+                       v vt (if rank (format nil "has rank ~d" rank) "is not a tensor")))
+          (let ((et (resolve-type-alias (semantic-node-type
+                                         (analyze-expression `(~ ,v 0) env context location)))))
+            (log:debug "228 scan-vec: ~s is ~s, elements ~s; identity ~s" v vt et ity)
+            (unless (and (symbolp et) (member (symbol-name et) '("UINT" "INT" "FLOAT") :test #'string=))
+              (%228-fail "scan-vec: the elements of ~s are ~a.  scan-vec scans 32-bit uint, int or float elements -- the look-back carries each workgroup's total with a 32-bit tag in one 64-bit status word.  64-bit elements are a follow-up."
+                         v et))
+            (unless (and (symbolp ity) (string-equal (symbol-name et) (symbol-name ity)))
+              (%228-fail "scan-vec: the elements of ~s are ~a but the identity ~s is ~a.  The identity must have the element type -- write it as a ~a."
+                         v et identity ity et))))))))

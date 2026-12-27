@@ -1,0 +1,22 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 0 1 3 6
+;; SKIP-WITH[--differentiate]: "integer scan, checked on metal; no differentiable value"
+;;
+;; Endeavour 228, step 3 (TDD).  8 workgroups for 4 elements: workgroups 4..7 own nothing past the end.
+;; They still take a ticket and publish the identity, or the workgroups after them would wait forever --
+;; and the LAST ticket (one of them) bumps the epoch for the next launch.
+;; The hoist harness gives each vector 4 elements, filled 0 1 2 3 (the output too, so a skipped write
+;; shows).  scan-vec splits the vector evenly over the workgroups first (C = ceil(N / NT) each), so with
+;; workgroups of 32 even 4 elements reach several workgroups and exercise the look-back.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_vec_idle_workgroups (a &out out)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 32))
+  (scan-vec #'+ a 0u out))

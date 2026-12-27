@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "cannot appear inside a thread-divergent conditional"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 3.  Every workgroup takes a ticket and every thread meets the barriers, so a
+;; scan-vec under a per-thread condition is refused.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_vec_divergent (a &out out)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (when (< (get-local-linear-id) 4ul)
+    (scan-vec #'+ a 0u out)))
