@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "combines lanes with shuffles"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 4.  half elements cannot be shuffled, so :warp is refused (:thread works).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type h-vec (vector half :address-space :global :align :compact))
+
+(def-kernel segments_half_warp (a offs &out out)
+  (declare #'(h-vec u-vec &out h-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ a offs 0.0h out :strategy :warp))

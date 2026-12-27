@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Offsets are segment start positions"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 4.  Offsets are integers (CSR row pointers).
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel segments_float_offsets (a offs &out out)
+  (declare #'(f-vec f-vec &out f-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ a offs 0.0 out))

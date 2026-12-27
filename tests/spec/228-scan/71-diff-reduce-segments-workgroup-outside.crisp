@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=300@0:0.01 offs=[0 50 50 177 200] at.A=250 expect.A=0.0 group=64 groups=1 h=0.5 atol=5e-2 output-vec=4
+;;
+;; Endeavour 228, step 4 (TDD).  The + VJP: d out[s] / d vals[j] = 1 for j in segment s, so with a
+;; loss of sum(out) every element INSIDE a segment has gradient 1, every element outside 0.  300 inputs;
+;; the offsets 0 50 50 177 200 (a uint kernel input) give segments of 50, 0, 127 and 23 elements, and
+;; elements 200..299 are in none.
+;; :workgroup; element 250 is in no segment: gradient 0.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel diff_reduce_segments_workgroup_outside (A offs &out C)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (reduce-segments #'+ A offs 0.0 C :strategy :workgroup))

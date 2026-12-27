@@ -1,0 +1,56 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 40 2 3
+;; SKIP-WITH[--differentiate]: "segment sums checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 4 (TDD).  :auto, average length 80, so the :warp path.
+;; The hoist harness gives a global vector only 4 elements, so the kernel builds its CSR data in workgroup
+;; scratch: 40 skewed segments, 0 to 195 elements (every 7th empty), 3221 elements, average 80.  Element i is (7i + 3) mod 11.  One workgroup of 64 threads; thread 0 checks every result
+;; against a serial fold: res[0] counts the wrong results, res[1] the results checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-function seg-len (s)
+  (declare #'(ulong => ulong))
+  (if (= (mod s 7ul) 3ul) 0ul (mod (* s 53ul) 200ul)))
+
+(def-function val-at (i)
+  (declare #'(ulong => uint))
+  (to-uint (mod (+ (* i 7ul) 3ul) 11ul)))
+
+(def-kernel reduce_segments_auto_skewed (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((vals (make-scratch-vector uint 4096))
+        (offs (make-scratch-vector uint 41))
+        (out0  (make-scratch-vector uint 40))
+        (lid  (get-local-linear-id)))
+    ;; thread 0 writes the offsets (a serial prefix sum of the lengths); every thread fills the values
+    (when (= lid 0ul)
+      (set! (~ offs 0ul) 0u)
+      (dotimes (s 40)
+        (let ((su (to-ulong s)))
+          (set! (~ offs (+ su 1ul)) (+ (~ offs su) (to-uint (seg-len su)))))))
+    (dotimes (k 64)
+      (let ((i (+ (* (to-ulong k) 64ul) lid)))
+        (set! (~ vals i) (val-at i))))
+    (sync-workgroup)
+    (reduce-segments #'+ vals offs 0u out0 :strategy :auto)
+    (sync-workgroup)
+    (when (= lid 0ul)
+      (let ((bad 0u))
+        (dotimes (s 40)
+          (let ((su   (to-ulong s))
+                (b    (to-ulong (~ offs su)))
+                (e    (to-ulong (~ offs (+ su 1ul))))
+                (want 0u))
+            (dotimes (j (- e b))
+              (set! want (+ want (~ vals (+ b (to-ulong j))))))
+            (when (!= want (~ out0 su))
+              (set! bad (+ bad 1u)))))
+        (set! (~ res 0ul) bad)
+        (set! (~ res 1ul) 40u)))))

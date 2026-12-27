@@ -265,3 +265,193 @@ Real-size check (BMG, 2026-12-26): put_temp_files_here/228/realsize/run.py, usin
 - **Timing (indicative only; the benchmark is step 6):** 2^20 uint at 512 workgroups takes about
   48-56 us.  That is about 12 MB of traffic (two reads, one write), about 230 GB/s.  With few workgroups
   the long serial runs dominate (1 workgroup: 790 us).
+
+## Step 4 -- `reduce-segments`: design (proposed 2026-12-26, for review)
+
+```lisp
+(reduce-segments fn vals offsets identity out &key strategy)
+;; out[s] = fn-fold of vals[offsets[s] .. offsets[s+1]), left to right; an empty segment gives identity.
+;; S = (length~ offsets) - 1 segments; out has at least S elements.
+```
+
+**R1 -- the contract.**
+- `fn` must be associative only (D6): every strategy folds a segment left to right, so `last-nonzero`
+  and other order-dependent binops give the in-order answer.  Deterministic for a given strategy.
+- `offsets` is CSR row pointers: an integer vector (uint, int, ulong or long: PyTorch offsets are
+  int64), non-decreasing, `offsets[S] <= (length~ vals)`.  Not checked at runtime (documented).
+- `vals` and `out` share the identity's element type.  Unlike scan-vec there is no status word, so any
+  scalar type works (64-bit included).
+- `out` must not be `vals` (refused): another workgroup may still be reading the element being written.
+- Any launch size: each strategy strides over the segments.  Like the other collectives, it must be in
+  non-divergent code, and the local size must be a multiple of the warp size.
+
+**R2 -- the strategies** (each one segment per worker, the workers striding over the segments):
+
+| strategy | worker | inside a segment | collectives |
+|---|---|---|---|
+| `:thread` | one thread | serial fold | none |
+| `:warp` | one warp (`warp-id`, a warp-uniform loop) | rounds of W*K consecutive elements: lane l folds its K in a row, then `scan-warp ... :total`; acc = fn(acc, total) | shuffles only |
+| `:workgroup` | one workgroup | each warp takes a contiguous 1/nw of the segment in rounds (as `:warp`); then ONE `scan-workgroup ... :total` of the warp aggregates (lane 0 holds it, the other lanes the identity) | 2-3 barriers per segment |
+
+K (items per lane per round) starts at 4, an internal constant, to be tuned in step 6.  Each lane's K are
+consecutive, so the order is kept; each round is still a coalesced span of W*K elements.  A `scan-* :total`
+is used as an ORDERED reduction: `reduce-warp`'s butterfly is not order-preserving (D6).
+
+**R3 -- the default, `:auto`.**  The compiler can't know the lengths, so `:auto` picks at RUNTIME, by
+the average length N/S (both uniform: `length~`).  The provisional thresholds are <= 4 for `:thread`,
+<= 1024 for `:warp`, and `:workgroup` above that, to be tuned in step 6.  All three paths are compiled
+into the kernel.  The branch is uniform, so the collectives inside stay legal.  An explicit `:strategy`
+compiles only one path.  The average is a poor guide when the lengths are skewed, which is one reason for R4.
+
+**R4 -- deferred: a load-balanced `:flat` strategy** for heavy skew (one giant segment among tiny ones;
+F4).  It would partition the ELEMENTS evenly over the workgroups.  Each workgroup would write its
+interior segments directly and pass its two boundary partials on.  The pass-on would be either:
+- atomics, which limit fn to + / min / max and are not deterministic for floats; or
+- a look-back over the segmented operator (flag, value), which needs a flag bit in the status word.
+Recommendation: not in step 4.  CUB's `DeviceSegmentedReduce` (one block per segment) and torch_scatter's
+`segment_csr` have no load balancing either, so step 6 compares like with like.  A segment longer than a
+workgroup is already correct under `:workgroup`; it is just serial on one workgroup.  Record `:flat` as a
+follow-up, and build it only if step 6 shows the skew cost.
+
+**R5 -- VJP (+ only, like the scans).**  vals_grad[i] += out_grad[s] for each i in segment s: the same
+partition, broadcasting instead of folding, `atomic-add!` into `VALS_GRAD` (the X_GRAD convention).
+- Refused: any other fn ("supported only for +"; min / max need the argmax, a follow-up, as for the
+  scans).
+- :inert if `vals` is not an input.
+- The backward uses the strategy the forward used; `:auto` re-decides by the same N/S.
+
+**R6 -- multiple values** (sum and count together, as `reduce-workgroup` allows): not in step 4.  A mean
+is the sum plus a division by `offsets[s+1]-offsets[s]`, which the author can write.
+
+**R7 -- lowering.**  Analyzed like `scan-vec`: a normalizer, type checks, an expansion analyzed in
+place, `scan-operator` methods so pass 1 sees the scratch, a VJP, and a `*warp-collective-operator-names*`
+entry.  No new scratch for `:thread` / `:warp`.  `:workgroup` uses `scan-workgroup`'s implicit scratch.
+- Risk to check first: that the `:warp` loop, bounded by a length read at a `warp-id` index, analyzes
+  as warp-uniform (endeavour 194's join suggests it does).  If not, the warp's segment index goes
+  through `to-warp-uniform`.
+
+**R8 -- testing.**
+- **4-element metal specs** (the harness fills vals 0..3 and offsets 0..3, so S = 3 one-element segments,
+  out = 0 1 2): plumbing only, one spec per strategy plus `:auto`; non-commutative `last-nonzero`; a float
+  case; a two-call spec.
+- **A real-data metal spec in one workgroup:** thread 0 writes skewed offsets (including empty segments)
+  into a scratch vector, then `sync-workgroup`, then `reduce-segments`.  A naive in-kernel check counts
+  the bad results (the 225/12 pattern).
+- **VERIFY-AUTODIFF:** offsets 0..N-1 give one-element segments, checking the + VJP's indexing for each
+  strategy.
+- **Error specs:** a non-+ VJP; out = vals; a non-integer offsets; identity type; a matrix; a bad
+  strategy keyword; divergent code.
+- **The real check is real-size on the BMG** (the step-3 driver, extended to generate CSR offsets):
+  - distributions: uniform lengths 1 / 32 / 1000; skewed (power-law, with empties); one giant segment;
+    all empty;
+  - every strategy, at local sizes 256 and 64;
+  - every out element checked on the host.
+- **CUDA metal:** in the one H100 batch with step 3's specs 40-48 and 53.
+
+## Step 4 -- as built (2026-12-27)
+
+Agreed with Chris 2026-12-27: the design above as proposed (R1-R8), `:auto` the default, `:flat` deferred.
+
+**Lowering** (overlay 228f / 228g, for src/analysis/ops.lisp and src/autodiff.lisp).
+- Analyzed like `scan-vec`:
+  - a normalizer: `:strategy`, plus the internal `:%broadcast`;
+  - type checks;
+  - an expansion analyzed in place;
+  - `scan-operator` methods for pass 1;
+  - a `*warp-collective-operator-names*` entry;
+  - a VJP.
+- The workers stride over the segments, so any launch size works.
+  - A workgroup's linear id comes from `get-workgroup-id` 0..2, so a workgroup index is uniform.
+  - A global warp is `wg * warps + warp-id`.
+- `:warp` broadcasts the segment bounds with `to-warp-uniform` (one 64-bit shuffle pair per segment).  A
+  read at a warp-uniform index is only `:unknown` to the uniformity analysis (`semantic-aref` joins
+  `:uniform` only), and the round loop around its `scan-warp` was refused without it (probe
+  `put_temp_files_here/228/seg/p2.crisp`).  `:workgroup`'s bounds are read at a workgroup-uniform index,
+  which the analysis already accepts.
+- A decreasing offsets pair is treated as an empty segment (the end is clamped to the begin), not a
+  2^64-trip loop.
+- `:auto` computes a uniform strategy code from N <= 4S / N <= 1024S and runs one of the three bodies
+  under `when`; an explicit strategy compiles one.
+- The VJP emits `(reduce-segments #'+ OUT_GRAD OFFSETS IDENTITY VALS_GRAD :strategy S :%broadcast t)`.
+  That is the same partition, with each worker's threads striding over the segment and `atomic-add!`ing
+  `out_grad[s]`; no collectives.
+
+**A gradient gap found and closed by refusal (decided, logged here).**  The first gradient specs built
+their offsets in workgroup scratch (VERIFY-AUTODIFF passed only float vectors).
+- On the BMG the gradient was 0.0 against a numerical 1.0.
+- The backward kernel re-reads the offsets but does not replay the forward writes that computed them.
+  The forward's `store i32 177` is absent from `_grad`, and workgroup scratch starts empty in every
+  launch.  It is the BUG 177 family: 149's replay reaches scratch TILES only.
+- Decision: the VJP REFUSES offsets that are not a kernel input ("are not a kernel input"; errors/21).
+  A silently wrong gradient is the worst outcome.
+- The runner now passes 32-bit integer vector inputs, so the gradient specs take real `uint` offsets:
+  - `tests/verify-autodiff-runner.lisp`: the vector case carries `:uint32` / `:int32`, and
+    `%vad-write-int-vector` writes them.  Edited directly: the runner is loaded lazily, after the
+    overlay.
+  - `overlays/spec-runner-overlay.lisp`: `%vad-elem-bytes-of-type` names uint / int elements.
+  - Float and half vectors keep their old writers.  195/06 is the only other VAD spec declaring an
+    integer type, and its integer is not an input vector.
+
+**Specs.**
+- 60-67 metal: one workgroup builds skewed CSR data (empty segments included) in workgroup scratch,
+  runs reduce-segments, and thread 0 counts the wrong results.
+  - 60/61/62: each strategy;
+  - 63/64/65: `:auto` landing on each path (average lengths 1.5 / 80 / 1333);
+  - 66: `last-nonzero` through `:warp` and `:workgroup`;
+  - 67: float.
+- Negative control: the same kernel with a wrong expected value reports 40/40 wrong, so the check is
+  live.
+- 68 metal: the VJP's broadcast body per strategy, on the harness (`d: 0 2 4 3` each).
+- 70-73 VERIFY-AUTODIFF with uint offsets `0 50 50 177 200`:
+  - 70 (`:warp`): an element inside a segment, 1.0 = 1.0;
+  - 71 (`:workgroup`): an element in no segment, 0.0 = 0.0;
+  - 72 (`:thread`): the last element of segment 0, 1.0 = 1.0;
+  - 73: `:auto` on CUDA (H100 batch).
+- errors 13-21:
+  - 13: a non-+ VJP;
+  - 14: out = vals;
+  - 15: float offsets;
+  - 16: identity type;
+  - 17: a matrix;
+  - 18: a bad strategy;
+  - 19: divergent code;
+  - 20: half under `:warp` ("combines lanes with shuffles");
+  - 21: scratch offsets under `--differentiate`.
+
+**IR, checked by hand (PTX, h100).**
+- `:warp` (61): no workgroup barrier (its 2 `bar.sync` are the spec's own); `shfl.sync.up` for the
+  warp scan; 5 `shfl.sync.idx` (the round total, and the two 64-bit bound broadcasts).
+- `:workgroup` (62): 4 `bar.sync` (the spec's 2 + `scan-workgroup`'s 2); no `to-warp-uniform`.
+- The broadcast (68): atomics only, with no shuffles and no barriers.
+
+**Real-size check (BMG, 2026-12-27).**  Driver: `put_temp_files_here/228/segsize/run.py`.  It runs on a
+private copy of the reduction fixture with an `init=file` input, so the CSR offsets are real data.
+- **Coverage:**
+  - kernels: uint `+`, uint `last-nonzero` and float `+`, under each of the four strategies, at local
+    sizes 256 and 64 (24 kernels);
+  - N = 2^20, six distributions: uniform 1 / 32 / 1000; power-law (8421 segments, 20% empty, up to
+    50000 long); "giant" (one 524288-element segment among 174762 three-element ones); all-empty
+    (1000);
+  - 1, 64 and 512 workgroups.
+  Each case runs 7 launches, then a relaunch with new values; outputs are poisoned before every
+  launch; every out[s] of both readbacks is checked against a host fold.
+- **Result: 432/432 correct, BAD CASES 0.**
+- **Timings** (indicative; `timing-512.txt`): uint `+`, 512 workgroups, local size 256, microseconds:
+
+  | strategy | uniform1 | uniform32 | uniform1000 | powerlaw | giant | allempty |
+  |---|---|---|---|---|---|---|
+  | thread | 25 | 8 | 55 | 1847 | 19011 | 4 |
+  | warp | 858 | 31 | 14 | 354 | 3252 | 5 |
+  | workgroup | 31465 | 1009 | 37 | 249 | 5242 | 25 |
+  | auto | 26 (thread) | 32 (warp) | 16 (warp) | 354 (warp) | 3261 (warp) | 25 (workgroup) |
+
+- **What the timings say, for step 6:**
+  - `:auto` picks the best path at averages 1 and 1000.  At 32 `:thread` beats `:warp` 4x, so the
+    first threshold (4) is too low.
+  - Under skew, one worker per segment is ~200x slower on "giant" than on the same N in uniform
+    segments (3.3 ms vs 16 us).  The power-law case loses ~20x.  That is the measured case for R4's
+    load-balanced `:flat`.
+  - `:workgroup` at local size 64 beats 256 on many short segments (its per-segment barriers).
+
+**Suites (2026-12-27):** 228 64/64 default and 64/64 under --differentiate; 201 6/6, 175 82/82, 176 30/30;
+195 11/11 under --differentiate (the control for the runner change); unit all pass; negative 561/561.

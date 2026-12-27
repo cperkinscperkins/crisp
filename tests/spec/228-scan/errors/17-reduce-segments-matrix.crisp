@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be a vector (a rank-1 tensor)"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 4.  The values are a vector; a matrix is refused.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type u-mat (matrix uint :address-space :global :align :compact))
+
+(def-kernel segments_matrix (m offs &out out)
+  (declare #'(u-mat u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ m offs 0u out))

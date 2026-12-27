@@ -507,9 +507,14 @@
              :arg-width 9
              :grad-arg-width 9)))
     ((listp value)
-     (let ((at (cdr (assoc name at-points :test #'string=))))
+     (let ((at (cdr (assoc name at-points :test #'string=)))
+           ;; Endeavour 228: an INTEGER vector input (CSR offsets, indices) -- the spec runner's
+           ;; alist names its element :uint32 / :int32.  Taken only when it is one of those, so
+           ;; a float (or half) vector keeps exactly the float writer it always had.
+           (eb (cdr (assoc name *vad-input-elem-bytes* :test #'string-equal))))
        (list :kind :vector-float
              :length (length value)
+             :elem-bytes (and (member eb '(:uint32 :int32)) eb)
              :perturb-i at
              :arg-width 6
              :grad-arg-width 6)))
@@ -2571,9 +2576,23 @@
   "Writes VALUES into DESC's device buffer using the element width DESC declares.
    Falls back to the float writer, so any descriptor without :elem-bytes behaves exactly as it
    did before 16-bit inputs existed."
-  (if (eql (getf desc :elem-bytes) 2)
-      (write-half-vector queue (getf desc :buffer) values)
-      (write-float-vector queue (getf desc :buffer) values)))
+  (case (getf desc :elem-bytes)
+    (2 (write-half-vector queue (getf desc :buffer) values))
+    ;; Endeavour 228: a 32-bit integer vector (offsets, indices), written as integers.  It is never
+    ;; perturbed -- only the at.<name> input is -- and its _GRAD buffer stays the zeroed float one.
+    ((:uint32 :int32) (%vad-write-int-vector queue (getf desc :buffer) values (getf desc :elem-bytes)))
+    (t (write-float-vector queue (getf desc :buffer) values))))
+
+(defun %vad-write-int-vector (queue buffer values ctype)
+  "Endeavour 228: writes VALUES (numbers, rounded) into BUFFER as 32-bit integers of CFFI type
+   CTYPE (:uint32 or :int32), through the runtime-generic write-bytes-to-buffer.  For integer
+   vector inputs such as a reduce-segments kernel's CSR offsets."
+  (let ((n (length values)))
+    (cffi:with-foreign-object (raw ctype (max n 1))
+      (loop for v in values
+            for i from 0
+            do (setf (cffi:mem-aref raw ctype i) (round v)))
+      (write-bytes-to-buffer queue buffer raw (* 4 n)))))
 
 (defun read-float-vector (queue buffer n)
   (funcall (ecase *ad-runtime*

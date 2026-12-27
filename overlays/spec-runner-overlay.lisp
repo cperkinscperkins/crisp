@@ -19,3 +19,28 @@
 ;; validate-ptx-200-helpers-inline, validate-spv-200-helpers-noinline (before main); %vad-resolve-symbolic-size
 ;; (:match-global-size) replaced in place.
 ;; EMPTY as of 2026-10-29 -- endeavours 196-199's validators folded into tests/run-specs.lisp.
+
+;; tests/run-specs.lisp -- REPLACES %vad-elem-bytes-of-type (endeavour 228: 32-bit integer vector inputs)
+(defun %vad-elem-bytes-of-type (type-spec)
+  "Bytes per element for a declared parameter TYPE-SPEC, or NIL when it is not a shaped
+   numeric type this cares about.
+
+   Reads the element symbol out of a `(matrix ELEM ...)` / `(vector ELEM ...)` /
+   `(tensor ELEM RANK ...)` form as written in the .metacrisp :declared-signature.  Only the
+   16-bit answer actually changes any behaviour; float is returned too so the caller's alist
+   is complete and self-describing rather than a list of exceptions.
+
+   Endeavour 228: a 32-bit INTEGER element answers :uint32 / :int32 (4 bytes, and the CFFI type
+   the runner writes it as), so an integer vector input -- a reduce-segments kernel's CSR
+   offsets -- is written as integers rather than as float bit patterns."
+  (when (and (consp type-spec) (symbolp (first type-spec)))
+    (let ((head (symbol-name (first type-spec)))
+          (elem (second type-spec)))
+      (when (and (member head '("MATRIX" "VECTOR" "TENSOR") :test #'string-equal)
+                 (symbolp elem))
+        (cond ((member (symbol-name elem) '("HALF" "BFLOAT16") :test #'string-equal) 2)
+              ((string-equal (symbol-name elem) "FLOAT")  4)
+              ((string-equal (symbol-name elem) "DOUBLE") 8)
+              ((string-equal (symbol-name elem) "UINT")   :uint32)
+              ((string-equal (symbol-name elem) "INT")    :int32)
+              (t nil))))))
