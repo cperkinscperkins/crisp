@@ -744,3 +744,241 @@ minutes at $4.39/hr, about $0.80.
     The phase is 74/88, the 14 misses all the BMG-pinned VADs (no SPIR-V on the pod).
   - Total for the three rentals: about 24 minutes at $4.39/hr, about $1.75.
 - **Steps 3-5 are now verified on both BMG and H100**, forward and gradient.
+
+## Step 6 -- benchmark: design (2026-12-27, built while the H100 batch ran)
+
+The suite is `benchmarks/scan/`:
+- `run.py` is the driver;
+- `fixture/make_fixtures.py` writes the two fixtures from the reduction suite's, adding `init=file` and
+  `readback=bin`;
+- `cub/scan_cub.cu` is the CUB peer.
+
+Every contender reads the same data files.
+- **Exact data.**  Float values are 0 or 1, so each partial sum is an integer of at most 2^24, exact in
+  float32 whatever the order.  Every output, both Crisp readbacks included, is compared byte for byte with
+  the host reference.
+- **Workloads:**
+  - scan_f32 (inclusive);
+  - scan_u32_excl;
+  - seg_csr, over the five distributions;
+  - seg_flags, over the same five.
+  N = 2^20 and 2^24.
+- **Contenders:**
+  - **Crisp:** each strategy, local size 256, swept over the group counts; the best is reported with its
+    winner.
+  - **CUB:** InclusiveSum / ExclusiveSum, DeviceSegmentedReduce::Sum, and ReduceByKey with precomputed
+    uint32 keys, CUB's API for the flags case.
+  - **torch:** cumsum, segment_reduce and index_add_.
+  - **torch_scatter:** segment_csr and segment_coo.
+- **The flags workload's segmentation** is the non-empty segments, the last extended to N, because flags
+  cannot express an empty segment.
+- **Local BMG check, Crisp only, `put_temp_files_here/228/bench/bmg{20,24}`:**
+  - 0 bad at both sizes;
+  - 2^20 numbers match the step 4/5 runs.
+  - At 2^24, scan-vec runs at about 195 GB/s and the flags form about 130 GB/s, against about 450 GB/s
+    available: the striped-load tuning item, measured.
+
+## Step 6 -- first H100 results (2026-12-27, before any tuning)
+
+The rental: H100 80GB HBM3 (1980 MHz), torch 2.4.1+cu124, torch_scatter from the PyG wheel.  It ran
+9 minutes, about $0.66, and was confirmed terminated.
+- **338 measurements, 0 bad.**  Every output matched the host reference byte for byte.
+- **Saved:** benchmarks/scan/results/h100-2026-12-27/ (summary.md, results.jsonl).
+
+Median microseconds at N = 2^24 (2^20 in the summary).  Crisp is the best strategy at its best group
+count.
+
+| workload | Crisp best | Crisp `:auto` | CUB | torch | torch_scatter |
+|---|---|---|---|---|---|
+| inclusive scan f32 | 415.6 | 415.6 | **66.5** | 76.4 | - |
+| CSR uniform 1 | **100.0** (thread) | 121.8 | 24082 | 19136 | 1346 |
+| CSR uniform 32 | **76.0** (thread) | 108.7 | 772 | 612 | 106 |
+| CSR uniform 1000 | **36.1** (warp) | 39.2 | 52.2 | 54.1 | 83.6 |
+| CSR power law | 345.8 (workgroup) | 393.3 | 213.5 | **172.5** | 1394 |
+| CSR giant | 10121 (workgroup) | 35558 | 4754 | **3507** | 206888 |
+| flags uniform 1 | 450.4 | | **127.5** | 193.5 | 256.6 |
+| flags uniform 1000 | 174.5 | | **79.2** | 651.6 | 219.8 |
+| flags power law | 177.1 | | **81.3** | 734.6 | 220.5 |
+| flags giant | 210.5 | | **87.8** | 14840 | 574.8 |
+
+What it says:
+1. **CSR, regular segments: Crisp is the fastest of all four.**
+   - uniform 1: 240x CUB and 13x torch_scatter.  CUB and torch give one block per segment.
+   - uniform 32: 10x CUB and 1.4x torch_scatter.
+   - uniform 1000: 1.4x CUB.
+   - `:thread` at uniform 1 moves 192 MB in 100 us, about 1.9 TB/s, CUB's own scan bandwidth.
+2. **The scans are 6.2x behind CUB at 2^24, and 1.8x at 2^20.**  CUB streams 128 MB at about 2 TB/s;
+   scan-vec manages about 0.3 TB/s.  The cause, measured on the BMG too: each thread reads a CONTIGUOUS
+   run, R = 31 elements at 2112 groups, so a warp's load spans 32 x R x 4 bytes, uncoalesced.  The input
+   is also read twice.  This is the striped-load item (CUB's BlockLoad transpose through shared memory),
+   now the largest gap.
+3. **The flags form is 2-3.5x behind CUB's ReduceByKey.**  It has the same loads.  It still beats torch
+   and torch_scatter in every distribution but uniform 1.
+4. **Skewed CSR is slow for EVERY contender: one worker per segment.**  On "giant", torch takes 3.5 ms,
+   CUB 4.8 ms and Crisp 10 ms.  The flags form does the same work in 0.21 ms, 17x torch, by balancing
+   over the elements.  That is the measured case for `:flat`: CSR offsets through the flags machinery.
+   It would turn the worst rows into the best.
+5. **`:auto` mis-picks twice:**
+   - uniform 32 takes `:warp` (108.7) where `:thread` gives 76.0, so the first threshold (4) is too low.
+   - "giant" averages 6 elements, takes `:warp` (35.6 ms) where `:workgroup` gives 10.1 ms.  An average
+     cannot see skew, which is the case for `:flat`.
+
+Proposed tuning order, for Chris:
+- (a) striped loads in scan-vec and the flags lowering;
+- (b) `:flat` = CSR over the flags machinery, and `:auto` choosing it;
+- (c) the `:thread` / `:warp` threshold.
+
+**BMG, the full sweep (2026-12-27; Windows, Crisp only; saved in benchmarks/scan/results/bmg-2026-12-27/).**
+The sweep covers 2^20 and 2^24, with groups 64-1024; 0 bad.
+
+At 2^24, in us:
+
+| workload | best | strategy |
+|---|---|---|
+| scan f32 | 680 | |
+| CSR uniform 1 | 638 | |
+| CSR uniform 32 | 170 | thread; `:auto` 488 |
+| CSR uniform 1000 | 195 | |
+| CSR power law | 699 | |
+| CSR giant | 80688 | |
+| flags | 731-853 | all five distributions |
+
+- **The sweep's top end wins:** 1024 groups is best almost everywhere, so the next BMG sweep should go
+  to 2048 / 4096.
+- **The same three findings as on the H100:**
+  - the scan loads;
+  - `:auto` at 32;
+  - giant CSR, where the flags form is 100x faster.
+
+## Step 6a -- coalesced loads (2026-12-27)
+
+Chris picked the order: (a) coalesced loads, (b) `:flat`, (c) the `:auto` threshold.
+
+**Mechanism: warp rounds, not an SLM transpose.**  The proposal said "through shared memory, like CUB's
+BlockLoad", but SLM staging is a ruled-out route on Intel (memory note, endeavour 156), so neither
+lowering touches SLM.  Global warp G = TK*NW + warp-id (warp order is scan order) owns the contiguous
+sub-chunk [G*SC, min((G+1)*SC, N)), SC = ceil(N / (NT*NW)), walked in ROUNDS of W*V consecutive
+positions, lane l holding the V at round + l*V (V = `*228-scan-vec-per-lane*` / `*228-flags-per-lane*`,
+4 to start).  Per round the lane folds its V in order and one scan-warp (a segmented pair scan for the
+flags forms) orders the lanes; the warp aggregate folds the rounds' totals.  The workgroup level reuses
+scan-workgroup / %228-flags-warp-and-workgroup-scan, fed by each warp's LAST lane (the others carry the
+identity, so the exclusive result at every lane of warp w is the fold of warps 0..w-1).  The look-back
+is unchanged.  A round's V loads are all issued before any use.
+
+- SC is deliberately NOT rounded up to a multiple of W*V: rounded, a 4-element spec vector lands
+  wholly in warp 0 of workgroup 0 and specs 40-48 stop exercising the look-back their comments claim.
+- Order checks added to benchmarks/scan/run.py (Crisp only, byte-exact): `scan_lnz` (last-nonzero
+  :exclusive), `scan_lnzr` (last-nonzero :reverse), `flags_lnz` (last-nonzero per flagged segment),
+  `flags_offs` (offsets-from-flags + count).  `--log2n` takes `=N` for a literal size (=1000003 runs
+  the ragged tails), `--kernels` filters.
+- Local: 228-scan 88/88 default and 88/88 --differentiate; gradients unchanged (50=24, 51=40, 52=43,
+  70=1, 72=1, 88=1, 89=0, 91=0).
+- BMG, V=4, BAD 0 everywhere (N = 1000003, 2^20, 2^24; groups 7..4096):
+
+| workload (best groups) | before | V=4 |
+|---|---|---|
+| scan f32 2^24 | 680 | 537 |
+| scan u32 excl 2^24 | 632 | 473 |
+| scan f32 2^20 | 47 | 35 |
+| flags 2^24 (uniform1 .. giant) | 731-852 | 805-868 |
+| flags 2^20 | 38-49 | 65-70 |
+
+  The scan gains 1.3x (2^24 is now ~357 GB/s of 3N traffic -- near BMG's practical peak; more needs a
+  2N single pass).  The flags forms LOST: the segmented warp scan per round (two shuffles + selects per
+  step, both passes) is compute the old per-thread walk did not pay.  Theory: shuffle work per element
+  goes as 1/V; sweeping V=8,16.
+- Per-workgroup cost at 2^20 is linear in groups (~85 ns/group: 1024 -> 92 us, 4096 -> 350 us): the
+  fixed latency chain of a workgroup (ticket, epoch, publish, walk, barrier) times the waves of
+  resident workgroups -- small chunks pay it, not a serialization bug.  Noted, not pursued.
+- TEMPORARY knob (overlay tail, delete at the fold): CRISP_228_PER_LANE in crisp-compile's environment
+  sets both per-lane counts at program start (uiop image-restore hook), so one H100 rental sweeps V.
+- V per form, from the BMG sweep (best groups, us; BAD 0 at every V):
+
+| 2^24 | V=4 | V=8 | V=16 |
+|---|---|---|---|
+| scan f32 | **537** | 620 | 852 |
+| flags giant | 843 | 647 | **576** |
+| flags uniform1 | 868 | **735** | 854 |
+| offsets-from-flags giant | 511 | 393 | **346** |
+
+  A lane's V consecutive elements make each load instruction strided 4V bytes, which a scan (one
+  shuffle per step) feels; the flags forms' segmented scan is spread over more elements as V grows.
+  Defaults: scan-vec 4, flags 8 (beats the old lowering on every distribution: 602-735 against 731-852).
+  H100 decides its own.
+
+## Step 6b -- reduce-segments :strategy :flat (2026-12-27)
+
+A MERGE-PATH walk (Merrill & Garland's merge-based CSR) over the flags machinery: the work is split over
+the merge of the elements [o0, oS) with the S segment ENDS -- M = (oS - o0) + S items, the end of
+segment s at item (offsets[s+1] - o0) + s -- so it is balanced whatever the lengths, and an empty
+segment is just an end item.  scan-vec's warp rounds over the items; a lane finds its (s, j) by binary
+search (once per warp over all segments, then per round in the window [s_round, s_round + l*V], since
+each item is at most one end), loads its V candidate elements and V candidate ends, and walks: an
+element folds into the run, an end writes OUT[s] and resets it.  The pair (ends, fold since the last
+end) is the flags pair, so %228-flags-round-scan, %228-flags-warp-and-workgroup-scan and
+%228-flags-look-back carry a segment across lanes, warps and workgroups unchanged.  Pass 2 walks ONCE:
+every end but the lane's first is written during the walk; the first waits in %fl-first until the round
+scan gives the fold before the lane, then OUT[s] = fn(that, first).  Elements outside [o0, oS) are never
+read.  32-bit elements only (look-back words): refused otherwise (errors/34).  :auto does not pick it
+yet (step 6c).  The VJP is the existing broadcast (strategy-independent).
+
+- Specs: 69 (one workgroup: skewed + giant + empties, o0 = 5, a tail, :segments 40 with 48 offsets, #'+
+  and last-nonzero, sentinel-filled outputs; res 0 80), 92 (4 workgroups: one segment over all, + and
+  last-nonzero, and 0 1 1 4; res 6 3 6 7), 93 (VERIFY-AUTODIFF over 4 workgroups, 1.0/1.0),
+  errors/34 (ulong refused; positive control with :thread compiles).  errors/18's expected text
+  updated for the new strategy list.
+- Local: 228-scan 92/92 default, 92/92 --differentiate; unit 398/0; negative 574/574.
+- BMG, V=4, BAD 0 (N = 1000003, 2^20, 2^24): balanced as designed but SLOW -- 2^24: uniform1 2588,
+  uniform32 1479, uniform1000 1405, powerlaw 1433, giant 1614 us, against the old best 638 / 170 / 195 /
+  699 / 80688 and the flags form 853 / 756 / 822 / 731 / 810.  Giant is 50x the old best; everything
+  else loses.  Suspect: the per-lane windowed search (~6 dependent loads) in BOTH passes every round.
+- :flat tuning on the BMG (2^24, us, select walk): V=4 1405-2588, V=8 1111-2024, V=16 1050-1866 (giant
+  1614 -> 1275 -> 1146).  Ablation at V=8 (TEMPORARY probe *228-flat-probe*, results wrong by design):
+  the per-round lane search is ~17-19% (uniform1 2023 -> 1639), the select walk ~24-30%; the rest is the
+  flags form's own cost (two passes of loads, the pair scans, the look-back).
+- A select-free "static" walk (end i at item i + (y_i - j); element c's piece = #{y_i <= j + c}) was
+  SLOWER (V=4 giant 1803, V=16 1568) and, at V=8 only, WRONG -- BUG 217: -O3's SLP vectorizer turns
+  it into <8 x i64> code the BMG computes wrongly (unoptimized and default<O1> modules right; adding
+  slp-vectorizer to O1 makes 1643 of 2003 wrong).  Dropped; the select walk is back, default V = 16.
+  The pass-builder SLP toggle is ignored by LLVMRunPasses here (byte-identical .opt.ll), which casts
+  doubt on BUG 120's "not vectorization".  Whether to turn SLP off for SPIR-V is Chris's call.
+
+## Step 6 -- H100 round 2 (2026-12-27, after 6a + 6b)
+
+One rental (H100 SXM, 18 min, ~$1.32, pod confirmed gone): 228-scan CUDA default phase **92/92** (69 ->
+`0 80 2 3`, 92 -> `6 3 6 7`, as on the BMG); --differentiate 77/92 -- the 15 misses are exactly the
+BMG-pinned VADs (no SPIR-V on the pod), the four CUDA-pinned pass unchanged (33 = 30.0, 53 = 43.0,
+73 = 1.0, 90 = 1.0).  Benchmark BAD 0 in every run (main + V = 2, 8, 16).  Results:
+benchmarks/scan/results/h100-2026-12-27-step6/.
+
+2^24, us (Crisp best variant; CUB; torch; torch_scatter):
+
+| workload | before | now | CUB | torch | torch_scatter |
+|---|---|---|---|---|---|
+| scan f32 | 415.6 | **90.8** | 65.3 | 75.8 | - |
+| scan u32 excl | - | **91.6** | 65.3 | 149.3 | - |
+| CSR uniform1 | 100 | 98.4 (thread) | 24161 | 19198 | 1345 |
+| CSR uniform32 | 76 | 75.9 (thread) | 774 | 611 | 105 |
+| CSR uniform128 | - | 32.7 (warp) | 200 | 165 | 111 |
+| CSR uniform1000 | 36.1 | 34.6 (warp) | 51.8 | 50.4 | 82 |
+| CSR powerlaw | 345.8 | **256.5 (flat)** | 214.3 | 170.3 | 1393 |
+| CSR giant | 10121 | **194.7 (flat)** | 4763 | 3514 | 207743 |
+| flags giant | 174-450 range | **110.6** | 88.3 | 14848 | 573 |
+| flags uniform1 | | 218.4 | 126.7 | 190.2 | 256 |
+| flags others | | 95.5-97.9 | 78.4-86.5 | 311-707 | 216-219 |
+
+- The scan is 4.6x faster and within 1.39x of CUB; the rest is 3N traffic against CUB's 2N (a single
+  pass would close it).  The flags form is within 1.1-1.25x of CUB ReduceByKey except uniform1 (1.7x).
+  :flat makes skewed CSR the best of any contender (giant 24x CUB, 18x torch).
+- Per lane on the H100: scan 4 (V=8 114.5), flags 8 (giant 110.7 / 161 at 2 / 146 at 16), :flat 8
+  (giant 162, uniform1 278 -- 16 gives 195 / 404).  :flat default -> 8 (BMG cost ~10%).
+- Step 6c (done): *228-segment-auto-thresholds* (4 1024) -> (64 1024): 2^24 average 32 is :thread's
+  (H100 76 vs 89, BMG 170 vs 485), 128 is :warp's (33 vs 76).  Specs 63-65 (averages 1.5, 80, 1333)
+  take the same paths.  Local after: 92/92 both phases, negative 574/574.
+- **OPEN (Chris): what :auto does about skew.**  :auto sees only the average: giant (average 6) runs
+  35522 us on :auto against 195 on :flat; powerlaw 394 against 257.  :flat on regular data costs 2-5x
+  (uniform1 404 vs 98, uniform1000 156 vs 35).  Options: (A) keep the average rule and document
+  :flat for skewed data; (B) :auto = :flat (robust, slower on regular data); (C) a hybrid that costs
+  a skew check per launch.
+- Docs (writing-crisp section 19, ideal_001) still say "up to 4 :thread" and do not mention :flat:
+  update with the :auto decision.

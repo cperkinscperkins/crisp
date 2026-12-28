@@ -1,5 +1,5 @@
 ;; TEST-EXPECT: FAIL
-;; CHECK-FAIL: "the strategy is :auto, :thread, :warp or :workgroup"
+;; CHECK-FAIL: "the strategy is :auto, :thread, :warp, :workgroup or :flat"
 ;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
 ;;
 ;; Endeavour 228, step 4.  :block is not a strategy.

@@ -1,0 +1,80 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 80 2 3
+;; SKIP-WITH[--differentiate]: "segment results checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 6b (TDD).  :strategy :flat, the merge-path walk, on skewed CSR data: 40 segments
+;; of 0 to 195 elements (every 7th empty) plus segment 20 GIANT (1500 elements), starting at
+;; offsets[0] = 5 (elements 0..4 are in no segment) and ending before the end of the values (a tail in
+;; no segment either).  The offsets vector has 48 entries, so :segments 40 says how many count.  Two
+;; calls: #'+ and last-nonzero (associative, NOT commutative: an out-of-order fold returns an EARLIER
+;; non-zero).  The outputs are filled with a sentinel first, so a result never written shows.
+;; The hoist harness gives a global vector only 4 elements, so the data is in workgroup scratch.  One
+;; workgroup of 64 threads (2 warps on PTX, 4 sub-groups on BMG): about 4700 merge items in rounds of
+;; warp * 4, so lanes, rounds and warps all carry a segment.  Thread 0 checks every result against a
+;; serial fold: res[0] counts the wrong results, res[1] the results checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-function seg-len (s)
+  (declare #'(ulong => ulong))
+  (if (= s 20ul) 1500ul
+      (if (= (mod s 7ul) 3ul) 0ul (mod (* s 53ul) 200ul))))
+
+(def-function val-at (i)
+  (declare #'(ulong => uint))
+  (to-uint (mod (+ (* i 7ul) 3ul) 5ul)))
+
+(def-function last-nonzero (a b)
+  (declare #'(uint uint => uint))
+  (if (!= b 0u) b a))
+
+(def-kernel reduce_segments_flat (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((vals (make-scratch-vector uint 6144))
+        (offs (make-scratch-vector uint 48))
+        (out0 (make-scratch-vector uint 40))
+        (out1 (make-scratch-vector uint 40))
+        (lid  (get-local-linear-id)))
+    ;; thread 0 writes the offsets (5, then a serial prefix sum of the lengths; junk past entry 40);
+    ;; every thread fills the values and the sentinels
+    (when (= lid 0ul)
+      (set! (~ offs 0ul) 5u)
+      (dotimes (s 40)
+        (let ((su (to-ulong s)))
+          (set! (~ offs (+ su 1ul)) (+ (~ offs su) (to-uint (seg-len su))))))
+      (dotimes (k 7)
+        (set! (~ offs (+ (to-ulong k) 41ul)) 77u)))
+    (dotimes (k 96)
+      (let ((i (+ (* (to-ulong k) 64ul) lid)))
+        (set! (~ vals i) (val-at i))))
+    (when (< lid 40ul)
+      (set! (~ out0 lid) 999u)
+      (set! (~ out1 lid) 999u))
+    (sync-workgroup)
+    (reduce-segments #'+ vals offs 0u out0 :segments 40u :strategy :flat)
+    (reduce-segments #'last-nonzero vals offs 0u out1 :segments 40u :strategy :flat)
+    (sync-workgroup)
+    (when (= lid 0ul)
+      (let ((bad 0u))
+        (dotimes (s 40)
+          (let ((su (to-ulong s))
+                (b  (to-ulong (~ offs su)))
+                (e  (to-ulong (~ offs (+ su 1ul))))
+                (w0 0u)
+                (w1 0u))
+            (dotimes (j (- e b))
+              (let ((x (~ vals (+ b (to-ulong j)))))
+                (set! w0 (+ w0 x))
+                (set! w1 (last-nonzero w1 x))))
+            (when (!= w0 (~ out0 su))
+              (set! bad (+ bad 1u)))
+            (when (!= w1 (~ out1 su))
+              (set! bad (+ bad 1u)))))
+        (set! (~ res 0ul) bad)
+        (set! (~ res 1ul) 80u)))))

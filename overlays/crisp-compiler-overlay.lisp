@@ -2242,3 +2242,725 @@
                      (when (= %sf-lid 0ul)
                        ,@empty)))))))
        (compiler-no-op))))
+
+;;;; Endeavour 228, step 6a -- scan-vec reads coalesced: warp-contiguous rounds instead of a per-thread run.
+;;;; The step-3 split gave each THREAD a run of R = ceil(C/L) elements (63 at 2^24 on 1056 groups), so a
+;;;; warp's 32 loads were 63 elements apart: 0.46 TB/s on the H100 against CUB's 1.9.  No SLM transpose
+;;;; (ruled out on Intel): each WARP owns a contiguous sub-chunk and walks it in rounds of warp-size * 4,
+;;;; lane l holding the 4 consecutive elements at 4l, so a round is one 512-byte span per warp.
+
+(defparameter *228-scan-vec-per-lane* 4
+  "Endeavour 228, step 6a.  Elements each lane holds in one round of scan-vec's warp walk: a round is
+   warp-size * this many consecutive elements.  The loads of a round are independent, so this is also
+   the loads in flight per lane.")
+
+;; src/analysis/ops.lisp -- supersedes the copy above: warp-contiguous rounds (coalesced loads).
+(defun %228-scan-vec-expand (norm)
+  "Endeavour 228, step 3; step 6a's coalesced split.  The lowering of normalized scan-vec form NORM.  N
+   elements, NT workgroups of NW warps of W lanes, V = *228-scan-vec-per-lane*.  Global warp
+   G = TK*NW + warp-id (TK the ordered-workgroup-id, so warp order is scan order) owns the sub-chunk
+   [G*SC, min((G+1)*SC, N)), SC = ceil(N / (NT*NW)) -- not rounded to a round, so a short vector still
+   spreads over the workgroups and the look-back is exercised (specs 40-48); it walks it in
+   rounds of W*V consecutive positions, lane l holding the V at round + l*V.  Then:
+     1. per round: the lane folds its V in order; scan-warp gives the round's total; the warp's
+        aggregate is the totals folded in round order;
+     2. scan-workgroup over the warps' aggregates (each warp's LAST lane carries it, the others
+        IDENTITY, so an exclusive scan gives every lane of warp w the fold of warps 0..w-1) :exclusive
+        with :total -> the warp's prefix in the workgroup, and the workgroup's total;
+     3. look back over earlier workgroups' totals -> the workgroup's prefix P;
+     4. the rounds again from fn(P, the warp's prefix): per round the lane loads its V, folds them,
+        scan-warp :exclusive gives its start within the round; it walks its V writing OUT; the carry
+        takes the round's total.
+   Each round's loads come before any use, so V loads per lane are in flight.  Positions are in SCAN
+   order; :reverse maps position j to element N-1-j.  Each element is read and written by one thread,
+   so OUT may be VEC.  :%accumulate (the VJP's) adds into OUT with atomic-add!.  Every scan-warp is
+   reached by whole warps: the round count is uniform in a warp, the guards are inside.  Deterministic
+   names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings; the variable the inner
+   scan-workgroup scans stays scan-vec-agg (its scratch is named after it)."
+  (destructuring-bind (op fn vec identity out &key mode reverse %accumulate) norm
+    (declare (ignore op))
+    (let* ((v *228-scan-vec-per-lane*)
+           (idx (loop for i below v collect i))
+           (pkg (symbol-package '%sv-b))
+           (ul  (lambda (i) (intern (format nil "~dUL" i) pkg)))
+           (pos (mapcar (lambda (i) (intern (format nil "%SV-P~d" i) pkg)) idx))
+           (xs  (mapcar (lambda (i) (intern (format nil "%SV-X~d" i) pkg)) idx)))
+      (flet ((elem (j) (if reverse `(- (- %sv-n 1ul) ,j) j))
+             (apply-fn (a b) (%175-apply-binop fn a b)))
+        (let* ((store (lambda (j val)
+                        (if %accumulate
+                            `(atomic-add! (~ ,out ,(elem j)) ,val)
+                            `(set! (~ ,out ,(elem j)) ,val))))
+               ;; the round's V positions, lane-major: p_i = b + q*W*V + lane*V + i
+               (pos-bindings
+                 (cons `(,(first pos) (+ %sv-b (+ (* (to-ulong %sv-q) %sv-rw) (* %sv-lane ,(funcall ul v)))))
+                       (mapcar (lambda (p i) `(,p (+ ,(first pos) ,(funcall ul i))))
+                               (rest pos) (rest idx))))
+               (x-bindings (mapcar (lambda (x) `(,x ,identity)) xs))
+               (loads (mapcar (lambda (p x)
+                                `(when (< ,p %sv-e)
+                                   (set! ,x (~ ,vec ,(elem p)))))
+                              pos xs))
+               ;; the lane's V folded in order (an out-of-range one is IDENTITY)
+               (lane-fold (reduce (lambda (acc x) (apply-fn acc x)) (rest xs) :initial-value (first xs)))
+               (walk (mapcan (lambda (p x)
+                               (if (eq mode :exclusive)
+                                   `((when (< ,p %sv-e) ,(funcall store p '%sv-y))
+                                     (set! %sv-y ,(apply-fn '%sv-y x)))
+                                   `((set! %sv-y ,(apply-fn '%sv-y x))
+                                     (when (< ,p %sv-e) ,(funcall store p '%sv-y)))))
+                             pos xs)))
+          (log:debug "228 scan-vec expand (warp rounds, ~d per lane): ~s -> ~s ~s~@[ reverse~]~@[ accumulate~]"
+                     v vec out mode reverse %accumulate)
+          `(progn
+             (%warp-collective-check :scan-vec)
+             (let ((%sv-tk   (ordered-workgroup-id))
+                   (%sv-n    (length~ ,vec))
+                   (%sv-nt   (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+                   (%sv-lid  (get-local-linear-id))
+                   (%sv-lane (to-ulong (warp-lane)))
+                   (%sv-w    (to-ulong (warp-size)))
+                   (%sv-wid  (to-ulong (warp-id)))
+                   (%sv-nw   (/ (get-local-linear-size) (to-ulong (warp-size))))
+                   (%sv-rw   (* %sv-w ,(funcall ul v)))
+                   (%sv-g    (+ (* %sv-tk %sv-nw) %sv-wid))
+                   (%sv-tw   (* %sv-nt %sv-nw))
+                   (%sv-sc   (/ (+ %sv-n (- %sv-tw 1ul)) %sv-tw))
+                   (%sv-b    (* %sv-g %sv-sc))
+                   (%sv-e    (if (< (+ %sv-b %sv-sc) %sv-n) (+ %sv-b %sv-sc) %sv-n))
+                   (%sv-nr   (if (< %sv-b %sv-e) (/ (+ (- %sv-e %sv-b) (- %sv-rw 1ul)) %sv-rw) 0ul))
+                   (%sv-wa   ,identity)
+                   (scan-vec-agg ,identity)
+                   (%sv-wt   ,identity))
+               ;; 1. the warp's aggregate, round by round
+               (dotimes (%sv-q %sv-nr)
+                 (let (,@pos-bindings ,@x-bindings (%sv-a ,identity) (%sv-rt ,identity))
+                   ,@loads
+                   (set! %sv-a ,lane-fold)
+                   (scan-warp ,fn %sv-a ,identity :inclusive :total %sv-rt)
+                   (set! %sv-wa ,(apply-fn '%sv-wa '%sv-rt))))
+               ;; 2. the warp's prefix within the workgroup (its last lane carries the aggregate), and the
+               ;;    workgroup's total
+               (set! scan-vec-agg (if (= %sv-lane (- %sv-w 1ul)) %sv-wa ,identity))
+               (scan-workgroup ,fn scan-vec-agg ,identity :exclusive :total %sv-wt)
+               ;; 3. the workgroup's prefix over the earlier workgroups; 4. the rounds, written
+               (let ((%sv-p ,(%228-look-back-workgroup-form fn '%sv-wt identity '%sv-tk '%sv-lid)))
+                 (let ((%sv-run ,(apply-fn '%sv-p 'scan-vec-agg)))
+                   (dotimes (%sv-q %sv-nr)
+                     (let (,@pos-bindings ,@x-bindings (%sv-a ,identity) (%sv-rt ,identity))
+                       ,@loads
+                       (set! %sv-a ,lane-fold)
+                       (scan-warp ,fn %sv-a ,identity :exclusive :total %sv-rt)
+                       (let ((%sv-y ,(apply-fn '%sv-run '%sv-a)))
+                         ,@walk)
+                       (set! %sv-run ,(apply-fn '%sv-run '%sv-rt)))))))
+             (compiler-no-op)))))))
+
+;;;; Endeavour 228, step 6a -- the flags forms read coalesced: scan-vec's warp-contiguous rounds.
+
+(defparameter *228-flags-per-lane* 8
+  "Endeavour 228, step 6a.  Elements each lane holds in one round of the flags forms' warp walk: a
+   round is warp-size * this many consecutive elements, its loads all issued before any is used.  8:
+   the segmented warp scan per round is the flags forms' cost, so more per lane pays (BMG 2^24, flags
+   giant: 4 -> 843 us, 8 -> 647, 16 -> 576, but uniform1 16 -> 854 against 8 -> 735).")
+
+;; src/analysis/ops.lisp
+(defun %228-flags-round-scan (fn identity valuep exclusivep)
+  "Endeavour 228, step 6a.  Forms, inside one round of %228-flags-expand's walk, for the segmented scan
+   of the lanes' pairs (%sf-rc, %sf-rv) across the WARP: a Kogge-Stone scan in registers (two
+   shuffle-ups a round, the lower lane on the LEFT); the round's total, the last lane's inclusive pair,
+   broadcast into (%sf-rtc, %sf-rtv); with EXCLUSIVEP the lane's exclusive pair into (%sf-rec, %sf-rev),
+   lane 0 taking (0, IDENTITY).  VALUEP NIL: the count alone.  Whole warps only: the round count is
+   warp-uniform."
+  (let ((comb (lambda (lc lv rc rv) (%228-seg-combine fn lc lv rc rv))))
+    `((do-times-by-doubling+ (%sf-rd 1u (warp-size))
+        (let ((%sf-ruc (shuffle-up %sf-rc %sf-rd))
+              ,@(when valuep `((%sf-ruv (shuffle-up %sf-rv %sf-rd)))))
+          ,@(when valuep
+              `((set! %sf-rv (if (>= %sf-lane %sf-rd) ,(funcall comb '%sf-ruc '%sf-ruv '%sf-rc '%sf-rv) %sf-rv))))
+          (set! %sf-rc (if (>= %sf-lane %sf-rd) (+ %sf-ruc %sf-rc) %sf-rc))))
+      (set! %sf-rtc (shuffle %sf-rc (- (warp-size) 1u)))
+      ,@(when valuep `((set! %sf-rtv (shuffle %sf-rv (- (warp-size) 1u)))))
+      ,@(when exclusivep
+          `((let ((%sf-rpc (shuffle-up %sf-rc 1u))
+                  ,@(when valuep `((%sf-rpv (shuffle-up %sf-rv 1u)))))
+              (set! %sf-rec (if (= %sf-lane 0u) 0u %sf-rpc))
+              ,@(when valuep `((set! %sf-rev (if (= %sf-lane 0u) ,identity %sf-rpv))))))))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: warp-contiguous rounds (coalesced loads).
+(defun %228-flags-expand (kind fn vals flags identity out count)
+  "Endeavour 228, step 5; step 6a's coalesced split.  The one-pass lowering behind the flags forms, KIND
+   one of
+     :offsets   -- offsets-from-flags: OUT (the offsets) gets each head's position, OUT[S] = N, and
+                   the cell COUNT gets S, the number of segments (F1);
+     :reduce    -- reduce-segments-by-flags: OUT[k] = FN folded over segment k of VALS, and COUNT (if
+                   given) gets S (F2);
+     :broadcast -- F2's VJP: OUT (per element) += VALS[k], k the element's segment (VALS per segment),
+                   by atomic-add!.
+   N is the length of FLAGS (:offsets), VALS (:reduce) or OUT (:broadcast).  scan-vec's split
+   (%228-scan-vec-expand): global warp G = TK*NW + warp-id owns [G*SC, min((G+1)*SC, N)),
+   SC = ceil(N / (NT*NW)), walked in rounds of W*V consecutive elements (V = *228-flags-per-lane*), lane
+   l holding the V at round + l*V.  The pair is (heads, the fold since the last head).  Then:
+     1. per round: the lane's pair over its V; the warp's segmented scan gives the round's total; the
+        warp's aggregate folds the totals in round order;
+     2. the workgroup's exclusive segmented scan (%228-flags-warp-and-workgroup-scan) of the warps'
+        aggregates, each carried by its warp's LAST lane (the others (0, IDENTITY)) -> every lane of
+        warp w gets the fold of warps 0..w-1; and the workgroup's total;
+     3. look back over earlier workgroups -> the workgroup's pair; joined, the warp's start pair;
+     4. the rounds again: per round the lane's exclusive pair in the warp joined to the carry gives its
+        state (cnt = heads before it, run = the fold from the last of them); it walks its V: a head at
+        j > 0 ENDS segment cnt-1 at j-1 -- this thread writes it, and only this one -- then starts
+        segment cnt; the lane holding element N-1 writes the last segment, OUT[S] = N (:offsets) and
+        COUNT; the carry takes the round's total.
+   A write past the end of OUT (fewer than S + 1 offsets, or S results) is dropped, not made; so
+   :broadcast skips a segment past the end of VALS (its forward result was dropped: no gradient).  N = 0:
+   ticket 0's thread 0 writes COUNT = 0 (and OUT[0] = 0 for :offsets).  Deterministic names -- never
+   gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (let* ((valuep (eq kind :reduce))
+         (v *228-flags-per-lane*)
+         (pkg (symbol-package '%sf-b))
+         (ul (lambda (i) (intern (format nil "~dUL" i) pkg)))
+         (idx (loop for i below v collect i))
+         (ps (mapcar (lambda (i) (intern (format nil "%SF-P~d" i) pkg)) idx))
+         (hs (mapcar (lambda (i) (intern (format nil "%SF-H~d" i) pkg)) idx))
+         (xs (mapcar (lambda (i) (intern (format nil "%SF-X~d" i) pkg)) idx))
+         (nvec (ecase kind (:offsets flags) (:reduce vals) (:broadcast out)))
+         (comb (lambda (lc lv rc rv) (%228-seg-combine fn lc lv rc rv)))
+         (write-out (lambda (k val)
+                      `(when (< ,k (length~ ,out))
+                         (set! (~ ,out ,k) ,val))))
+         ;; one element of the second walk: head H at position J, value X (:reduce)
+         (step-body
+           (lambda (h j x)
+             (ecase kind
+               (:offsets
+                `((when (= ,h 1u)
+                    ,(funcall write-out '(to-ulong %sf-cnt) `(to-uint ,j))
+                    (set! %sf-cnt (+ %sf-cnt 1u)))))
+               (:reduce
+                `((when (= ,h 1u)
+                    (when (> ,j 0ul)
+                      ,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run))
+                    (set! %sf-cnt (+ %sf-cnt 1u))
+                    (set! %sf-run ,x))
+                  (when (= ,h 0u)
+                    (set! %sf-run ,(%175-apply-binop fn '%sf-run x)))))
+               (:broadcast
+                `((when (= ,h 1u)
+                    (set! %sf-cnt (+ %sf-cnt 1u)))
+                  (when (< (to-ulong (- %sf-cnt 1u)) (length~ ,vals))
+                    (atomic-add! (~ ,out ,j) (~ ,vals (to-ulong (- %sf-cnt 1u))))))))))
+         (tail
+           (ecase kind
+             (:offsets `(,(funcall write-out '(to-ulong %sf-cnt) '(to-uint %sf-n))
+                         (set! (~ ,count) %sf-cnt)))
+             (:reduce `(,(funcall write-out '(to-ulong (- %sf-cnt 1u)) '%sf-run)
+                        ,@(when count `((set! (~ ,count) %sf-cnt)))))
+             (:broadcast nil)))
+         (empty
+           (ecase kind
+             (:offsets `(,(funcall write-out '0ul '0u) (set! (~ ,count) 0u)))
+             (:reduce (when count `((set! (~ ,count) 0u))))
+             (:broadcast nil)))
+         ;; a round's bindings, loads and the lane's pair over its V
+         (round-bindings
+           `((,(first ps) (+ %sf-b (+ (* (to-ulong %sf-q) %sf-rw) (* (to-ulong %sf-lane) ,(funcall ul v)))))
+             ,@(mapcar (lambda (p i) `(,p (+ ,(first ps) ,(funcall ul i)))) (rest ps) (rest idx))
+             ,@(mapcar (lambda (h) `(,h 0u)) hs)
+             ,@(when valuep (mapcar (lambda (x) `(,x ,identity)) xs))
+             (%sf-rc 0u) ,@(when valuep `((%sf-rv ,identity)))
+             (%sf-rtc 0u) ,@(when valuep `((%sf-rtv ,identity)))
+             (%sf-rec 0u) ,@(when valuep `((%sf-rev ,identity)))))
+         (round-loads
+           (mapcar (lambda (p h x)
+                     `(when (< ,p %sf-e)
+                        (set! ,h ,(%228-flags-head-form flags p))
+                        ,@(when valuep `((set! ,x (~ ,vals ,p))))))
+                   ps hs xs))
+         (lane-pair
+           (loop for h in hs for x in xs
+                 append `(,@(when valuep
+                              `((set! %sf-rv (if (= ,h 1u) ,x ,(%175-apply-binop fn '%sf-rv x)))))
+                          (set! %sf-rc (+ %sf-rc ,h))))))
+    (log:debug "228 flags expand ~s (warp rounds, ~d per lane): vals ~s flags ~s out ~s count ~s"
+               kind v vals flags out count)
+    `(progn
+       (%warp-collective-check ,(if (eq kind :offsets) :offsets-from-flags :reduce-segments-by-flags))
+       (let ((%sf-tk   (ordered-workgroup-id))
+             (%sf-n    (length~ ,nvec))
+             (%sf-nt   (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+             (%sf-l    (get-local-linear-size))
+             (%sf-lid  (get-local-linear-id))
+             (%sf-lane (warp-lane))
+             (%sf-wid  (to-ulong (warp-id)))
+             (%sf-nw   (/ %sf-l (to-ulong (warp-size))))
+             (%sf-rw   (* (to-ulong (warp-size)) ,(funcall ul v)))
+             (%sf-tw   (* %sf-nt %sf-nw))
+             (%sf-sc   (/ (+ %sf-n (- %sf-tw 1ul)) %sf-tw))
+             (%sf-b    (* (+ (* %sf-tk %sf-nw) %sf-wid) %sf-sc))
+             (%sf-e    (if (< (+ %sf-b %sf-sc) %sf-n) (+ %sf-b %sf-sc) %sf-n))
+             (%sf-nr   (if (< %sf-b %sf-e) (/ (+ (- %sf-e %sf-b) (- %sf-rw 1ul)) %sf-rw) 0ul))
+             (seg-flags-warp-c   (make-scratch-vector uint :match-num-warps-per-workgroup))
+             ,@(when valuep `((seg-flags-warp-v (make-scratch-vector uint :match-num-warps-per-workgroup))))
+             (seg-flags-status-c (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+             ,@(when valuep `((seg-flags-status-v (make-scratch-vector ulong :match-num-workgroups :address-space :global))))
+             (seg-flags-epoch    (make-scratch-cell uint :address-space :global))
+             (seg-flags-bcast-c  (make-scratch-cell uint))
+             ,@(when valuep `((seg-flags-bcast-v (make-scratch-cell uint))))
+             (%sf-wac 0u)
+             ,@(when valuep `((%sf-wav ,identity)))
+             (%sf-xc 0u)
+             ,@(when valuep `((%sf-xv ,identity)))
+             (%sf-ec 0u)
+             ,@(when valuep `((%sf-ev ,identity)))
+             (%sf-wc 0u)
+             ,@(when valuep `((%sf-wv ,identity)))
+             (%sf-gc 0u)
+             ,@(when valuep `((%sf-gv ,identity))))
+         ;; 1. the warp's aggregate pair, round by round
+         (dotimes (%sf-q %sf-nr)
+           (let (,@round-bindings)
+             ,@round-loads
+             ,@lane-pair
+             ,@(%228-flags-round-scan fn identity valuep nil)
+             ,@(when valuep `((set! %sf-wav ,(funcall comb '%sf-wac '%sf-wav '%sf-rtc '%sf-rtv))))
+             (set! %sf-wac (+ %sf-wac %sf-rtc))))
+         ;; 2. the warp's exclusive pair in the workgroup (its last lane carries the aggregate); the
+         ;;    workgroup's total
+         (set! %sf-xc (if (= %sf-lane (- (warp-size) 1u)) %sf-wac 0u))
+         ,@(when valuep `((set! %sf-xv (if (= %sf-lane (- (warp-size) 1u)) %sf-wav ,identity))))
+         ,@(%228-flags-warp-and-workgroup-scan fn identity valuep)
+         ;; 3. the workgroup's pair over the earlier workgroups
+         ,@(%228-flags-look-back fn identity valuep)
+         ;; 4. the rounds again, from the warp's global pair
+         (let ((%sf-cc (+ %sf-gc %sf-ec))
+               ,@(when valuep `((%sf-cv ,(funcall comb '%sf-gc '%sf-gv '%sf-ec '%sf-ev)))))
+           (dotimes (%sf-q %sf-nr)
+             (let (,@round-bindings)
+               ,@round-loads
+               ,@lane-pair
+               ,@(%228-flags-round-scan fn identity valuep t)
+               (let ((%sf-cnt (+ %sf-cc %sf-rec))
+                     ,@(when valuep `((%sf-run ,(funcall comb '%sf-cc '%sf-cv '%sf-rec '%sf-rev)))))
+                 ,@(loop for p in ps for h in hs for x in xs
+                         collect `(when (< ,p %sf-e)
+                                    ,@(funcall step-body h p x)))
+                 ,@(when tail
+                     ;; this lane holds element N-1: it is in the last warp's range and in this lane's V
+                     `((when (= %sf-e %sf-n)
+                         (when (< ,(first ps) %sf-e)
+                           (when (>= (+ ,(first ps) ,(funcall ul v)) %sf-n)
+                             ,@tail))))))
+               ,@(when valuep `((set! %sf-cv ,(funcall comb '%sf-cc '%sf-cv '%sf-rtc '%sf-rtv))))
+               (set! %sf-cc (+ %sf-cc %sf-rtc))))
+           ,@(when empty
+               `((when (= %sf-n 0ul)
+                   (when (= %sf-tk 0ul)
+                     (when (= %sf-lid 0ul)
+                       ,@empty)))))))
+       (compiler-no-op))))
+
+;;;; ===========================================================================================
+;;;; Endeavour 228, step 6b -- reduce-segments :strategy :flat: a merge-path walk over the flags
+;;;; machinery.  The work is split over the MERGE of the elements with the segment ENDS -- (oS - o0) + S
+;;;; items -- so it is balanced whatever the segment lengths (one giant segment, empty ones).  Each item
+;;;; is an element (folded) or the end of a segment (written, the fold reset); the segmented pair scan
+;;;; and look-back of the flags forms carry a segment across lanes, warps and workgroups.
+;;;; ===========================================================================================
+
+(defvar *228-flat-probe* nil
+  "TEMPORARY (228 step 6b ablation; delete at the fold): :nosearch skips the per-round lane search,
+   :nowalk folds the candidates without the select walk.  Results are WRONG under a probe.")
+
+(defparameter *228-flat-per-lane* 8
+  "Endeavour 228, step 6b.  Merge items each lane holds in one round of reduce-segments :flat: a round
+   is warp-size * this many consecutive items of the merge of elements and segment ends.  8: best on
+   the H100 (2^24 giant 162 us, against 195 at 16 and 304 at 2; uniform1 278 against 404), within 10%
+   of the BMG's best (giant 1275 against 1146 at 16).")
+
+;; src/analysis/ops.lisp
+(defun %228-flat-search-form (offsets lo hi d result)
+  "Endeavour 228, step 6b.  Forms setting RESULT to the number of segments s in [LO, HI) whose END item
+   lies before merge diagonal D -- the end of segment s is merge item (offsets[s+1] - %fl-o0) + s, an
+   increasing function of s -- by binary search; LO, HI and D ulong forms (HI <= the segment count).
+   %while, so lanes may take different trip counts: no collective inside."
+  `((let ((%fl-lo ,lo)
+          (%fl-hi ,hi))
+      (%while (< %fl-lo %fl-hi)
+        (let ((%fl-mid (/ (+ %fl-lo %fl-hi) 2ul)))
+          (if (< (+ (- (to-ulong (~ ,offsets (+ %fl-mid 1ul))) %fl-o0) %fl-mid) ,d)
+              (set! %fl-lo (+ %fl-mid 1ul))
+              (set! %fl-hi %fl-mid))))
+      (set! ,result %fl-lo))))
+
+;; src/analysis/ops.lisp
+(defun %228-segments-flat-form (fn vals offsets identity out)
+  "Endeavour 228, step 6b.  reduce-segments :strategy :flat, inside %228-reduce-segments-expand's
+   bindings (%rs-ns the segment count S, %rs-n = (length~ vals)).  The MERGE of the elements
+   [o0, oS) (o0 = offsets[0], oS = offsets[S]) with the S segment ends has M = (oS - o0) + S items, the
+   end of segment s at item (offsets[s+1] - o0) + s, after its last element.  scan-vec's split over
+   the items: global warp G = TK*NW + warp-id (TK the ordered-workgroup-id) owns [G*SC, min((G+1)*SC, M)),
+   SC = ceil(M / (NT*NW)), in rounds of W*V items (V = *228-flat-per-lane*), lane l the V at
+   round + l*V.  A lane finds its position (s = the ends before it, j = o0 + d - s) by binary search:
+   once per warp over all segments, then per round in the window [s_round, s_round + l*V] (each item
+   is at most one end).  It loads its V candidate elements vals[j..j+V) and V candidate ends
+   offsets[s+1..s+V] before walking: item i is the end of segment s when j = offsets[s+1], else element
+   j.  The pair (ends, the fold since the last end) is the flags forms' segmented pair, so:
+     1. per round the lane's pair, the warp's segmented scan (%228-flags-round-scan), the warp's
+        aggregate; 2. the workgroup's exclusive scan of the aggregates (each warp's last lane carries
+        it); 3. the look-back over workgroups (%228-flags-look-back); 4. the rounds again, ONE walk each:
+        an element folds into the lane's run, an end of s writes OUT[s] (dropped past the end of OUT)
+        and resets the run to IDENTITY -- except the lane's FIRST end, whose segment began before the
+        lane: its run waits in %fl-first until the round scan gives the fold before the lane, then
+        OUT[s] = fn(that, first).
+   Each segment's end is one item, so each OUT[s] is written once, by one lane; an empty segment's run
+   is IDENTITY.  Elements outside [o0, oS) are in no segment and never read.  Values cross memory as
+   32 bits (the look-back's words): 32-bit elements only, checked in the type check.  Deterministic
+   names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (let* ((v *228-flat-per-lane*)
+         (pkg (symbol-package '%fl-o0))
+         (ul (lambda (i) (intern (format nil "~dUL" i) pkg)))
+         (u (lambda (i) (intern (format nil "~dU" i) pkg)))
+         (idx (loop for i below v collect i))
+         (xs (mapcar (lambda (i) (intern (format nil "%FL-X~d" i) pkg)) idx))
+         (ys (mapcar (lambda (i) (intern (format nil "%FL-Y~d" i) pkg)) idx))
+         (comb (lambda (lc lv rc rv) (%228-seg-combine fn lc lv rc rv)))
+         ;; (sel k regs default): the register k names, k a uint form 0..V-1
+         (sel (lambda (k regs default)
+                (let ((form default))
+                  (loop for i from (1- v) downto 0
+                        do (setf form `(if (= ,k ,(funcall u i)) ,(nth i regs) ,form)))
+                  form)))
+         ;; a round's bindings: the lane's diagonal, its position, its candidates, its pair
+         (round-bindings
+           `((%fl-d (+ %fl-b (+ (* (to-ulong %sf-q) %fl-rw) (* (to-ulong %sf-lane) ,(funcall ul v)))))
+             (%fl-s 0ul)
+             (%fl-j 0ul)
+             (%fl-k 0u)
+             (%fl-m 0u)
+             (%fl-run ,identity)
+             (%fl-first ,identity)
+             ,@(mapcar (lambda (x) `(,x ,identity)) xs)
+             ,@(mapcar (lambda (y) `(,y (+ %fl-os 1ul))) ys)
+             (%sf-rc 0u) (%sf-rv ,identity)
+             (%sf-rtc 0u) (%sf-rtv ,identity)
+             (%sf-rec 0u) (%sf-rev ,identity)))
+         ;; find the lane's position, load its candidates (guards: inside the warp's items, the
+         ;; segments' elements, the vector)
+         (round-prologue
+           `((when (< %fl-d %fl-e)
+               ,@(%228-flat-search-form
+                  offsets '%fl-sr
+                  `(if (< (+ %fl-sr (* (to-ulong %sf-lane) ,(funcall ul v))) %rs-ns)
+                       (+ (+ %fl-sr (* (to-ulong %sf-lane) ,(funcall ul v))) 1ul)
+                       %rs-ns)
+                  '%fl-d '%fl-s)
+               (set! %fl-j (- (+ %fl-o0 %fl-d) %fl-s))
+               ,@(loop for x in xs for i in idx
+                       collect `(when (< (+ %fl-j ,(funcall ul i)) %fl-os)
+                                  (when (< (+ %fl-j ,(funcall ul i)) %rs-n)
+                                    (set! ,x (~ ,vals (+ %fl-j ,(funcall ul i)))))))
+               ,@(loop for y in ys for i in idx
+                       collect `(when (< (+ %fl-s ,(funcall ul i)) %rs-ns)
+                                  (set! ,y (to-ulong (~ ,offsets (+ (+ %fl-s ,(funcall ul i)) 1ul)))))))))
+         ;; walk the lane's V items.  WRITEP: an end writes OUT[s] -- but the lane's FIRST end keeps its
+         ;; run in %fl-first instead, since that segment began before the lane (the round scan's exclusive
+         ;; pair supplies the rest of it)
+         (walk
+           (lambda (writep)
+             (loop for i in idx
+                   collect `(when (< (+ %fl-d ,(funcall ul i)) %fl-e)
+                              (if (= (+ %fl-j (to-ulong %fl-m)) ,(funcall sel '%fl-k ys '(+ %fl-os 1ul)))
+                                  (progn
+                                    ,@(when writep
+                                        `((if (= %fl-k 0u)
+                                              (set! %fl-first %fl-run)
+                                              (when (< (+ %fl-s (to-ulong %fl-k)) (length~ ,out))
+                                                (set! (~ ,out (+ %fl-s (to-ulong %fl-k))) %fl-run)))))
+                                    (set! %fl-run ,identity)
+                                    (set! %fl-k (+ %fl-k 1u)))
+                                  (progn
+                                    (set! %fl-run ,(%175-apply-binop fn '%fl-run (funcall sel '%fl-m xs identity)))
+                                    (set! %fl-m (+ %fl-m 1u))))))))
+         ;; the next round's first position: the last lane's, after its walk
+         (advance
+           `((set! %fl-sr (shuffle (+ %fl-s (to-ulong %fl-k)) (- (warp-size) 1u))))))
+    `(when (> %rs-ns 0ul)
+       (let ((%sf-tk   (ordered-workgroup-id))
+             (%sf-nt   %rs-nt)
+             (%sf-lid  %rs-lid)
+             (%sf-lane (warp-lane))
+             (%sf-wid  (to-ulong (warp-id)))
+             (%sf-nw   %rs-nw)
+             (%fl-o0   (to-ulong (~ ,offsets 0ul)))
+             (%fl-os   (to-ulong (~ ,offsets %rs-ns)))
+             (%fl-mm   (+ (- %fl-os %fl-o0) %rs-ns))
+             (%fl-rw   (* %rs-w ,(funcall ul v)))
+             (%fl-tw   (* %rs-nt %rs-nw))
+             (%fl-sc   (/ (+ %fl-mm (- %fl-tw 1ul)) %fl-tw))
+             (%fl-b    (* (+ (* %sf-tk %rs-nw) %sf-wid) %fl-sc))
+             (%fl-e    (if (< (+ %fl-b %fl-sc) %fl-mm) (+ %fl-b %fl-sc) %fl-mm))
+             (%fl-nr   (if (< %fl-b %fl-e) (/ (+ (- %fl-e %fl-b) (- %fl-rw 1ul)) %fl-rw) 0ul))
+             (%fl-sb   0ul)
+             (%fl-sr   0ul)
+             (seg-flags-warp-c   (make-scratch-vector uint :match-num-warps-per-workgroup))
+             (seg-flags-warp-v   (make-scratch-vector uint :match-num-warps-per-workgroup))
+             (seg-flags-status-c (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+             (seg-flags-status-v (make-scratch-vector ulong :match-num-workgroups :address-space :global))
+             (seg-flags-epoch    (make-scratch-cell uint :address-space :global))
+             (seg-flags-bcast-c  (make-scratch-cell uint))
+             (seg-flags-bcast-v  (make-scratch-cell uint))
+             (%sf-wac 0u) (%sf-wav ,identity)
+             (%sf-xc 0u)  (%sf-xv ,identity)
+             (%sf-ec 0u)  (%sf-ev ,identity)
+             (%sf-wc 0u)  (%sf-wv ,identity)
+             (%sf-gc 0u)  (%sf-gv ,identity))
+         ;; the warp's first position, by a search over every segment (all lanes alike)
+         (when (< %fl-b %fl-e)
+           ,@(%228-flat-search-form offsets '0ul '%rs-ns '%fl-b '%fl-sb))
+         ;; 1. the warp's aggregate pair, round by round
+         (set! %fl-sr %fl-sb)
+         (dotimes (%sf-q %fl-nr)
+           (let (,@round-bindings)
+             ,@round-prologue
+             ,@(funcall walk nil)
+             (set! %sf-rc %fl-k)
+             (set! %sf-rv %fl-run)
+             ,@(%228-flags-round-scan fn identity t nil)
+             (set! %sf-wav ,(funcall comb '%sf-wac '%sf-wav '%sf-rtc '%sf-rtv))
+             (set! %sf-wac (+ %sf-wac %sf-rtc))
+             ,@advance))
+         ;; 2. the warp's exclusive pair in the workgroup; the workgroup's total
+         (set! %sf-xc (if (= %sf-lane (- (warp-size) 1u)) %sf-wac 0u))
+         (set! %sf-xv (if (= %sf-lane (- (warp-size) 1u)) %sf-wav ,identity))
+         ,@(%228-flags-warp-and-workgroup-scan fn identity t)
+         ;; 3. the workgroup's pair over the earlier workgroups
+         ,@(%228-flags-look-back fn identity t)
+         ;; 4. the rounds again, each lane's run from the fold since the last end before it
+         (let ((%fl-cc (+ %sf-gc %sf-ec))
+               (%fl-cv ,(funcall comb '%sf-gc '%sf-gv '%sf-ec '%sf-ev)))
+           (set! %fl-sr %fl-sb)
+           (dotimes (%sf-q %fl-nr)
+             (let (,@round-bindings)
+               ,@round-prologue
+               ,@(funcall walk t)
+               (set! %sf-rc %fl-k)
+               (set! %sf-rv %fl-run)
+               ,@(%228-flags-round-scan fn identity t t)
+               ;; the lane's first end: its segment's fold before the lane, on the LEFT of the lane's part
+               (when (> %fl-k 0u)
+                 (when (< %fl-s (length~ ,out))
+                   (set! (~ ,out %fl-s)
+                         ,(%175-apply-binop fn (funcall comb '%fl-cc '%fl-cv '%sf-rec '%sf-rev) '%fl-first))))
+               (set! %fl-cv ,(funcall comb '%fl-cc '%fl-cv '%sf-rtc '%sf-rtv))
+               (set! %fl-cc (+ %fl-cc %sf-rtc))
+               ,@advance)))))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: :strategy :flat (step 6b)
+(defun %228-normalize-reduce-segments-form (expr)
+  "Endeavour 228, step 4.  reduce-segments form EXPR in its canonical shape,
+     (REDUCE-SEGMENTS FN VALS OFFSETS IDENTITY OUT :strategy S :segments K :%broadcast B),
+   S one of :auto :thread :warp :workgroup :flat (default :auto), K the segment count or NIL (step 5:
+   NIL means (length~ offsets) - 1), B T or NIL.  :%broadcast is internal --
+   the VJP emits it: OUT[j] += VALS[s] for every j of segment s, by atomic-add! (VALS then holds one
+   value per SEGMENT, OUT one per element).  Idempotent.  Owns the argument refusals: VALS, OFFSETS and
+   OUT name vectors, the keys come in pairs from the set, the strategy is a literal one of the four, OUT
+   is neither VALS nor OFFSETS."
+  (let ((keys '(:strategy :segments :%broadcast)))
+    (when (< (length expr) 6)
+      (%228-fail "reduce-segments takes a function, a values vector, an offsets vector, an identity and an output vector: (reduce-segments #'+ vals offsets 0.0 out).  Got ~s."
+                 expr))
+    (destructuring-bind (fn vals offsets identity out &rest tail) (cdr expr)
+      (dolist (v (list vals offsets out))
+        (unless (and v (symbolp v) (not (keywordp v)))
+          (%228-fail "reduce-segments: ~s is not a vector.  reduce-segments reads a values vector and an offsets vector and writes one result per segment into an output vector, each named: (reduce-segments #'+ vals offsets 0.0 out)."
+                     v)))
+      (unless (evenp (length tail))
+        (%228-fail "reduce-segments: the keys after the output vector come in pairs (:strategy :warp), got ~s." tail))
+      (loop for (k nil) on tail by #'cddr
+            do (unless (member k keys)
+                 (%228-fail "reduce-segments: ~s is not one of its keys.  Its keys are :strategy -- :auto (the default), :thread, :warp, :workgroup or :flat -- and :segments, the number of segments when OFFSETS is longer than it needs to be (as offsets-from-flags leaves it)."
+                            k)))
+      (let ((s (or (getf tail :strategy) :auto))
+            (b (%228-scan-vec-bool (getf tail :%broadcast) :%broadcast)))
+        (unless (member s '(:auto :thread :warp :workgroup :flat))
+          (%228-fail "reduce-segments: the strategy is :auto, :thread, :warp, :workgroup or :flat, written in the source (it picks the lowering), not ~s."
+                     s))
+        (unless b
+          (when (eq out vals)
+            (%228-fail "reduce-segments: the output ~s is also the values vector.  Another worker may still be reading the element a result is written over -- write the results into a separate vector of one element per segment."
+                       out)))
+        (when (eq out offsets)
+          (%228-fail "reduce-segments: the output ~s is also the offsets vector.  Write the results into a separate vector of one element per segment."
+                     out))
+        `(,(car expr) ,fn ,vals ,offsets ,identity ,out :strategy ,s :segments ,(getf tail :segments) :%broadcast ,b)))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: :strategy :flat (step 6b)
+(defun %228-reduce-segments-expand (norm)
+  "Endeavour 228, step 4.  The lowering of normalized reduce-segments form NORM (R2-R3, R5 of scan.md).
+   Shared bindings (%rs-ns segments -- the :segments value when given
+   (step 5), else (length~ offsets) - 1; %rs-nt workgroups of %rs-l threads, %rs-wg the workgroup's
+   linear id, %rs-nw warps of %rs-w lanes), then the strategy's body.  :auto computes the strategy code
+   %rs-st at run time from N = (length~ vals) -- of OUT when broadcasting, whose OUT is per element --
+   against *228-segment-auto-thresholds* and runs one of the three bodies under a uniform condition.
+   Step 6b: :flat (%228-segments-flat-form), a merge-path walk balanced over elements AND segment
+   ends; :auto does not pick it yet.  Deterministic names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings."
+  (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+    (declare (ignore op))
+    (destructuring-bind (t1 t2) *228-segment-auto-thresholds*
+      (let ((code (ecase strategy (:thread 0) (:warp 1) (:workgroup 2) (:flat 3) (:auto nil))))
+        `(progn
+           (%warp-collective-check :reduce-segments)
+           (let ((%rs-no  (length~ ,offsets))
+                 (%rs-ns  ,(if segments
+                             `(to-ulong ,segments)
+                             '(if (> %rs-no 0ul) (- %rs-no 1ul) 0ul)))
+                 (%rs-n   (length~ ,(if %broadcast out vals)))
+                 (%rs-nt  (* (get-num-groups 0) (get-num-groups 1) (get-num-groups 2)))
+                 (%rs-wg  (+ (get-workgroup-id 0)
+                             (* (get-num-groups 0) (+ (get-workgroup-id 1)
+                                                      (* (get-num-groups 1) (get-workgroup-id 2))))))
+                 (%rs-l   (get-local-linear-size))
+                 (%rs-lid (get-local-linear-id))
+                 (%rs-w   (to-ulong (warp-size)))
+                 (%rs-nw  (/ %rs-l %rs-w))
+                 (%rs-st  ,(if code
+                               (%228-int-literal code "u")
+                               `(if (<= %rs-n (* %rs-ns ,(%228-int-literal t1 "ul"))) 0u
+                                    (if (<= %rs-n (* %rs-ns ,(%228-int-literal t2 "ul"))) 1u 2u)))))
+             ,@(cond
+                 (%broadcast
+                  (list (%228-segments-broadcast-form vals offsets out)))
+                 (code
+                  (list (ecase strategy
+                          (:thread    (%228-segments-thread-form fn vals offsets identity out))
+                          (:warp      (%228-segments-warp-form fn vals offsets identity out))
+                          (:workgroup (%228-segments-workgroup-form fn vals offsets identity out))
+                          (:flat      (%228-segments-flat-form fn vals offsets identity out)))))
+                 (t
+                  `((when (= %rs-st 0u) ,(%228-segments-thread-form fn vals offsets identity out))
+                    (when (= %rs-st 1u) ,(%228-segments-warp-form fn vals offsets identity out))
+                    (when (= %rs-st 2u) ,(%228-segments-workgroup-form fn vals offsets identity out))))))
+           (compiler-no-op))))))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: :strategy :flat (step 6b)
+(defun %228-reduce-segments-check-types (norm env context location)
+  "Endeavour 228, step 4.  Refuses a reduce-segments whose VALS, OFFSETS or OUT is not a vector, whose
+   offsets are not integers, whose VALS / OUT elements differ from the identity's type, or -- for a
+   strategy that combines lanes (:warp, :workgroup, :auto) -- whose elements a shuffle cannot move; for :flat (step 6b), whose elements are not 32 bits."
+  (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+    (declare (ignore op fn segments %broadcast))
+    (let ((ity (resolve-type-alias
+                (get-single-value-type (analyze-expression identity env context location)))))
+      (flet ((rank-1 (v what)
+               (let* ((vt (semantic-node-type (analyze-expression v env context location)))
+                      (rank (%get-tensor-arity vt)))
+                 (unless (eql rank 1)
+                   (%228-fail "reduce-segments: the ~a ~s must be a vector (a rank-1 tensor), but its type ~s ~a."
+                              what v vt (if rank (format nil "has rank ~d" rank) "is not a tensor")))
+                 (resolve-type-alias (semantic-node-type
+                                      (analyze-expression `(~ ,v 0) env context location))))))
+        (let ((ot (rank-1 offsets "offsets")))
+          (log:debug "228 reduce-segments: offsets ~s elements ~s" offsets ot)
+          (unless (and (symbolp ot) (member (symbol-name ot) '("UINT" "INT" "ULONG" "LONG") :test #'string=))
+            (%228-fail "reduce-segments: the offsets ~s are ~a.  Offsets are segment start positions (CSR row pointers): uint, int, ulong or long."
+                       offsets ot)))
+        (dolist (v (remove-duplicates (list vals out)))
+          (let ((et (rank-1 v (if (eq v out) "output" "values"))))
+            (log:debug "228 reduce-segments: ~s elements ~s; identity ~s; strategy ~s" v et ity strategy)
+            (unless (and (symbolp ity) (symbolp et) (string-equal (symbol-name et) (symbol-name ity)))
+              (%228-fail "reduce-segments: the elements of ~s are ~a but the identity ~s is ~a.  The identity must have the element type -- write it as a ~a."
+                         v et identity ity et))
+            (unless (or (eq strategy :thread)
+                        (member (symbol-name et) (mapcar #'symbol-name *shuffle-value-types*) :test #'string=))
+              (%228-fail "reduce-segments: the elements of ~s are ~a.  The ~(~s~) strategy combines lanes with shuffles, which move ~{~(~a~)~^, ~} -- use :strategy :thread for other element types."
+                         v et strategy *shuffle-value-types*))
+            (when (and (eq strategy :flat)
+                       (not (member (symbol-name et) '("UINT" "INT" "FLOAT") :test #'string=)))
+              (%228-fail "reduce-segments: the elements of ~s are ~a.  :strategy :flat carries each workgroup's partial fold to the next through a 32-bit word of its look-back, so it reduces 32-bit uint, int or float elements -- use :thread, :warp or :workgroup for ~a."
+                         v et et))))))))
+
+;; TEMPORARY (endeavour 228, step 6a tuning) -- do NOT fold into src; delete at the fold.  Lets one H100
+;; rental sweep the per-lane count: CRISP_228_PER_LANE=2|4|8 in the environment of crisp-compile sets
+;; *228-scan-vec-per-lane* and *228-flags-per-lane* when the program starts.
+(defun %228-per-lane-from-env ()
+  "Endeavour 228, step 6a, TEMPORARY tuning knob: read CRISP_228_PER_LANE (a positive integer) and set
+   the per-lane element counts of scan-vec's and the flags forms' warp rounds from it."
+  (let* ((e (uiop:getenv "CRISP_228_PER_LANE"))
+         (v (and e (ignore-errors (parse-integer e)))))
+    (when (and v (plusp v))
+      (setf *228-scan-vec-per-lane* v
+            *228-flags-per-lane* v
+            *228-flat-per-lane* v)
+      (log:info "228: per-lane count ~d from CRISP_228_PER_LANE" v))
+    (let ((p (uiop:getenv "CRISP_228_PROBE")))
+      (when (and p (plusp (length p)))
+        (setf *228-flat-probe* (intern (string-upcase p) :keyword))))))
+(uiop:register-image-restore-hook '%228-per-lane-from-env nil)
+
+;; TEMPORARY (endeavour 228, step 6b probe for BUG 217) -- do NOT fold; delete at the fold.
+(cffi:defcfun ("LLVMPassBuilderOptionsSetSLPVectorization" %228-pbo-set-slp) :void
+  (options :pointer) (enable :int))
+(cffi:defcfun ("LLVMPassBuilderOptionsSetLoopVectorization" %228-pbo-set-loop-vec) :void
+  (options :pointer) (enable :int))
+
+;; src/compiler.lisp -- TEMPORARY probe copy (delete at the fold): CRISP_228_NO_SLP
+(defun %run-passes-in-process (input-ll-file output-ll-file passes-string)
+  "Parse INPUT-LL-FILE into a fresh context, run PASSES-STRING (new pass manager)
+   in-process via the loaded libLLVM, and write the optimized IR to
+   OUTPUT-LL-FILE.  Returns T on success, NIL on any failure (caller falls back
+   to the unoptimized IR)."
+  (handler-case
+      (let ((ctx (crisp.llvm-bindings::llvm-context-create)))
+        (unwind-protect
+            (cffi:with-foreign-objects ((mbuf :pointer) (modout :pointer) (msg :pointer))
+              (setf (cffi:mem-ref msg :pointer) (cffi:null-pointer))
+              (cond
+                ((not (zerop (crisp.llvm-bindings::llvm-create-memory-buffer-with-contents-of-file
+                              (namestring input-ll-file) mbuf msg)))
+                 (log:warn "in-process opt: read failed") nil)
+                ((not (zerop (crisp.llvm-bindings::llvm-parse-ir-in-context
+                              ctx (cffi:mem-ref mbuf :pointer) modout msg)))
+                 (log:warn "in-process opt: parse failed") nil)
+                (t
+                 (let* ((module (cffi:mem-ref modout :pointer))
+                        (tm     (%make-target-machine-for-module module))
+                        (opts   (crisp.llvm-bindings::llvm-create-pass-builder-options)))
+                   ;; TEMPORARY (228 step 6b probe, BUG 217): CRISP_228_NO_SLP turns the vectorizers off
+                   (when (uiop:getenv "CRISP_228_NO_SLP")
+                     (log:info "228 probe: SLP and loop vectorization OFF")
+                     (%228-pbo-set-slp opts 0)
+                     (%228-pbo-set-loop-vec opts 0))
+                   (unwind-protect
+                       (let ((err (crisp.llvm-bindings::llvm-run-passes
+                                   module (or (uiop:getenv "CRISP_228_PIPELINE") passes-string) tm opts)))
+                         (if (cffi:null-pointer-p err)
+                             (let ((s (crisp.llvm-bindings:llvm-print-module-to-string module)))
+                               (unwind-protect
+                                   (with-open-file (o output-ll-file :direction :output
+                                                      :if-exists :supersede
+                                                      :if-does-not-exist :create)
+                                     (write-string (cffi:foreign-string-to-lisp s) o))
+                                 (crisp.llvm-bindings:llvm-dispose-message s))
+                               (log:info "in-process opt (~a) -> ~a" passes-string output-ll-file)
+                               t)
+                             (progn
+                               (log:warn "in-process opt: RunPasses failed: ~a"
+                                         (crisp.llvm-bindings::llvm-get-error-message err))
+                               nil)))
+                     (crisp.llvm-bindings::llvm-dispose-pass-builder-options opts)
+                     (unless (cffi:null-pointer-p tm)
+                       (crisp.llvm-bindings::llvm-dispose-target-machine tm))
+                     (crisp.llvm-bindings::llvm-dispose-module module))))))
+          (crisp.llvm-bindings::llvm-context-dispose ctx)))
+    (error (e)
+      (log:warn "in-process opt threw (~a), using unoptimized IR" e)
+      nil)))
+
+;; src/analysis/ops.lisp -- supersedes the copy above: tuned in step 6c (2026-12-27)
+(defparameter *228-segment-auto-thresholds* '(64 1024)
+  "Endeavour 228, step 4 (R3); tuned in step 6c.  reduce-segments :auto, by the AVERAGE segment length
+   N/S at run time: :thread up to the first, :warp up to the second, :workgroup above.  64: at 2^24 an
+   average of 32 runs fastest on :thread (H100 76 us against :warp's 89; BMG 170 against 485) and 128
+   on :warp (H100 33 against 76).  1024: at 1000 :warp still beats :workgroup (H100 35 against 49).
+   The average cannot see skew -- one giant segment among short ones -- for which :flat is the answer.")

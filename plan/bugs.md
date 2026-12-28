@@ -5790,3 +5790,35 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         vector (gather, scatter, sort permutation) needs the same guard until this is fixed.  Not 1.0-blocking:
         passing the offsets as a kernel argument (the normal case) differentiates correctly (228/70-72).
         Probe: put_temp_files_here/228/seg/s72.crisp (the first cut of 228/72); s72-grad.ll is its backward.
+
+[ ] 217 ON THE BMG, SLP-VECTORIZED INTEGER CODE COMPUTES WRONG RESULTS: THE -O3 SPIR-V MODULE IS WRONG WHERE THE UNOPTIMIZED ONE IS RIGHT.
+        Found 2026-12-27 (endeavour 228, step 6b).  MEASURED on the BMG (L0, benchmarks/scan seg_flat fixture):
+        reduce-segments :strategy :flat with a select-free "static" lane walk at V=8 (eight 64-bit
+        candidate ends compared against element positions, summed into counts) gave wrong segment sums --
+        uniform1 N=2003, 1 workgroup: 7 of 2003 wrong (want+1 / want+2), and 22 of 40 benchmark cases at
+        2^19 / 2^24.  V = 2 3 4 5 6 7 12 16 were all right on the same data.  The Crisp expansion is right
+        (a Python model of it, put_temp_files_here/228/sim_flat.py, is exact on the failing case).
+        ISOLATED BY PIPELINE (probe env CRISP_228_PIPELINE, same module, same fixture and plan):
+          unoptimized .temp.ll -> llvm-as -> llvm-spirv     0 <8 x i64>,  0 wrong
+          default<O1>                                         0 <8 x i64>,  0 wrong
+          default<O1>,function(slp-vectorizer)               54 <8 x i64>, 1643 wrong
+          default<O2>  /  default<O3> (Crisp's SPV pipeline) 42 <8 x i64>,    7 wrong
+        The SPIR-V carries the vectors (TypeVector ... 8 of i64, i32, i1); sub-group size is pinned 16
+        (ExecutionMode 35), so it is not a SIMD-width mismatch.  Whether IGC or llvm-spirv's translation of
+        the vector code is at fault is OPEN.
+        ALSO MEASURED: LLVMPassBuilderOptionsSetSLPVectorization(opts, 0) (and ...SetLoopVectorization)
+        before LLVMRunPasses("default<O3>") changes NOTHING -- the .opt.ll is byte-identical with and
+        without it.  Turning SLP off therefore needs another route (an explicit pipeline, or fixing why the
+        option is ignored).
+        HYPOTHESIS (not tested): BUG 120 (inline integer ops "ran and stored nothing", SLP-vectorized into
+        <4 x i32> / <4 x i1>) is the same defect.  Its note says it reproduced "with SLP + loop
+        vectorization forced off" -- if that was forced through the pass-builder options, the toggle
+        above shows it never took effect, and "NOT vectorization" was never actually tested.
+        IN PLACE: 228's :flat keeps its select walk (correct at every V measured, and faster); the static
+        walk is dropped (it was also slower).  Nothing else changed: the SPV pipeline is still default<O3>.
+        DECISION NEEDED (Chris): disable SLP for SPIR-V builds (perf impact on every BMG kernel to measure,
+        e.g. the matmul benchmarks), or chase the IGC / llvm-spirv defect with a minimal module.
+        Probes (TEMPORARY, overlay tail, delete at the fold): CRISP_228_NO_SLP (the ineffective toggle),
+        CRISP_228_PIPELINE (pipeline override).  Repro: put_temp_files_here/228/slpprobe/ (seg_flat.crisp,
+        p_*.spv per pipeline, the fixture plan); the static-walk source is
+        put_temp_files_here/228/patch/flat-walk-static.lisp, compile with CRISP_228_PER_LANE=8.

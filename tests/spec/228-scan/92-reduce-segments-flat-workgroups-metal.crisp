@@ -1,0 +1,49 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 6 3 6 7
+;; SKIP-WITH[--differentiate]: "segment results checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 6b (TDD).  reduce-segments :flat across workgroups, so the look-back carries a
+;; segment.  a is the harness's 4-element vector (0 1 2 3).  g = 0 4: ONE segment over all four
+;; elements, whose merge items (4 elements, 1 end) spread over the workgroups: o1[0] = 0+1+2+3 = 6, and
+;; last-nonzero (not commutative) o3[0] = 3 (an out-of-order fold gives 1).  p = 0 1 1 4: segments of 1,
+;; 0 and 3 elements, o2 = 0 0 6.  The offsets are workgroup scratch each workgroup writes alike.  4
+;; workgroups of 32; the results go to global scratch, and the workgroup that finishes LAST
+;; (when-is-last-workgroup: every other workgroup's writes are visible to it) folds them into res:
+;; o1[0], o3[0], o2[0] + 10*o2[1] + o2[2], 7.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-function last-nonzero (x y)
+  (declare #'(uint uint => uint))
+  (if (!= y 0u) y x))
+
+(def-kernel reduce_segments_flat_workgroups (a &out res)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (let ((g  (make-scratch-vector uint 2))
+        (p  (make-scratch-vector uint 4))
+        (o1 (make-scratch-vector uint 1 :address-space :global))
+        (o2 (make-scratch-vector uint 3 :address-space :global))
+        (o3 (make-scratch-vector uint 1 :address-space :global)))
+    (when-thread-in-group-is 0
+      (set! (~ g 0) 0u)
+      (set! (~ g 1) 4u)
+      (set! (~ p 0) 0u)
+      (set! (~ p 1) 1u)
+      (set! (~ p 2) 1u)
+      (set! (~ p 3) 4u))
+    (sync-workgroup)
+    (reduce-segments #'+ a g 0u o1 :strategy :flat)
+    (reduce-segments #'+ a p 0u o2 :strategy :flat)
+    (reduce-segments #'last-nonzero a g 0u o3 :strategy :flat)
+    (when-is-last-workgroup ()
+      (when-thread-in-group-is 0
+        (set! (~ res 0) (~ o1 0))
+        (set! (~ res 1) (~ o3 0))
+        (set! (~ res 2) (+ (~ o2 0) (+ (* (~ o2 1) 10u) (~ o2 2))))
+        (set! (~ res 3) 7u)))))
