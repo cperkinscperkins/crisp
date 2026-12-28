@@ -982,3 +982,90 @@ benchmarks/scan/results/h100-2026-12-27-step6/.
   a skew check per launch.
 - Docs (writing-crisp section 19, ideal_001) still say "up to 4 :thread" and do not mention :flat:
   update with the :auto decision.
+
+## Finishing 228 (2026-12-28, Chris asleep: "finish scan on your own ... make decisions and document them")
+
+### Decisions made while Chris slept (for review)
+
+- **:auto and skew -> (A).**  :auto keeps the average rule (thresholds (64 1024)) and the docs say plainly
+  that the average cannot see skew, so skewed CSR data should name `:strategy :flat`.  Why not (B): :flat
+  costs 2-5x on regular data (uniform1 404 vs 98 us, uniform1000 156 vs 35 on the H100), and regular
+  data is the common case for CSR (fixed-degree graphs, padded batches).  Why not (C) now: a skew check
+  is a second pass over the offsets (S+1 reads plus a grid-wide max) on every launch, and its threshold
+  would need its own tuning on both GPUs; it is logged as a follow-up, not built.  (A) loses nothing --
+  every strategy stays reachable by name -- and (C) can be added later without changing the API.
+- **BUG 217 (SLP on the BMG) -> leave SLP on; the bug stays OPEN.**  Nothing that ships miscomputes:
+  the miscompile was seen only in the dropped static walk, and every 228 spec and benchmark run is
+  byte-exact.  Turning SLP off for every SPIR-V build would change the code of every BMG kernel, which
+  needs a full BMG benchmark pass and the BUG 120 re-test first -- too wide a change to make unreviewed.
+- **The TEMPORARY probes are deleted, not folded** (CRISP_228_PER_LANE / CRISP_228_PROBE,
+  *228-flat-probe*, the %run-passes-in-process probe copy, the two pass-builder defcfuns).  The SLP
+  toggles were the evidence that the pass-builder setting is ignored; the repro in
+  put_temp_files_here/228/slpprobe/ uses pipeline strings and does not need them.  Backup of the
+  overlay with the probes: put_temp_files_here/228-fold/overlay-with-probes.lisp.
+
+### The fold (2026-12-28)
+
+Scripted, `put_temp_files_here/228-fold/` (inventory.py, fold.py, fold_runner.py, empty_overlay.py on the
+227 fold_lib; corpus.py / hoistcorpus.py / compare.py).  92 overlay forms, 65 live, one capture wrapper.
+- **Traps checked.**  The inventory keys the six `register-vjp` eval-whens as ONE name; they are six
+  distinct registrations (REDUCE-SEGMENTS three times, once after each redefinition), rewritten as ONE
+  eval-when after the live VJPs in src/autodiff.lisp.  The four `scan-operator` macrolets are all live.  No
+  228 form uses a CL macro defined in a file that loads after its new home (scripted check).
+- **Where it went.**  src/analysis/ops.lisp: one 228 block at the end (specials first, then the lowerings in
+  overlay order, then the macrolets); *176-implicit-scratch-specs* replaced in place; the
+  register-ops-analyzers wrapper MERGED (its last call is now `(register-228-scan-analyzers)`).
+  src/autodiff.lisp: the five VJPs + the eval-when.  src/codegen.lisp: *warp-collective-operator-names*.
+  src/macros.lisp: *ad-versioned-reductions*.  tests/run-specs.lisp: %vad-elem-bytes-of-type (from the
+  spec-runner overlay).  All four overlays are now empty.
+- **Proof.**  IR corpus 2753 jobs (1934 .ll, 303 .ptx, 3100 SPIR-V text) and hoist corpus 357: byte-identical
+  to the last overlay build (probes already stripped), bar ONE before-side "Access is denied" llvm-spirv
+  temp-file flake (087/02-get-local-id -ad; the after side compiled it).  gen-specials proclaimed the five
+  228 specials; the rebuilt corpus (after2) is identical again.  Build warnings: 3752 lines -> 3; no new
+  warning text.
+- **Regenerated:** reference.md, call_graph.md, globals_matrix*.csv, specials.lisp, chapters,
+  ideal_001_status.csv (unchanged, 84.0%).
+
+### Final runs on the folded build (2026-12-28)
+
+- **Local (BMG):**
+  - unit 398/0, negative 574/574;
+  - 228-scan 92/92 default, 92/92 --differentiate (gradients unchanged), 92/92 --single-pass;
+  - 175 / 176 / 177 / 178 / 212 green, 175 and 177 also under --differentiate.
+- **H100 (pod i4yj0dg8vkjhsq, 16 min, about $1.17, confirmed terminated):**
+  - CUDA metal 228-scan 92/92;
+  - --differentiate 77/92, the same 15 BMG-pinned VADs as before; the CUDA VADs are 30 / 43 / 1 / 1.
+- **Benchmark at the final defaults, BAD 0 on both GPUs:** benchmarks/scan/results/h100-2026-12-28-final,
+  bmg-2026-12-28-final, written up in benchmarks/REPORT-scan.md.  H100 2^24:
+
+  | workload | Crisp | CUB |
+  |---|---|---|
+  | scan f32 | 89.5 | 65.2 |
+  | CSR giant (:flat) | 169.8 | 4768 |
+  | CSR power law (:flat) | 169.1 | 213 |
+  | CSR uniform32 (:auto, now :thread) | 76.1 (was 109.8) | 772 |
+  | flags | 96-111, 219 at uniform1 | 79-127 |
+
+  :flat at V = 8 is faster than at 16 on powerlaw (257 -> 169).
+- **The cost of (A), measured:** with the (64 1024) thresholds, giant (average 6) goes to :thread, and
+  :auto takes 193 ms on the H100 (35.5 under the old (4 1024), which sent it to :warp) and 332 ms on the
+  BMG.  Both are the documented "skew needs :flat" case; the docs quote the 193 ms.  This makes follow-up
+  (C) more valuable, not (A) wrong: under either threshold, skewed data on :auto is two orders of
+  magnitude off :flat.
+- **BMG crossover differs:** :thread is still the BMG's best at averages 128 / 256 / 1000 (162 / 165 / 195
+  against :auto's :warp 227 / 208 / 199).  Logged as a follow-up (per-backend thresholds), not changed.
+
+### Follow-ups (not done in 228)
+
+1. **Single-pass scan-vec** (keep the chunk in registers across the look-back): 3N -> 2N traffic, the 1.37x to
+   CUB at 2^24.
+2. **:auto skew check (option C):** S+1 offset reads and a grid max per launch, to let :auto choose :flat.
+3. **Per-backend :auto thresholds:** on the BMG, :thread up to about 1000.
+4. **Small-N latency:** at 2^20 the scan is 22 us against CUB's 12.3; the look-back chain costs about 85 ns
+   per workgroup.
+5. **Flags at uniform1:** 1.7x CUB, and torch's index_add_ (190 us) beats it.
+6. **BUG 217:** the SLP decision for SPIR-V, and the BUG 120 re-test.
+7. **64-bit elements** for :flat, scan-vec and the flags forms (the look-back word).
+8. **A refusal for scan-vec in a loop** (the second trip can race; nothing refuses it yet).
+9. **BUG 216:** scratch-built offsets under --differentiate.
+10. **An Intel contender** in benchmarks/scan (oneDPL through Docker).

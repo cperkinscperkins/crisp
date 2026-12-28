@@ -156,6 +156,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - (REGISTER-195-ATOMIC-ACCESS-ANALYZERS)  analysis/ops.lisp
 - - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
 - - - - - - - - - (REGISTER-BOOL-ANALYZERS)  analysis/ops.lisp
+- - - - - - - - - (REGISTER-228-SCAN-ANALYZERS)  analysis/ops.lisp
 - - - - - - - - (REGISTER-CONTROL-ANALYZERS)  analysis/control.lisp
 - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
 - - - - - - - - - (REGISTER-LOOP-VARIANT-ANALYZERS)  analysis/control.lisp
@@ -2117,8 +2118,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (%089-FIND-KERNEL METACRISP-PATH)  metadata-val.lisp
 
-- (%175-APPLY-BINOP FN A B)  analysis/ops.lisp
-
 - (%175-APPLY-UNOP FN A)  analysis/ops.lisp
 
 - (%175-VJP-ATOMIC-BINOP FORM CTX)  autodiff.lisp
@@ -2585,61 +2584,96 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (%227-UNQUOTE-SET-TO DECL)  analysis/core.lisp
 
-- (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
-- - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
-- - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
-
-- (%AD-REPLAY-SCALAR-WRITE-TARGETS FORM)  autodiff.lisp
-- - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp
-
-- (%ANALYZE-ATOMIC-BINOP! EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- (%228-ANALYZE-OFFSETS-FROM-FLAGS EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-OFFSETS-FROM-FLAGS-FORM EXPR)  analysis/ops.lisp
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp
+- - (%228-OFFSETS-FROM-FLAGS-CHECK-TYPES NORM ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - (%228-FLAGS-CHECK-FLAGS-AND-COUNT WHO FLAGS COUNT ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - - (%228-FLAGS-CHECK-VECTOR WHO V WHAT ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - - - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp
+- - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
+- - - - - - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp [RECURSION]
+- - - - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - - (%CRISP-CELL-PARAM-TYPE-P PD-TYPE)  autodiff.lisp [See above]
+- - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - (%228-FLAGS-CHECK-VECTOR WHO V WHAT ENV CONTEXT LOCATION)  analysis/ops.lisp [See above]
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
-- - (%ATOMIC-BINOP-EXPAND EXPR)  analysis/ops.lisp
-- - - (%ATOMIC-BINOP-PARTS EXPR)  analysis/ops.lisp [See above]
-- - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp
-- - - - (WHEN-THREAD-IS IDS &BODY BODY)  macros.lisp
-- - - - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp
-- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp
-- - - - - - (%227-NAMES-A-CALL-P X)  macros.lisp
-- - - - (R-T-ASSERT TEST &REST ARGS)  macros.lisp
+- - (%228-FLAGS-EXPAND KIND FN VALS FLAGS IDENTITY OUT COUNT)  analysis/ops.lisp
+- - - (%228-SEG-COMBINE FN LC LV RC RV)  analysis/ops.lisp
+- - - (ORDERED-WORKGROUP-ID)  macros.lisp
+- - - (COMPILER-NO-OP)  macros.lisp
 
-- (%ANALYZE-ATOMIC-CAS-OK!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - (ANALYZE-ATOMIC-CAS!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
-
-- (%ANALYZE-ATOMIC-OP! EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
-- - (%ATOMIC-OP-EXPAND EXPR)  analysis/ops.lisp
-- - - (%ATOMIC-OP-PARTS EXPR)  analysis/ops.lisp
-- - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp [See above]
-
-- (%ANALYZE-CHECK-REDUCE-VEC-ELEMENT EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
-- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
-- - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp
-- - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
-- - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
-- - - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp [RECURSION]
-- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-
-- (%ANALYZE-CHECK-REDUCTION-IDENTITY EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - (%CHECK-IDENTITY-MATCHES-VARIABLE OP-NAME VAR IDENTITY ELEM-TYPE ENV CONTEXT LOCATION)  analysis/ops.lisp
-- - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
-- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- (%228-ANALYZE-REDUCE-SEGMENTS EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-REDUCE-SEGMENTS-FORM EXPR)  analysis/ops.lisp
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - - (%228-SCAN-VEC-BOOL V KEY)  analysis/ops.lisp
+- - - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (%228-REDUCE-SEGMENTS-CHECK-TYPES NORM ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-
-- (%ANALYZE-DOTIMES-CORE EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
+- - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp [See above]
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
 - - (CALCULATE-UNIFORMITY-STATE NODE ENV)  analysis/core.lisp [See above]
-- - (%UNIFORMITY-JOIN STATES)  analysis/core.lisp [See above]
-- - (%194-CALL-IN-SCOPE UNIFORMITY REASON THUNK)  analysis/control.lisp
-- - - (%194-LEVEL U)  analysis/core.lisp
-- - - (%194-MEET A B)  analysis/core.lisp
-- - - - (%194-LEVEL U)  analysis/core.lisp [See above]
-- - (ANALYZE-BODY-EXPRESSIONS BODY-LIST ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (%228-REDUCE-SEGMENTS-EXPAND NORM)  analysis/ops.lisp
+- - - (COMPILER-NO-OP)  macros.lisp [See above]
 
-- (%ANALYZE-GRID-REDUCE-ATOMIC EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- (%228-ANALYZE-REDUCE-SEGMENTS-BY-FLAGS EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-REDUCE-SEGMENTS-BY-FLAGS-FORM EXPR)  analysis/ops.lisp
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - - (%228-SCAN-VEC-BOOL V KEY)  analysis/ops.lisp [See above]
+- - (%228-REDUCE-SEGMENTS-BY-FLAGS-CHECK-TYPES NORM ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - (%228-FLAGS-CHECK-FLAGS-AND-COUNT WHO FLAGS COUNT ENV CONTEXT LOCATION)  analysis/ops.lisp [See above]
+- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - (%228-FLAGS-CHECK-VECTOR WHO V WHAT ENV CONTEXT LOCATION)  analysis/ops.lisp [See above]
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%228-REDUCE-SEGMENTS-BY-FLAGS-EXPAND NORM)  analysis/ops.lisp
+- - - (%228-FLAGS-EXPAND KIND FN VALS FLAGS IDENTITY OUT COUNT)  analysis/ops.lisp [See above]
+
+- (%228-ANALYZE-SCAN-VEC EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-SCAN-VEC-FORM EXPR)  analysis/ops.lisp
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (%228-SCAN-VEC-CHECK-TYPES NORM ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp [See above]
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%228-SCAN-VEC-EXPAND NORM)  analysis/ops.lisp
+- - - (%175-APPLY-BINOP FN A B)  analysis/ops.lisp
+- - - (ORDERED-WORKGROUP-ID)  macros.lisp [See above]
+- - - (COMPILER-NO-OP)  macros.lisp [See above]
+
+- (%228-ANALYZE-SCAN-WARP EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-SCAN-FORM EXPR)  analysis/ops.lisp
+- - - (%228-SCAN-KEYS OP)  analysis/ops.lisp
+- - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%228-SCAN-WARP-EXPAND EXPR)  analysis/ops.lisp
+- - - (COMPILER-NO-OP)  macros.lisp [See above]
+- - (%228-MARK-TOTAL-UNIFORMITY NORM ENV LEVEL)  analysis/ops.lisp
+- - - (FIND-VARIABLE-IN-ENV NAME ENV)  analysis/core.lisp [See above]
+
+- (%228-ANALYZE-SCAN-WORKGROUP EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%228-NORMALIZE-SCAN-FORM EXPR)  analysis/ops.lisp [See above]
 - - (%ANALYZE-REDUCTION-MAYBE-IMPLICIT EXPR ENV CONTEXT LOCATION EXPANDER)  analysis/ops.lisp
 - - - (%REDUCTION-CALL-SHAPE FORM)  analysis/ops.lisp [See above]
 - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
@@ -2652,13 +2686,16 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
 - - - - - (%SCAN-TYPE-BY-NAME NAME)  analysis/ops.lisp
 - - - - - (%IDENTITY-SCAN-TYPE FORM)  analysis/ops.lisp [RECURSION]
-- - - - (%CHECK-IDENTITY-MATCHES-VARIABLE OP-NAME VAR IDENTITY ELEM-TYPE ENV CONTEXT LOCATION)  analysis/ops.lisp [See above]
+- - - - (%CHECK-IDENTITY-MATCHES-VARIABLE OP-NAME VAR IDENTITY ELEM-TYPE ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - - - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
 - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp
 - - - - (%IMPLICIT-SCRATCH-ALLOC-FORM KEY ELEM-TYPE)  analysis/ops.lisp
 - - - - (WHEN-THREAD-IN-WARP-IS LANE &BODY BODY)  macros.lisp
 - - - - - (%227-WARP-LANE-ID LANE)  macros.lisp
-- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
-- - - - (COMPILER-NO-OP)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp
+- - - - (COMPILER-NO-OP)  macros.lisp [See above]
 - - - (%FUSED-REDUCE-WORKGROUP-DEPENDENT-FORM EXPR &OPTIONAL ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - - - (%DEPENDENT-REDUCTION-VALIDATE FORM)  analysis/ops.lisp
 - - - - (%CLAUSE-KEY CLAUSE MIN-LEN KEY)  analysis/ops.lisp [See above]
@@ -2676,6 +2713,117 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - (%IMPLICIT-SCRATCH-SPEC OP)  analysis/ops.lisp [See above]
 - - - - (%IMPLICIT-SCRATCH-MISSING-KEYS EXPR)  analysis/ops.lisp [See above]
 - - - - (%IMPLICIT-SCRATCH-BINDING-NAME VAR KEY)  analysis/ops.lisp [See above]
+- - (%228-MARK-TOTAL-UNIFORMITY NORM ENV LEVEL)  analysis/ops.lisp [See above]
+
+- (%228-CEIL-DIV-FORM A B)  analysis/ops.lisp
+
+- (%228-FLAGS-HEAD-FORM FLAGS J)  analysis/ops.lisp
+
+- (%228-FLAGS-LOOK-BACK FN IDENTITY VALUEP)  analysis/ops.lisp
+- - (%228-SEG-COMBINE FN LC LV RC RV)  analysis/ops.lisp [See above]
+
+- (%228-FLAGS-ROUND-SCAN FN IDENTITY VALUEP EXCLUSIVEP)  analysis/ops.lisp
+- - (%228-SEG-COMBINE FN LC LV RC RV)  analysis/ops.lisp [See above]
+
+- (%228-FLAGS-WARP-AND-WORKGROUP-SCAN FN IDENTITY VALUEP)  analysis/ops.lisp
+- - (%228-SEG-COMBINE FN LC LV RC RV)  analysis/ops.lisp [See above]
+- - (WHEN-THREAD-IN-WARP-IS LANE &BODY BODY)  macros.lisp [See above]
+
+- (%228-FLAT-SEARCH-FORM OFFSETS LO HI D RESULT)  analysis/ops.lisp
+
+- (%228-INT-LITERAL N SUFFIX)  analysis/ops.lisp
+
+- (%228-LOOK-BACK-WORKGROUP-FORM FN TOTAL IDENTITY TILE LID)  analysis/ops.lisp
+
+- (%228-SCAN-WORKGROUP-EXPAND EXPR)  analysis/ops.lisp
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+- - (WHEN-THREAD-IN-WARP-IS LANE &BODY BODY)  macros.lisp [See above]
+- - (COMPILER-NO-OP)  macros.lisp [See above]
+
+- (%228-SEGMENT-BOUNDS-BINDINGS OFFSETS S WARP-BROADCAST-P)  analysis/ops.lisp
+
+- (%228-SEGMENT-ROUND-FORM FN VALS IDENTITY BASE-FORM END ACC)  analysis/ops.lisp
+
+- (%228-SEGMENTS-BROADCAST-FORM SRC OFFSETS DST)  analysis/ops.lisp
+
+- (%228-SEGMENTS-FLAT-FORM FN VALS OFFSETS IDENTITY OUT)  analysis/ops.lisp
+- - (%228-SEG-COMBINE FN LC LV RC RV)  analysis/ops.lisp [See above]
+- - (ORDERED-WORKGROUP-ID)  macros.lisp [See above]
+
+- (%228-SEGMENTS-THREAD-FORM FN VALS OFFSETS IDENTITY OUT)  analysis/ops.lisp
+
+- (%228-SEGMENTS-WARP-FORM FN VALS OFFSETS IDENTITY OUT)  analysis/ops.lisp
+
+- (%228-SEGMENTS-WORKGROUP-FORM FN VALS OFFSETS IDENTITY OUT)  analysis/ops.lisp
+
+- (%228-VJP-OFFSETS-FROM-FLAGS FORM CTX)  autodiff.lisp
+
+- (%228-VJP-REDUCE-SEGMENTS FORM CTX)  autodiff.lisp
+- - (%228-NORMALIZE-REDUCE-SEGMENTS-FORM EXPR)  analysis/ops.lisp [See above]
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+
+- (%228-VJP-REDUCE-SEGMENTS-BY-FLAGS FORM CTX)  autodiff.lisp
+- - (%228-NORMALIZE-REDUCE-SEGMENTS-BY-FLAGS-FORM EXPR)  analysis/ops.lisp [See above]
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+
+- (%228-VJP-SCAN FORM CTX)  autodiff.lisp
+- - (%228-NORMALIZE-SCAN-FORM EXPR)  analysis/ops.lisp [See above]
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+
+- (%228-VJP-SCAN-VEC FORM CTX)  autodiff.lisp
+- - (%228-NORMALIZE-SCAN-VEC-FORM EXPR)  analysis/ops.lisp [See above]
+- - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+
+- (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
+- - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
+- - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
+
+- (%AD-REPLAY-SCALAR-WRITE-TARGETS FORM)  autodiff.lisp
+- - (%AD-REPLAY-OP-NAME-P FORM NAME)  autodiff.lisp
+
+- (%ANALYZE-ATOMIC-BINOP! EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%ATOMIC-BINOP-EXPAND EXPR)  analysis/ops.lisp
+- - - (%ATOMIC-BINOP-PARTS EXPR)  analysis/ops.lisp [See above]
+- - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp
+- - - - (WHEN-THREAD-IS IDS &BODY BODY)  macros.lisp
+- - - - - (%227-ELECTION-IDS FORM-NAME IDS BODY)  macros.lisp
+- - - - - - (%227-FAIL CONTROL &REST ARGS)  macros.lisp [See above]
+- - - - - - (%227-NAMES-A-CALL-P X)  macros.lisp
+- - - - (R-T-ASSERT TEST &REST ARGS)  macros.lisp
+
+- (%ANALYZE-ATOMIC-CAS-OK!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (ANALYZE-ATOMIC-CAS!-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+
+- (%ANALYZE-ATOMIC-OP! EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%ATOMIC-OP-EXPAND EXPR)  analysis/ops.lisp
+- - - (%ATOMIC-OP-PARTS EXPR)  analysis/ops.lisp
+- - - (R-T-ASSERT-0 TEST &REST ARGS)  macros.lisp [See above]
+
+- (%ANALYZE-CHECK-REDUCE-VEC-ELEMENT EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (%GET-TENSOR-ARITY TYPE)  analysis/structs.lisp [See above]
+- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+
+- (%ANALYZE-CHECK-REDUCTION-IDENTITY EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%CHECK-IDENTITY-MATCHES-VARIABLE OP-NAME VAR IDENTITY ELEM-TYPE ENV CONTEXT LOCATION)  analysis/ops.lisp [See above]
+
+- (%ANALYZE-DOTIMES-CORE EXPR ENV CONTEXT LOCATION)  analysis/control.lisp
+- - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+- - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
+- - (CALCULATE-UNIFORMITY-STATE NODE ENV)  analysis/core.lisp [See above]
+- - (%UNIFORMITY-JOIN STATES)  analysis/core.lisp [See above]
+- - (%194-CALL-IN-SCOPE UNIFORMITY REASON THUNK)  analysis/control.lisp
+- - - (%194-LEVEL U)  analysis/core.lisp
+- - - (%194-MEET A B)  analysis/core.lisp
+- - - - (%194-LEVEL U)  analysis/core.lisp [See above]
+- - (ANALYZE-BODY-EXPRESSIONS BODY-LIST ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+
+- (%ANALYZE-GRID-REDUCE-ATOMIC EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
+- - (%ANALYZE-REDUCTION-MAYBE-IMPLICIT EXPR ENV CONTEXT LOCATION EXPANDER)  analysis/ops.lisp [See above]
 
 - (%ANALYZE-GRID-REDUCE-CAS EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - (%ANALYZE-REDUCTION-MAYBE-IMPLICIT EXPR ENV CONTEXT LOCATION EXPANDER)  analysis/ops.lisp [See above]
@@ -4956,8 +5104,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (MARSHALL-VECTOR TYPE-ALIAS BYTE-SIZE PTR OFF_0 STR_0 EXT_0 LENGTH)  macros.lisp
 - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [See above]
 - - (%MARSHALL-TENSOR TYPE-ALIAS BYTE-SIZE PTR &REST FLAT-ARGS)  macros.lisp [See above]
-
-- (ORDERED-WORKGROUP-ID)  macros.lisp
 
 - (PARSE-STRUCT-MEMBER-SPEC SPEC)  structs.lisp
 

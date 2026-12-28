@@ -1773,6 +1773,10 @@ def render_index(data: dict, provenance: dict) -> List[str]:
          "| fno | [REPORT-fno.md](REPORT-fno.md) | an FNO-1d layer (1-D Burgers shape) built on the in-kernel, "
          "differentiable `fft!`: the whole layer vs PyTorch, and `fft!` vs cuFFT; written by hand from "
          "verified fixture runs (not generated) |",
+         # Endeavour 228: hand-written from benchmarks/scan/run.py runs, not generated from benchmarks/results/
+         "| scan | [REPORT-scan.md](REPORT-scan.md) | whole-vector scans and segmented reductions (CSR offsets and "
+         "head flags, seven segment distributions) vs CUB, PyTorch and torch_scatter; written by hand from "
+         "verified runs of scan/run.py (not generated) |",
          ""]
     L.append("## Devices\n")
     L.append("| device | data captured | Crisp commit | environment | hardware profile |")

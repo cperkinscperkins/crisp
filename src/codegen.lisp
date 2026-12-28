@@ -8596,11 +8596,14 @@ become `load atomic` / `store atomic`, built by %195-build-atomic-load / -store,
 (defparameter *warp-collective-operator-names*
   '("SHUFFLE" "SHUFFLE-UP" "SHUFFLE-DOWN" "SHUFFLE-XOR"
     "REDUCE-WARP" "REDUCE-WORKGROUP"
-    "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?")
+    "WARP-BALLOT" "WARP-ANY?" "WARP-ALL?"
+    "SCAN-WARP" "SCAN-WORKGROUP" "SCAN-VEC" "REDUCE-SEGMENTS"
+    "OFFSETS-FROM-FLAGS" "REDUCE-SEGMENTS-BY-FLAGS")
   "Operators whose correctness depends on the warp width the kernel actually runs at.
    reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a
    user writes, and listing them means the scan works whether or not they have been expanded.
-   Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.")
+   Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.
+   Endeavour 228: scan-warp / scan-workgroup / scan-vec / reduce-segments / the flags forms.")
 
 (defun %175-uses-warp-collective-p (x)
   "Syntactic: does X mention a warp collective anywhere?  Walks car and cdr separately so a

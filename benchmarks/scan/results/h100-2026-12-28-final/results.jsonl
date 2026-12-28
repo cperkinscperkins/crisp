@@ -1,0 +1,1038 @@
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 19, "groups": 132, "local": 256, "us": 16.624000000000002, "ok": true, "time": 1798449224}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 19, "groups": 264, "local": 256, "us": 17.04, "ok": true, "time": 1798449225}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 19, "groups": 528, "local": 256, "us": 19.408, "ok": true, "time": 1798449225}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 19, "groups": 1056, "local": 256, "us": 24.832, "ok": true, "time": 1798449226}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 19, "groups": 2112, "local": 256, "us": 37.152, "ok": true, "time": 1798449227}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 20, "groups": 132, "local": 256, "us": 21.952, "ok": true, "time": 1798449227}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 20, "groups": 264, "local": 256, "us": 22.4, "ok": true, "time": 1798449228}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 20, "groups": 528, "local": 256, "us": 23.92, "ok": true, "time": 1798449228}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 20, "groups": 1056, "local": 256, "us": 29.248, "ok": true, "time": 1798449229}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 20, "groups": 2112, "local": 256, "us": 42.048, "ok": true, "time": 1798449229}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 24, "groups": 132, "local": 256, "us": 178.816, "ok": true, "time": 1798449230}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 24, "groups": 264, "local": 256, "us": 118.88, "ok": true, "time": 1798449231}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 24, "groups": 528, "local": 256, "us": 97.00800000000001, "ok": true, "time": 1798449232}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 24, "groups": 1056, "local": 256, "us": 96.208, "ok": true, "time": 1798449233}
+{"contender": "crisp", "variant": "scan_f", "workload": "scan_f32", "dist": null, "log2n": 24, "groups": 2112, "local": 256, "us": 89.536, "ok": true, "time": 1798449234}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "groups": 132, "local": 256, "us": 16.832, "ok": true, "time": 1798449235}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "groups": 264, "local": 256, "us": 17.424, "ok": true, "time": 1798449236}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "groups": 528, "local": 256, "us": 18.991999999999997, "ok": true, "time": 1798449236}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "groups": 1056, "local": 256, "us": 23.392, "ok": true, "time": 1798449237}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "groups": 2112, "local": 256, "us": 34.544, "ok": true, "time": 1798449237}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "groups": 132, "local": 256, "us": 21.616, "ok": true, "time": 1798449238}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "groups": 264, "local": 256, "us": 22.159999999999997, "ok": true, "time": 1798449238}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "groups": 528, "local": 256, "us": 24.016, "ok": true, "time": 1798449239}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "groups": 1056, "local": 256, "us": 28.256, "ok": true, "time": 1798449240}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "groups": 2112, "local": 256, "us": 39.792, "ok": true, "time": 1798449240}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "groups": 132, "local": 256, "us": 180.784, "ok": true, "time": 1798449241}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "groups": 264, "local": 256, "us": 120.68799999999999, "ok": true, "time": 1798449242}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "groups": 528, "local": 256, "us": 96.928, "ok": true, "time": 1798449243}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "groups": 1056, "local": 256, "us": 97.584, "ok": true, "time": 1798449244}
+{"contender": "crisp", "variant": "scan_ux", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "groups": 2112, "local": 256, "us": 88.608, "ok": true, "time": 1798449245}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 19, "groups": 132, "local": 256, "us": 18.0, "ok": true, "time": 1798449246}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 19, "groups": 264, "local": 256, "us": 17.76, "ok": true, "time": 1798449246}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 19, "groups": 528, "local": 256, "us": 20.368000000000002, "ok": true, "time": 1798449247}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 19, "groups": 1056, "local": 256, "us": 24.592, "ok": true, "time": 1798449248}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 19, "groups": 2112, "local": 256, "us": 36.08, "ok": true, "time": 1798449248}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 20, "groups": 132, "local": 256, "us": 22.671999999999997, "ok": true, "time": 1798449249}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 20, "groups": 264, "local": 256, "us": 23.008, "ok": true, "time": 1798449249}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 20, "groups": 528, "local": 256, "us": 25.088, "ok": true, "time": 1798449250}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 20, "groups": 1056, "local": 256, "us": 29.072000000000003, "ok": true, "time": 1798449250}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 20, "groups": 2112, "local": 256, "us": 40.768, "ok": true, "time": 1798449251}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 24, "groups": 132, "local": 256, "us": 184.752, "ok": true, "time": 1798449252}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 24, "groups": 264, "local": 256, "us": 121.29599999999999, "ok": true, "time": 1798449253}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 24, "groups": 528, "local": 256, "us": 99.328, "ok": true, "time": 1798449254}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 24, "groups": 1056, "local": 256, "us": 100.19200000000001, "ok": true, "time": 1798449255}
+{"contender": "crisp", "variant": "scan_lnz", "workload": "scan_lnz_excl", "dist": null, "log2n": 24, "groups": 2112, "local": 256, "us": 92.80000000000001, "ok": true, "time": 1798449256}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 19, "groups": 132, "local": 256, "us": 18.64, "ok": true, "time": 1798449256}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 19, "groups": 264, "local": 256, "us": 18.912, "ok": true, "time": 1798449257}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 19, "groups": 528, "local": 256, "us": 20.48, "ok": true, "time": 1798449258}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 19, "groups": 1056, "local": 256, "us": 24.864, "ok": true, "time": 1798449258}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 19, "groups": 2112, "local": 256, "us": 36.896, "ok": true, "time": 1798449259}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 20, "groups": 132, "local": 256, "us": 23.104, "ok": true, "time": 1798449259}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 20, "groups": 264, "local": 256, "us": 23.664, "ok": true, "time": 1798449260}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 20, "groups": 528, "local": 256, "us": 25.04, "ok": true, "time": 1798449260}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 20, "groups": 1056, "local": 256, "us": 29.728, "ok": true, "time": 1798449261}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 20, "groups": 2112, "local": 256, "us": 42.128, "ok": true, "time": 1798449262}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 24, "groups": 132, "local": 256, "us": 186.064, "ok": true, "time": 1798449263}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 24, "groups": 264, "local": 256, "us": 122.49600000000001, "ok": true, "time": 1798449264}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 24, "groups": 528, "local": 256, "us": 100.56, "ok": true, "time": 1798449264}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 24, "groups": 1056, "local": 256, "us": 102.70400000000001, "ok": true, "time": 1798449265}
+{"contender": "crisp", "variant": "scan_lnzr", "workload": "scan_lnz_rev", "dist": null, "log2n": 24, "groups": 2112, "local": 256, "us": 93.952, "ok": true, "time": 1798449266}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 20.928, "ok": true, "time": 1798449267}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 14.416, "ok": true, "time": 1798449268}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 11.6, "ok": true, "time": 1798449268}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 11.472, "ok": true, "time": 1798449269}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 11.648, "ok": true, "time": 1798449269}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 14.688, "ok": true, "time": 1798449270}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 18.944, "ok": true, "time": 1798449270}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 18.88, "ok": true, "time": 1798449271}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 18.96, "ok": true, "time": 1798449271}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 19.216, "ok": true, "time": 1798449272}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 22.144, "ok": true, "time": 1798449273}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 22.144, "ok": true, "time": 1798449273}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 22.304, "ok": true, "time": 1798449274}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 22.336, "ok": true, "time": 1798449274}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 22.543999999999997, "ok": true, "time": 1798449275}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 38.592, "ok": true, "time": 1798449275}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 38.592, "ok": true, "time": 1798449276}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 38.656, "ok": true, "time": 1798449276}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 38.752, "ok": true, "time": 1798449277}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 38.944, "ok": true, "time": 1798449277}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 62.096000000000004, "ok": true, "time": 1798449278}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 61.968, "ok": true, "time": 1798449278}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 62.064, "ok": true, "time": 1798449279}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 62.176, "ok": true, "time": 1798449279}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 62.432, "ok": true, "time": 1798449280}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 1068.08, "ok": true, "time": 1798449281}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 1068.1100000000001, "ok": true, "time": 1798449281}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 1068.095, "ok": true, "time": 1798449282}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 1068.22, "ok": true, "time": 1798449282}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 1084.48, "ok": true, "time": 1798449283}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 9966.400000000001, "ok": true, "time": 1798449284}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 9965.76, "ok": true, "time": 1798449284}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 10449.5, "ok": true, "time": 1798449285}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 10449.2, "ok": true, "time": 1798449286}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 10024.325, "ok": true, "time": 1798449287}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 26.368, "ok": true, "time": 1798449287}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 19.088, "ok": true, "time": 1798449288}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 16.688000000000002, "ok": true, "time": 1798449289}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 16.0, "ok": true, "time": 1798449289}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 16.464, "ok": true, "time": 1798449290}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 14.896, "ok": true, "time": 1798449290}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 18.592, "ok": true, "time": 1798449291}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 19.552, "ok": true, "time": 1798449291}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 19.264, "ok": true, "time": 1798449292}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 19.152, "ok": true, "time": 1798449292}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 22.144, "ok": true, "time": 1798449293}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 22.176, "ok": true, "time": 1798449293}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 22.336, "ok": true, "time": 1798449294}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 22.368, "ok": true, "time": 1798449295}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 22.56, "ok": true, "time": 1798449295}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 38.576, "ok": true, "time": 1798449296}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 38.64, "ok": true, "time": 1798449296}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 38.592, "ok": true, "time": 1798449297}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 38.736000000000004, "ok": true, "time": 1798449297}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 38.896, "ok": true, "time": 1798449298}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 62.08, "ok": true, "time": 1798449298}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 62.064, "ok": true, "time": 1798449299}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 62.096000000000004, "ok": true, "time": 1798449299}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 62.176, "ok": true, "time": 1798449300}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 62.352000000000004, "ok": true, "time": 1798449300}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 1068.065, "ok": true, "time": 1798449301}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 1068.19, "ok": true, "time": 1798449302}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 1068.13, "ok": true, "time": 1798449303}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 1068.1799999999998, "ok": true, "time": 1798449303}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 1084.67, "ok": true, "time": 1798449304}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 10574.0, "ok": true, "time": 1798449305}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 10573.6, "ok": true, "time": 1798449306}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 11445.75, "ok": true, "time": 1798449306}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 11444.9, "ok": true, "time": 1798449307}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 10898.75, "ok": true, "time": 1798449309}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 466.11199999999997, "ok": true, "time": 1798449310}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 252.832, "ok": true, "time": 1798449311}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 142.91199999999998, "ok": true, "time": 1798449312}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 96.336, "ok": true, "time": 1798449313}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 99.184, "ok": true, "time": 1798449314}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 84.864, "ok": true, "time": 1798449315}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 83.888, "ok": true, "time": 1798449316}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 83.872, "ok": true, "time": 1798449316}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 82.496, "ok": true, "time": 1798449317}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 80.416, "ok": true, "time": 1798449317}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 82.112, "ok": true, "time": 1798449318}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 75.12, "ok": true, "time": 1798449319}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 81.536, "ok": true, "time": 1798449319}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 114.352, "ok": true, "time": 1798449320}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 111.26400000000001, "ok": true, "time": 1798449320}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 78.736, "ok": true, "time": 1798449321}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 78.432, "ok": true, "time": 1798449322}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 111.28, "ok": true, "time": 1798449322}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 111.104, "ok": true, "time": 1798449323}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 111.56800000000001, "ok": true, "time": 1798449323}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 96.4, "ok": true, "time": 1798449324}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 96.144, "ok": true, "time": 1798449324}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 96.064, "ok": true, "time": 1798449325}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 96.192, "ok": true, "time": 1798449326}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 96.368, "ok": true, "time": 1798449326}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 3895.325, "ok": true, "time": 1798449327}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 3701.1400000000003, "ok": true, "time": 1798449327}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 2272.77, "ok": true, "time": 1798449328}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 2323.6800000000003, "ok": true, "time": 1798449329}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 2261.33, "ok": true, "time": 1798449329}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 280641.5, "ok": true, "time": 1798449337}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 280602.0, "ok": true, "time": 1798449344}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 280083.5, "ok": true, "time": 1798449352}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 280079.0, "ok": true, "time": 1798449359}
+{"contender": "crisp", "variant": "seg_thread", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 281097.0, "ok": true, "time": 1798449366}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 563.872, "ok": true, "time": 1798449367}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 293.376, "ok": true, "time": 1798449368}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 171.536, "ok": true, "time": 1798449368}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 159.00799999999998, "ok": true, "time": 1798449369}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 140.848, "ok": true, "time": 1798449369}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 27.695999999999998, "ok": true, "time": 1798449370}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 19.311999999999998, "ok": true, "time": 1798449370}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 15.2, "ok": true, "time": 1798449371}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 15.424, "ok": true, "time": 1798449372}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 15.36, "ok": true, "time": 1798449372}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 9.984, "ok": true, "time": 1798449373}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 7.84, "ok": true, "time": 1798449373}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 7.168, "ok": true, "time": 1798449374}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 7.168, "ok": true, "time": 1798449374}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 7.936, "ok": true, "time": 1798449375}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 8.96, "ok": true, "time": 1798449375}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 7.296, "ok": true, "time": 1798449376}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 6.896, "ok": true, "time": 1798449376}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 7.392, "ok": true, "time": 1798449377}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 7.744, "ok": true, "time": 1798449377}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 8.192, "ok": true, "time": 1798449378}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 8.288, "ok": true, "time": 1798449378}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 8.336, "ok": true, "time": 1798449379}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 8.496, "ok": true, "time": 1798449380}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 8.752, "ok": true, "time": 1798449380}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 178.88, "ok": true, "time": 1798449381}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 175.50400000000002, "ok": true, "time": 1798449381}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 175.488, "ok": true, "time": 1798449382}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 174.784, "ok": true, "time": 1798449382}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 174.608, "ok": true, "time": 1798449383}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 1312.93, "ok": true, "time": 1798449383}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 1290.225, "ok": true, "time": 1798449384}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 1269.935, "ok": true, "time": 1798449384}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 1267.33, "ok": true, "time": 1798449385}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 1259.6, "ok": true, "time": 1798449386}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 595.552, "ok": true, "time": 1798449386}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 312.432, "ok": true, "time": 1798449387}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 184.16, "ok": true, "time": 1798449387}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 170.976, "ok": true, "time": 1798449388}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 152.256, "ok": true, "time": 1798449389}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 28.448, "ok": true, "time": 1798449389}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 19.808, "ok": true, "time": 1798449390}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 15.808, "ok": true, "time": 1798449390}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 15.696, "ok": true, "time": 1798449391}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 15.552, "ok": true, "time": 1798449391}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 10.016, "ok": true, "time": 1798449392}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 7.84, "ok": true, "time": 1798449392}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 7.168, "ok": true, "time": 1798449393}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 7.168, "ok": true, "time": 1798449393}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 7.952, "ok": true, "time": 1798449394}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 8.928, "ok": true, "time": 1798449395}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 7.344, "ok": true, "time": 1798449395}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 6.896, "ok": true, "time": 1798449396}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 7.44, "ok": true, "time": 1798449396}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 7.808, "ok": true, "time": 1798449397}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 8.096, "ok": true, "time": 1798449397}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 8.32, "ok": true, "time": 1798449398}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 8.288, "ok": true, "time": 1798449398}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 8.496, "ok": true, "time": 1798449399}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 8.672, "ok": true, "time": 1798449399}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 179.36, "ok": true, "time": 1798449400}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 175.68, "ok": true, "time": 1798449400}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 175.44, "ok": true, "time": 1798449401}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 174.72, "ok": true, "time": 1798449402}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 174.144, "ok": true, "time": 1798449402}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 1380.5900000000001, "ok": true, "time": 1798449403}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 1346.78, "ok": true, "time": 1798449403}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 1325.12, "ok": true, "time": 1798449404}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 1313.89, "ok": true, "time": 1798449404}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 1297.5349999999999, "ok": true, "time": 1798449405}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 14966.75, "ok": true, "time": 1798449406}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 7567.905000000001, "ok": true, "time": 1798449408}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 3887.935, "ok": true, "time": 1798449409}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 2448.255, "ok": true, "time": 1798449410}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 2399.54, "ok": true, "time": 1798449411}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 496.784, "ok": true, "time": 1798449411}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 259.08799999999997, "ok": true, "time": 1798449412}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 142.64, "ok": true, "time": 1798449412}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 95.664, "ok": true, "time": 1798449413}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 96.08, "ok": true, "time": 1798449414}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 134.144, "ok": true, "time": 1798449414}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 72.432, "ok": true, "time": 1798449415}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 42.16, "ok": true, "time": 1798449415}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 32.111999999999995, "ok": true, "time": 1798449416}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 38.544, "ok": true, "time": 1798449417}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 100.336, "ok": true, "time": 1798449417}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 58.176, "ok": true, "time": 1798449418}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 38.704, "ok": true, "time": 1798449418}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 33.872, "ok": true, "time": 1798449419}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 33.343999999999994, "ok": true, "time": 1798449419}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 91.696, "ok": true, "time": 1798449420}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 55.040000000000006, "ok": true, "time": 1798449421}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 39.088, "ok": true, "time": 1798449421}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 34.816, "ok": true, "time": 1798449422}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 35.568, "ok": true, "time": 1798449422}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 782.1120000000001, "ok": true, "time": 1798449423}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 634.96, "ok": true, "time": 1798449424}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 570.768, "ok": true, "time": 1798449424}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 406.928, "ok": true, "time": 1798449425}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 399.648, "ok": true, "time": 1798449425}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 37413.899999999994, "ok": true, "time": 1798449427}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 36211.600000000006, "ok": true, "time": 1798449428}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 35624.55, "ok": true, "time": 1798449430}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 35506.7, "ok": true, "time": 1798449431}
+{"contender": "crisp", "variant": "seg_warp", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 35737.45, "ok": true, "time": 1798449433}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 6852.209999999999, "ok": true, "time": 1798449434}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 3706.6400000000003, "ok": true, "time": 1798449435}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 2475.5699999999997, "ok": true, "time": 1798449435}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 2177.04, "ok": true, "time": 1798449436}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 2024.7350000000001, "ok": true, "time": 1798449436}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 228.39999999999998, "ok": true, "time": 1798449437}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 128.07999999999998, "ok": true, "time": 1798449437}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 88.352, "ok": true, "time": 1798449438}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 79.008, "ok": true, "time": 1798449439}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 74.49600000000001, "ok": true, "time": 1798449439}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 59.952, "ok": true, "time": 1798449440}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 35.168, "ok": true, "time": 1798449440}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 25.408, "ok": true, "time": 1798449441}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 23.232, "ok": true, "time": 1798449441}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 22.4, "ok": true, "time": 1798449442}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 32.751999999999995, "ok": true, "time": 1798449442}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 20.352, "ok": true, "time": 1798449443}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 15.312, "ok": true, "time": 1798449444}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 15.104, "ok": true, "time": 1798449444}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 14.32, "ok": true, "time": 1798449445}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 12.896, "ok": true, "time": 1798449445}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 9.696, "ok": true, "time": 1798449446}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 8.368, "ok": true, "time": 1798449446}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 8.32, "ok": true, "time": 1798449447}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 8.928, "ok": true, "time": 1798449447}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 83.168, "ok": true, "time": 1798449448}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 53.664, "ok": true, "time": 1798449448}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 44.304, "ok": true, "time": 1798449449}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 43.232, "ok": true, "time": 1798449450}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 41.92, "ok": true, "time": 1798449450}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 1339.9850000000001, "ok": true, "time": 1798449451}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 817.968, "ok": true, "time": 1798449451}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 603.9839999999999, "ok": true, "time": 1798449452}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 574.016, "ok": true, "time": 1798449452}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 414.176, "ok": true, "time": 1798449453}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 7186.51, "ok": true, "time": 1798449454}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 3890.13, "ok": true, "time": 1798449454}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 2599.12, "ok": true, "time": 1798449455}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 2286.19, "ok": true, "time": 1798449456}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 2127.36, "ok": true, "time": 1798449456}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 238.928, "ok": true, "time": 1798449457}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 134.048, "ok": true, "time": 1798449457}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 92.208, "ok": true, "time": 1798449458}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 82.288, "ok": true, "time": 1798449458}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 77.68, "ok": true, "time": 1798449459}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 62.32, "ok": true, "time": 1798449459}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 36.432, "ok": true, "time": 1798449460}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 25.936, "ok": true, "time": 1798449460}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 24.288, "ok": true, "time": 1798449461}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 22.88, "ok": true, "time": 1798449462}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 34.112, "ok": true, "time": 1798449462}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 21.264000000000003, "ok": true, "time": 1798449463}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 16.064, "ok": true, "time": 1798449463}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 15.072, "ok": true, "time": 1798449464}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 15.008, "ok": true, "time": 1798449464}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 12.96, "ok": true, "time": 1798449465}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 9.664, "ok": true, "time": 1798449465}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 8.352, "ok": true, "time": 1798449466}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 8.32, "ok": true, "time": 1798449466}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 9.024, "ok": true, "time": 1798449467}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 87.296, "ok": true, "time": 1798449468}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 56.448, "ok": true, "time": 1798449468}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 46.495999999999995, "ok": true, "time": 1798449469}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 44.32, "ok": true, "time": 1798449469}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 42.976, "ok": true, "time": 1798449470}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 1319.4250000000002, "ok": true, "time": 1798449470}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 786.3520000000001, "ok": true, "time": 1798449471}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 512.864, "ok": true, "time": 1798449472}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 480.06399999999996, "ok": true, "time": 1798449472}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 379.216, "ok": true, "time": 1798449473}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 150095.0, "ok": true, "time": 1798449477}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 80046.75, "ok": true, "time": 1798449480}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 43987.05, "ok": true, "time": 1798449482}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 38406.95, "ok": true, "time": 1798449484}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 35021.15, "ok": true, "time": 1798449486}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 4858.110000000001, "ok": true, "time": 1798449487}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 2540.5950000000003, "ok": true, "time": 1798449487}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 1492.08, "ok": true, "time": 1798449488}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 1220.77, "ok": true, "time": 1798449489}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 1148.8000000000002, "ok": true, "time": 1798449489}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 1215.1550000000002, "ok": true, "time": 1798449490}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 641.952, "ok": true, "time": 1798449490}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 383.024, "ok": true, "time": 1798449491}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 307.696, "ok": true, "time": 1798449492}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 293.79200000000003, "ok": true, "time": 1798449492}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 611.152, "ok": true, "time": 1798449493}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 326.448, "ok": true, "time": 1798449493}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 196.88, "ok": true, "time": 1798449494}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 161.088, "ok": true, "time": 1798449495}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 154.224, "ok": true, "time": 1798449495}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 175.42399999999998, "ok": true, "time": 1798449496}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 97.952, "ok": true, "time": 1798449496}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 62.32, "ok": true, "time": 1798449497}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 51.664, "ok": true, "time": 1798449497}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 49.952, "ok": true, "time": 1798449498}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 1222.37, "ok": true, "time": 1798449499}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 715.9359999999999, "ok": true, "time": 1798449499}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 453.72799999999995, "ok": true, "time": 1798449500}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 380.592, "ok": true, "time": 1798449500}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 351.376, "ok": true, "time": 1798449501}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 26801.800000000003, "ok": true, "time": 1798449502}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 16527.15, "ok": true, "time": 1798449503}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 11291.900000000001, "ok": true, "time": 1798449504}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 10539.2, "ok": true, "time": 1798449505}
+{"contender": "crisp", "variant": "seg_workgroup", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 10114.55, "ok": true, "time": 1798449506}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 47.104, "ok": true, "time": 1798449507}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 38.0, "ok": true, "time": 1798449508}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 36.256, "ok": true, "time": 1798449508}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 45.647999999999996, "ok": true, "time": 1798449509}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 72.38399999999999, "ok": true, "time": 1798449509}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 36.032, "ok": true, "time": 1798449510}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 31.695999999999998, "ok": true, "time": 1798449510}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 31.104, "ok": true, "time": 1798449511}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 46.768, "ok": true, "time": 1798449511}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 71.92, "ok": true, "time": 1798449512}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 29.552, "ok": true, "time": 1798449512}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 25.968000000000004, "ok": true, "time": 1798449513}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 26.112, "ok": true, "time": 1798449513}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 40.879999999999995, "ok": true, "time": 1798449514}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 65.03999999999999, "ok": true, "time": 1798449515}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 29.504, "ok": true, "time": 1798449515}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 25.824, "ok": true, "time": 1798449516}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 25.728, "ok": true, "time": 1798449516}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 40.416, "ok": true, "time": 1798449517}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 63.6, "ok": true, "time": 1798449517}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 26.912, "ok": true, "time": 1798449518}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 24.64, "ok": true, "time": 1798449519}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 25.216, "ok": true, "time": 1798449519}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 38.704, "ok": true, "time": 1798449520}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 60.512, "ok": true, "time": 1798449520}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 35.872, "ok": true, "time": 1798449521}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 28.864, "ok": true, "time": 1798449521}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 27.439999999999998, "ok": true, "time": 1798449522}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 41.391999999999996, "ok": true, "time": 1798449522}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 64.768, "ok": true, "time": 1798449523}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 35.632000000000005, "ok": true, "time": 1798449524}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 32.8, "ok": true, "time": 1798449524}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 35.68000000000001, "ok": true, "time": 1798449525}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 44.8, "ok": true, "time": 1798449525}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 68.22399999999999, "ok": true, "time": 1798449526}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 51.984, "ok": true, "time": 1798449526}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 42.56, "ok": true, "time": 1798449527}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 41.44, "ok": true, "time": 1798449527}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 50.624, "ok": true, "time": 1798449528}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 76.288, "ok": true, "time": 1798449528}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 36.096, "ok": true, "time": 1798449529}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 31.456, "ok": true, "time": 1798449530}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 31.375999999999998, "ok": true, "time": 1798449530}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 46.928, "ok": true, "time": 1798449531}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 72.75200000000001, "ok": true, "time": 1798449531}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 29.584000000000003, "ok": true, "time": 1798449532}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 26.0, "ok": true, "time": 1798449532}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 25.904000000000003, "ok": true, "time": 1798449533}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 40.848, "ok": true, "time": 1798449533}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 65.55199999999999, "ok": true, "time": 1798449534}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 29.488, "ok": true, "time": 1798449534}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 25.744, "ok": true, "time": 1798449535}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 25.776000000000003, "ok": true, "time": 1798449536}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 40.464, "ok": true, "time": 1798449536}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 63.952, "ok": true, "time": 1798449537}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 26.863999999999997, "ok": true, "time": 1798449537}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 24.704, "ok": true, "time": 1798449538}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 25.200000000000003, "ok": true, "time": 1798449538}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 39.024, "ok": true, "time": 1798449539}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 60.44799999999999, "ok": true, "time": 1798449539}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 36.816, "ok": true, "time": 1798449540}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 28.608, "ok": true, "time": 1798449540}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 27.344, "ok": true, "time": 1798449541}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 41.568, "ok": true, "time": 1798449541}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 64.832, "ok": true, "time": 1798449542}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 35.328, "ok": true, "time": 1798449543}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 32.528, "ok": true, "time": 1798449543}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 35.328, "ok": true, "time": 1798449544}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 44.432, "ok": true, "time": 1798449544}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 68.16, "ok": true, "time": 1798449545}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 642.384, "ok": true, "time": 1798449546}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 369.03999999999996, "ok": true, "time": 1798449547}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 277.44, "ok": true, "time": 1798449548}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 290.03200000000004, "ok": true, "time": 1798449549}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 293.712, "ok": true, "time": 1798449550}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 365.168, "ok": true, "time": 1798449550}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 214.208, "ok": true, "time": 1798449551}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 162.448, "ok": true, "time": 1798449551}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 161.248, "ok": true, "time": 1798449552}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 175.664, "ok": true, "time": 1798449553}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 308.016, "ok": true, "time": 1798449553}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 184.07999999999998, "ok": true, "time": 1798449554}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 153.45600000000002, "ok": true, "time": 1798449554}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 157.232, "ok": true, "time": 1798449555}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 161.312, "ok": true, "time": 1798449556}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 296.416, "ok": true, "time": 1798449556}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 180.144, "ok": true, "time": 1798449557}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 152.048, "ok": true, "time": 1798449557}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 153.152, "ok": true, "time": 1798449558}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 160.52800000000002, "ok": true, "time": 1798449558}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 268.11199999999997, "ok": true, "time": 1798449559}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 166.56, "ok": true, "time": 1798449560}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 151.856, "ok": true, "time": 1798449560}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 148.06400000000002, "ok": true, "time": 1798449561}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 152.43200000000002, "ok": true, "time": 1798449561}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 376.048, "ok": true, "time": 1798449562}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 224.96, "ok": true, "time": 1798449563}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 169.12, "ok": true, "time": 1798449563}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 170.272, "ok": true, "time": 1798449564}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 173.808, "ok": true, "time": 1798449564}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 371.15200000000004, "ok": true, "time": 1798449565}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 221.488, "ok": true, "time": 1798449566}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 169.808, "ok": true, "time": 1798449566}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 179.856, "ok": true, "time": 1798449567}
+{"contender": "crisp", "variant": "seg_flat", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 188.688, "ok": true, "time": 1798449567}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 21.04, "ok": true, "time": 1798449568}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 14.416, "ok": true, "time": 1798449569}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 11.344, "ok": true, "time": 1798449569}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 12.144, "ok": true, "time": 1798449570}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 12.128, "ok": true, "time": 1798449571}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 14.48, "ok": true, "time": 1798449571}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 19.92, "ok": true, "time": 1798449572}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 18.896, "ok": true, "time": 1798449572}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 18.88, "ok": true, "time": 1798449573}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 19.216, "ok": true, "time": 1798449574}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 10.176, "ok": true, "time": 1798449574}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 8.032, "ok": true, "time": 1798449575}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 7.168, "ok": true, "time": 1798449575}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 7.536, "ok": true, "time": 1798449576}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 8.672, "ok": true, "time": 1798449576}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 9.088, "ok": true, "time": 1798449577}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 7.376, "ok": true, "time": 1798449577}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 7.04, "ok": true, "time": 1798449578}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 7.168, "ok": true, "time": 1798449578}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 8.448, "ok": true, "time": 1798449579}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 8.288, "ok": true, "time": 1798449579}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 8.416, "ok": true, "time": 1798449580}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 8.48, "ok": true, "time": 1798449580}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 8.624, "ok": true, "time": 1798449581}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 8.672, "ok": true, "time": 1798449582}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 178.304, "ok": true, "time": 1798449582}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 175.008, "ok": true, "time": 1798449583}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 174.816, "ok": true, "time": 1798449583}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 173.888, "ok": true, "time": 1798449584}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 174.06400000000002, "ok": true, "time": 1798449584}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 5337.82, "ok": true, "time": 1798449585}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 5339.87, "ok": true, "time": 1798449586}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 5580.305, "ok": true, "time": 1798449586}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 5550.16, "ok": true, "time": 1798449587}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 5394.545, "ok": true, "time": 1798449588}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 26.176, "ok": true, "time": 1798449588}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 19.616, "ok": true, "time": 1798449589}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 16.576, "ok": true, "time": 1798449589}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 16.752000000000002, "ok": true, "time": 1798449590}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 16.848, "ok": true, "time": 1798449590}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 14.975999999999999, "ok": true, "time": 1798449591}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 19.152, "ok": true, "time": 1798449591}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 18.863999999999997, "ok": true, "time": 1798449592}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 19.152, "ok": true, "time": 1798449593}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 19.2, "ok": true, "time": 1798449593}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 10.176, "ok": true, "time": 1798449594}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 8.0, "ok": true, "time": 1798449594}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 7.2, "ok": true, "time": 1798449595}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 7.584, "ok": true, "time": 1798449595}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 8.672, "ok": true, "time": 1798449596}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 9.056, "ok": true, "time": 1798449596}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 7.392, "ok": true, "time": 1798449597}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 6.944, "ok": true, "time": 1798449597}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 7.36, "ok": true, "time": 1798449598}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 8.512, "ok": true, "time": 1798449598}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 8.256, "ok": true, "time": 1798449599}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 8.48, "ok": true, "time": 1798449599}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 8.448, "ok": true, "time": 1798449600}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 8.576, "ok": true, "time": 1798449601}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 8.704, "ok": true, "time": 1798449601}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 178.464, "ok": true, "time": 1798449602}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 175.04, "ok": true, "time": 1798449602}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 174.816, "ok": true, "time": 1798449603}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 173.92, "ok": true, "time": 1798449603}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 174.048, "ok": true, "time": 1798449604}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 5660.1900000000005, "ok": true, "time": 1798449604}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 5657.555, "ok": true, "time": 1798449605}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 6095.52, "ok": true, "time": 1798449606}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 5839.185, "ok": true, "time": 1798449606}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 5793.969999999999, "ok": true, "time": 1798449607}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 466.0, "ok": true, "time": 1798449608}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 253.552, "ok": true, "time": 1798449609}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 142.976, "ok": true, "time": 1798449610}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 143.76, "ok": true, "time": 1798449611}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 118.08, "ok": true, "time": 1798449612}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 90.384, "ok": true, "time": 1798449613}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 82.832, "ok": true, "time": 1798449613}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 82.4, "ok": true, "time": 1798449614}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 86.256, "ok": true, "time": 1798449615}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 76.064, "ok": true, "time": 1798449615}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 128.256, "ok": true, "time": 1798449616}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 72.72, "ok": true, "time": 1798449616}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 47.93600000000001, "ok": true, "time": 1798449617}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 42.448, "ok": true, "time": 1798449618}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 37.328, "ok": true, "time": 1798449618}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 100.112, "ok": true, "time": 1798449619}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 57.903999999999996, "ok": true, "time": 1798449619}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 38.768, "ok": true, "time": 1798449620}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 39.808, "ok": true, "time": 1798449620}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 36.128, "ok": true, "time": 1798449621}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 91.152, "ok": true, "time": 1798449622}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 54.32, "ok": true, "time": 1798449622}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 38.416, "ok": true, "time": 1798449623}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 40.416, "ok": true, "time": 1798449623}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 37.472, "ok": true, "time": 1798449624}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 779.6, "ok": true, "time": 1798449625}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 634.624, "ok": true, "time": 1798449625}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 570.192, "ok": true, "time": 1798449626}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 409.28, "ok": true, "time": 1798449626}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 400.32, "ok": true, "time": 1798449627}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 193692.5, "ok": true, "time": 1798449632}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 193665.0, "ok": true, "time": 1798449637}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 193352.0, "ok": true, "time": 1798449643}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 193033.0, "ok": true, "time": 1798449648}
+{"contender": "crisp", "variant": "seg_auto", "workload": "seg_csr", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 193173.5, "ok": true, "time": 1798449653}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 26.72, "ok": true, "time": 1798449654}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 26.368, "ok": true, "time": 1798449655}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 26.272, "ok": true, "time": 1798449655}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 33.024, "ok": true, "time": 1798449656}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 50.736000000000004, "ok": true, "time": 1798449656}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 20.560000000000002, "ok": true, "time": 1798449657}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 19.536, "ok": true, "time": 1798449658}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 21.104, "ok": true, "time": 1798449658}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 31.311999999999998, "ok": true, "time": 1798449659}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 48.70399999999999, "ok": true, "time": 1798449659}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 20.608, "ok": true, "time": 1798449660}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 19.744, "ok": true, "time": 1798449660}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 21.152, "ok": true, "time": 1798449661}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 31.168, "ok": true, "time": 1798449661}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 48.96, "ok": true, "time": 1798449662}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 20.496000000000002, "ok": true, "time": 1798449662}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 19.712, "ok": true, "time": 1798449663}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 21.056, "ok": true, "time": 1798449663}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 31.072, "ok": true, "time": 1798449664}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 48.816, "ok": true, "time": 1798449665}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 20.4, "ok": true, "time": 1798449665}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 19.584, "ok": true, "time": 1798449666}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 21.104, "ok": true, "time": 1798449666}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 31.104, "ok": true, "time": 1798449667}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 48.72, "ok": true, "time": 1798449667}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 21.616, "ok": true, "time": 1798449668}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 20.16, "ok": true, "time": 1798449669}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 21.136000000000003, "ok": true, "time": 1798449669}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 31.311999999999998, "ok": true, "time": 1798449670}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 48.784, "ok": true, "time": 1798449670}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 22.287999999999997, "ok": true, "time": 1798449671}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 20.544, "ok": true, "time": 1798449671}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 21.840000000000003, "ok": true, "time": 1798449672}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 32.08, "ok": true, "time": 1798449672}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 49.84, "ok": true, "time": 1798449673}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 26.704, "ok": true, "time": 1798449674}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 27.584, "ok": true, "time": 1798449674}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 26.848, "ok": true, "time": 1798449675}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 33.152, "ok": true, "time": 1798449675}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 50.848, "ok": true, "time": 1798449676}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 20.512, "ok": true, "time": 1798449676}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 19.631999999999998, "ok": true, "time": 1798449677}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 20.992, "ok": true, "time": 1798449678}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 31.055999999999997, "ok": true, "time": 1798449678}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 48.784, "ok": true, "time": 1798449679}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 20.48, "ok": true, "time": 1798449679}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 19.616, "ok": true, "time": 1798449680}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 21.088, "ok": true, "time": 1798449680}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 31.168, "ok": true, "time": 1798449681}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 48.544, "ok": true, "time": 1798449681}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 20.464, "ok": true, "time": 1798449682}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 19.631999999999998, "ok": true, "time": 1798449682}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 21.216, "ok": true, "time": 1798449683}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 31.264, "ok": true, "time": 1798449683}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 48.736, "ok": true, "time": 1798449684}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 20.4, "ok": true, "time": 1798449685}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 19.648, "ok": true, "time": 1798449685}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 21.168, "ok": true, "time": 1798449686}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 31.055999999999997, "ok": true, "time": 1798449686}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 48.464, "ok": true, "time": 1798449687}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 21.952, "ok": true, "time": 1798449687}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 20.208, "ok": true, "time": 1798449688}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 21.424, "ok": true, "time": 1798449688}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 31.792, "ok": true, "time": 1798449689}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 49.088, "ok": true, "time": 1798449689}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 22.208, "ok": true, "time": 1798449690}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 20.704, "ok": true, "time": 1798449691}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 21.696, "ok": true, "time": 1798449691}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 32.224, "ok": true, "time": 1798449692}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 49.647999999999996, "ok": true, "time": 1798449692}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 293.632, "ok": true, "time": 1798449693}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 252.49599999999998, "ok": true, "time": 1798449694}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 247.088, "ok": true, "time": 1798449695}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 243.936, "ok": true, "time": 1798449696}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 218.464, "ok": true, "time": 1798449697}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 193.44, "ok": true, "time": 1798449698}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 119.80799999999999, "ok": true, "time": 1798449698}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 98.78399999999999, "ok": true, "time": 1798449699}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 98.576, "ok": true, "time": 1798449699}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 101.6, "ok": true, "time": 1798449700}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 192.704, "ok": true, "time": 1798449701}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 119.10400000000001, "ok": true, "time": 1798449701}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 96.928, "ok": true, "time": 1798449702}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 97.424, "ok": true, "time": 1798449702}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 101.44, "ok": true, "time": 1798449703}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 192.496, "ok": true, "time": 1798449703}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 117.936, "ok": true, "time": 1798449704}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 96.96000000000001, "ok": true, "time": 1798449705}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 96.976, "ok": true, "time": 1798449705}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 101.03999999999999, "ok": true, "time": 1798449706}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 189.12, "ok": true, "time": 1798449706}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 116.47999999999999, "ok": true, "time": 1798449707}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 95.76, "ok": true, "time": 1798449707}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 95.75999999999999, "ok": true, "time": 1798449708}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 99.84, "ok": true, "time": 1798449709}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 198.656, "ok": true, "time": 1798449709}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 120.32, "ok": true, "time": 1798449710}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 98.816, "ok": true, "time": 1798449710}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 98.72, "ok": true, "time": 1798449711}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 101.76, "ok": true, "time": 1798449712}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 222.48000000000002, "ok": true, "time": 1798449712}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 135.44, "ok": true, "time": 1798449713}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 112.08, "ok": true, "time": 1798449713}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 110.496, "ok": true, "time": 1798449714}
+{"contender": "crisp", "variant": "flags", "workload": "seg_flags", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 112.24, "ok": true, "time": 1798449715}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 26.799999999999997, "ok": true, "time": 1798449716}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 26.384, "ok": true, "time": 1798449716}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 26.768, "ok": true, "time": 1798449717}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 36.111999999999995, "ok": true, "time": 1798449717}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 56.912, "ok": true, "time": 1798449718}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 20.768, "ok": true, "time": 1798449718}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 19.664, "ok": true, "time": 1798449719}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 23.04, "ok": true, "time": 1798449719}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 34.192, "ok": true, "time": 1798449720}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 54.624, "ok": true, "time": 1798449721}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 20.8, "ok": true, "time": 1798449721}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 19.648, "ok": true, "time": 1798449722}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 22.863999999999997, "ok": true, "time": 1798449722}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 34.096000000000004, "ok": true, "time": 1798449723}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 54.704, "ok": true, "time": 1798449723}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 20.832, "ok": true, "time": 1798449724}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 19.6, "ok": true, "time": 1798449724}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 22.944, "ok": true, "time": 1798449725}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 34.064, "ok": true, "time": 1798449725}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 54.544, "ok": true, "time": 1798449726}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 20.544, "ok": true, "time": 1798449726}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 19.472, "ok": true, "time": 1798449727}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 23.008, "ok": true, "time": 1798449728}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 34.128, "ok": true, "time": 1798449728}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 54.592, "ok": true, "time": 1798449729}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 21.824, "ok": true, "time": 1798449729}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 20.192, "ok": true, "time": 1798449730}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 23.311999999999998, "ok": true, "time": 1798449730}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 34.336, "ok": true, "time": 1798449731}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 54.592, "ok": true, "time": 1798449731}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 22.543999999999997, "ok": true, "time": 1798449732}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 20.592, "ok": true, "time": 1798449732}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 23.856, "ok": true, "time": 1798449733}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 35.136, "ok": true, "time": 1798449734}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 56.176, "ok": true, "time": 1798449734}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 26.735999999999997, "ok": true, "time": 1798449735}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 27.808, "ok": true, "time": 1798449735}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 27.344, "ok": true, "time": 1798449736}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 36.144, "ok": true, "time": 1798449736}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 57.072, "ok": true, "time": 1798449737}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 20.832, "ok": true, "time": 1798449737}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 19.616, "ok": true, "time": 1798449738}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 22.88, "ok": true, "time": 1798449739}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 34.08, "ok": true, "time": 1798449739}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 54.656, "ok": true, "time": 1798449740}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 20.832, "ok": true, "time": 1798449740}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 19.664, "ok": true, "time": 1798449741}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 22.72, "ok": true, "time": 1798449741}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 34.208, "ok": true, "time": 1798449742}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 54.72, "ok": true, "time": 1798449742}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 20.72, "ok": true, "time": 1798449743}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 19.808, "ok": true, "time": 1798449743}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 22.88, "ok": true, "time": 1798449744}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 34.08, "ok": true, "time": 1798449745}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 54.784000000000006, "ok": true, "time": 1798449745}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 20.656, "ok": true, "time": 1798449746}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 19.584, "ok": true, "time": 1798449746}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 22.944, "ok": true, "time": 1798449747}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 33.936, "ok": true, "time": 1798449747}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 54.368, "ok": true, "time": 1798449748}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 22.208, "ok": true, "time": 1798449748}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 20.256, "ok": true, "time": 1798449749}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 23.152, "ok": true, "time": 1798449749}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 34.592, "ok": true, "time": 1798449750}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 55.008, "ok": true, "time": 1798449750}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 22.528, "ok": true, "time": 1798449751}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 20.624000000000002, "ok": true, "time": 1798449752}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 23.68, "ok": true, "time": 1798449752}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 35.216, "ok": true, "time": 1798449753}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 56.048, "ok": true, "time": 1798449753}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 294.928, "ok": true, "time": 1798449754}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 251.50400000000002, "ok": true, "time": 1798449755}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 295.056, "ok": true, "time": 1798449756}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 252.064, "ok": true, "time": 1798449757}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 227.216, "ok": true, "time": 1798449758}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 196.512, "ok": true, "time": 1798449759}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 120.864, "ok": true, "time": 1798449759}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 138.94400000000002, "ok": true, "time": 1798449760}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 112.512, "ok": true, "time": 1798449761}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 122.288, "ok": true, "time": 1798449761}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 195.696, "ok": true, "time": 1798449762}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 119.72800000000001, "ok": true, "time": 1798449762}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 136.112, "ok": true, "time": 1798449763}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 111.56800000000001, "ok": true, "time": 1798449764}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 121.19999999999999, "ok": true, "time": 1798449764}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 195.488, "ok": true, "time": 1798449765}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 119.76, "ok": true, "time": 1798449765}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 138.656, "ok": true, "time": 1798449766}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 111.616, "ok": true, "time": 1798449767}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 121.344, "ok": true, "time": 1798449767}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 191.712, "ok": true, "time": 1798449768}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 118.336, "ok": true, "time": 1798449768}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 135.05599999999998, "ok": true, "time": 1798449769}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 110.368, "ok": true, "time": 1798449770}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 119.632, "ok": true, "time": 1798449770}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 201.04000000000002, "ok": true, "time": 1798449771}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 122.976, "ok": true, "time": 1798449771}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 139.952, "ok": true, "time": 1798449772}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 113.44, "ok": true, "time": 1798449772}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 122.4, "ok": true, "time": 1798449773}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 224.848, "ok": true, "time": 1798449774}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 137.392, "ok": true, "time": 1798449774}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 157.40800000000002, "ok": true, "time": 1798449775}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 127.376, "ok": true, "time": 1798449776}
+{"contender": "crisp", "variant": "flags_lnz", "workload": "seg_flags_lnz", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 131.792, "ok": true, "time": 1798449776}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 19, "groups": 132, "local": 256, "us": 24.864, "ok": true, "time": 1798449777}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 19, "groups": 264, "local": 256, "us": 24.032, "ok": true, "time": 1798449778}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 19, "groups": 528, "local": 256, "us": 24.432000000000002, "ok": true, "time": 1798449778}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 19, "groups": 1056, "local": 256, "us": 27.024, "ok": true, "time": 1798449779}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 19, "groups": 2112, "local": 256, "us": 39.68, "ok": true, "time": 1798449779}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 19, "groups": 132, "local": 256, "us": 16.976, "ok": true, "time": 1798449780}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 19, "groups": 264, "local": 256, "us": 16.016, "ok": true, "time": 1798449780}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 19, "groups": 528, "local": 256, "us": 17.44, "ok": true, "time": 1798449781}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 19, "groups": 1056, "local": 256, "us": 24.560000000000002, "ok": true, "time": 1798449782}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 19, "groups": 2112, "local": 256, "us": 38.416, "ok": true, "time": 1798449782}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 19, "groups": 132, "local": 256, "us": 16.928, "ok": true, "time": 1798449783}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 19, "groups": 264, "local": 256, "us": 16.096, "ok": true, "time": 1798449783}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 19, "groups": 528, "local": 256, "us": 17.44, "ok": true, "time": 1798449784}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 19, "groups": 1056, "local": 256, "us": 24.608, "ok": true, "time": 1798449784}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 19, "groups": 2112, "local": 256, "us": 38.032, "ok": true, "time": 1798449785}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 19, "groups": 132, "local": 256, "us": 16.912, "ok": true, "time": 1798449785}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 19, "groups": 264, "local": 256, "us": 16.128, "ok": true, "time": 1798449786}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 19, "groups": 528, "local": 256, "us": 17.456000000000003, "ok": true, "time": 1798449786}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 19, "groups": 1056, "local": 256, "us": 24.496000000000002, "ok": true, "time": 1798449787}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 19, "groups": 2112, "local": 256, "us": 38.16, "ok": true, "time": 1798449788}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 19, "groups": 132, "local": 256, "us": 16.848, "ok": true, "time": 1798449788}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 19, "groups": 264, "local": 256, "us": 16.064, "ok": true, "time": 1798449789}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 19, "groups": 528, "local": 256, "us": 17.312, "ok": true, "time": 1798449789}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 19, "groups": 1056, "local": 256, "us": 24.656, "ok": true, "time": 1798449790}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 19, "groups": 2112, "local": 256, "us": 38.08, "ok": true, "time": 1798449791}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 19, "groups": 132, "local": 256, "us": 17.456000000000003, "ok": true, "time": 1798449791}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 19, "groups": 264, "local": 256, "us": 16.352, "ok": true, "time": 1798449792}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 19, "groups": 528, "local": 256, "us": 17.536, "ok": true, "time": 1798449792}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 19, "groups": 1056, "local": 256, "us": 24.608, "ok": true, "time": 1798449793}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 19, "groups": 2112, "local": 256, "us": 38.112, "ok": true, "time": 1798449793}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 19, "groups": 132, "local": 256, "us": 18.016, "ok": true, "time": 1798449794}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 19, "groups": 264, "local": 256, "us": 16.992, "ok": true, "time": 1798449794}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 19, "groups": 528, "local": 256, "us": 18.112, "ok": true, "time": 1798449795}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 19, "groups": 1056, "local": 256, "us": 25.200000000000003, "ok": true, "time": 1798449795}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 19, "groups": 2112, "local": 256, "us": 38.656000000000006, "ok": true, "time": 1798449796}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 20, "groups": 132, "local": 256, "us": 24.880000000000003, "ok": true, "time": 1798449797}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 20, "groups": 264, "local": 256, "us": 25.520000000000003, "ok": true, "time": 1798449797}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 20, "groups": 528, "local": 256, "us": 24.608, "ok": true, "time": 1798449798}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 20, "groups": 1056, "local": 256, "us": 27.328, "ok": true, "time": 1798449798}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 20, "groups": 2112, "local": 256, "us": 39.824, "ok": true, "time": 1798449799}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 20, "groups": 132, "local": 256, "us": 16.72, "ok": true, "time": 1798449800}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 20, "groups": 264, "local": 256, "us": 16.064, "ok": true, "time": 1798449800}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 20, "groups": 528, "local": 256, "us": 17.392000000000003, "ok": true, "time": 1798449801}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 20, "groups": 1056, "local": 256, "us": 24.624000000000002, "ok": true, "time": 1798449801}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 20, "groups": 2112, "local": 256, "us": 38.336, "ok": true, "time": 1798449802}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 20, "groups": 132, "local": 256, "us": 16.72, "ok": true, "time": 1798449802}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 20, "groups": 264, "local": 256, "us": 16.16, "ok": true, "time": 1798449803}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 20, "groups": 528, "local": 256, "us": 17.408, "ok": true, "time": 1798449803}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 20, "groups": 1056, "local": 256, "us": 24.576, "ok": true, "time": 1798449804}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 20, "groups": 2112, "local": 256, "us": 38.368, "ok": true, "time": 1798449804}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 20, "groups": 132, "local": 256, "us": 16.736, "ok": true, "time": 1798449805}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 20, "groups": 264, "local": 256, "us": 16.208, "ok": true, "time": 1798449805}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 20, "groups": 528, "local": 256, "us": 17.344, "ok": true, "time": 1798449806}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 20, "groups": 1056, "local": 256, "us": 24.64, "ok": true, "time": 1798449807}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 20, "groups": 2112, "local": 256, "us": 38.192, "ok": true, "time": 1798449807}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 20, "groups": 132, "local": 256, "us": 16.624000000000002, "ok": true, "time": 1798449808}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 20, "groups": 264, "local": 256, "us": 16.08, "ok": true, "time": 1798449808}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 20, "groups": 528, "local": 256, "us": 17.504, "ok": true, "time": 1798449809}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 20, "groups": 1056, "local": 256, "us": 24.528, "ok": true, "time": 1798449809}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 20, "groups": 2112, "local": 256, "us": 37.92, "ok": true, "time": 1798449810}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 20, "groups": 132, "local": 256, "us": 17.6, "ok": true, "time": 1798449810}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 20, "groups": 264, "local": 256, "us": 16.528, "ok": true, "time": 1798449811}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 20, "groups": 528, "local": 256, "us": 17.648000000000003, "ok": true, "time": 1798449811}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 20, "groups": 1056, "local": 256, "us": 24.784, "ok": true, "time": 1798449812}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 20, "groups": 2112, "local": 256, "us": 38.24, "ok": true, "time": 1798449812}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 20, "groups": 132, "local": 256, "us": 17.808, "ok": true, "time": 1798449813}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 20, "groups": 264, "local": 256, "us": 17.088, "ok": true, "time": 1798449814}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 20, "groups": 528, "local": 256, "us": 18.192, "ok": true, "time": 1798449814}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 20, "groups": 1056, "local": 256, "us": 25.152, "ok": true, "time": 1798449815}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 20, "groups": 2112, "local": 256, "us": 38.672, "ok": true, "time": 1798449815}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 24, "groups": 132, "local": 256, "us": 249.32799999999997, "ok": true, "time": 1798449816}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 24, "groups": 264, "local": 256, "us": 231.376, "ok": true, "time": 1798449817}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 24, "groups": 528, "local": 256, "us": 210.496, "ok": true, "time": 1798449818}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 24, "groups": 1056, "local": 256, "us": 223.10399999999998, "ok": true, "time": 1798449819}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1", "log2n": 24, "groups": 2112, "local": 256, "us": 197.776, "ok": true, "time": 1798449820}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 24, "groups": 132, "local": 256, "us": 108.24000000000001, "ok": true, "time": 1798449821}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 24, "groups": 264, "local": 256, "us": 66.52799999999999, "ok": true, "time": 1798449821}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 24, "groups": 528, "local": 256, "us": 54.016000000000005, "ok": true, "time": 1798449822}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 24, "groups": 1056, "local": 256, "us": 55.936, "ok": true, "time": 1798449822}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform32", "log2n": 24, "groups": 2112, "local": 256, "us": 58.784, "ok": true, "time": 1798449823}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 24, "groups": 132, "local": 256, "us": 108.368, "ok": true, "time": 1798449823}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 24, "groups": 264, "local": 256, "us": 66.49600000000001, "ok": true, "time": 1798449824}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 24, "groups": 528, "local": 256, "us": 53.568, "ok": true, "time": 1798449825}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 24, "groups": 1056, "local": 256, "us": 55.952, "ok": true, "time": 1798449825}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform128", "log2n": 24, "groups": 2112, "local": 256, "us": 58.848, "ok": true, "time": 1798449826}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 24, "groups": 132, "local": 256, "us": 108.464, "ok": true, "time": 1798449826}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 24, "groups": 264, "local": 256, "us": 66.352, "ok": true, "time": 1798449827}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 24, "groups": 528, "local": 256, "us": 53.536, "ok": true, "time": 1798449827}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 24, "groups": 1056, "local": 256, "us": 55.84, "ok": true, "time": 1798449828}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform256", "log2n": 24, "groups": 2112, "local": 256, "us": 58.64, "ok": true, "time": 1798449828}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 24, "groups": 132, "local": 256, "us": 106.4, "ok": true, "time": 1798449829}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 24, "groups": 264, "local": 256, "us": 65.376, "ok": true, "time": 1798449830}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 24, "groups": 528, "local": 256, "us": 52.736000000000004, "ok": true, "time": 1798449830}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 24, "groups": 1056, "local": 256, "us": 55.072, "ok": true, "time": 1798449831}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "uniform1000", "log2n": 24, "groups": 2112, "local": 256, "us": 58.24, "ok": true, "time": 1798449831}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 24, "groups": 132, "local": 256, "us": 113.12, "ok": true, "time": 1798449832}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 24, "groups": 264, "local": 256, "us": 68.624, "ok": true, "time": 1798449832}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 24, "groups": 528, "local": 256, "us": 54.704, "ok": true, "time": 1798449833}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 24, "groups": 1056, "local": 256, "us": 56.688, "ok": true, "time": 1798449833}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "powerlaw", "log2n": 24, "groups": 2112, "local": 256, "us": 59.728, "ok": true, "time": 1798449834}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 24, "groups": 132, "local": 256, "us": 129.776, "ok": true, "time": 1798449835}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 24, "groups": 264, "local": 256, "us": 84.73599999999999, "ok": true, "time": 1798449835}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 24, "groups": 528, "local": 256, "us": 74.208, "ok": true, "time": 1798449836}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 24, "groups": 1056, "local": 256, "us": 70.96000000000001, "ok": true, "time": 1798449836}
+{"contender": "crisp", "variant": "flags_offs", "workload": "seg_flags_offs", "dist": "giant", "log2n": 24, "groups": 2112, "local": 256, "us": 72.624, "ok": true, "time": 1798449837}
+{"contender": "cub", "variant": "cub::DeviceScan::InclusiveSum", "workload": "scan_f32", "dist": null, "log2n": 19, "us": 12.096, "ok": true, "time": 1798449843}
+{"contender": "cub", "variant": "cub::DeviceScan::ExclusiveSum", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "us": 12.32, "ok": true, "time": 1798449844}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "us": 971.328, "ok": true, "time": 1798449844}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "us": 14.144, "ok": true, "time": 1798449845}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "us": 36.0, "ok": true, "time": 1798449845}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "us": 14.752, "ok": true, "time": 1798449846}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "us": 13.408, "ok": true, "time": 1798449847}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "us": 12.224, "ok": true, "time": 1798449847}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "us": 9.344, "ok": true, "time": 1798449848}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "us": 12.192, "ok": true, "time": 1798449848}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "us": 7.616, "ok": true, "time": 1798449849}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "us": 12.256, "ok": true, "time": 1798449849}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "us": 18.528, "ok": true, "time": 1798449850}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "us": 12.256, "ok": true, "time": 1798449851}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "giant", "log2n": 19, "us": 167.232, "ok": true, "time": 1798449851}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "giant", "log2n": 19, "us": 12.48, "ok": true, "time": 1798449852}
+{"contender": "cub", "variant": "cub::DeviceScan::InclusiveSum", "workload": "scan_f32", "dist": null, "log2n": 20, "us": 12.288, "ok": true, "time": 1798449852}
+{"contender": "cub", "variant": "cub::DeviceScan::ExclusiveSum", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "us": 12.288, "ok": true, "time": 1798449853}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "us": 1030.528, "ok": true, "time": 1798449853}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "us": 14.304, "ok": true, "time": 1798449854}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "us": 37.92, "ok": true, "time": 1798449854}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "us": 12.48, "ok": true, "time": 1798449855}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "us": 13.824, "ok": true, "time": 1798449856}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "us": 12.448, "ok": true, "time": 1798449856}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "us": 9.76, "ok": true, "time": 1798449857}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "us": 12.448, "ok": true, "time": 1798449857}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "us": 7.584, "ok": true, "time": 1798449858}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "us": 12.416, "ok": true, "time": 1798449858}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "us": 18.496, "ok": true, "time": 1798449859}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "us": 12.48, "ok": true, "time": 1798449859}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "giant", "log2n": 20, "us": 175.04, "ok": true, "time": 1798449860}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "giant", "log2n": 20, "us": 12.64, "ok": true, "time": 1798449860}
+{"contender": "cub", "variant": "cub::DeviceScan::InclusiveSum", "workload": "scan_f32", "dist": null, "log2n": 24, "us": 65.248, "ok": true, "time": 1798449861}
+{"contender": "cub", "variant": "cub::DeviceScan::ExclusiveSum", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "us": 64.832, "ok": true, "time": 1798449862}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "us": 24066.208, "ok": true, "time": 1798449863}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "us": 126.592, "ok": true, "time": 1798449864}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "us": 771.488, "ok": true, "time": 1798449865}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "us": 86.432, "ok": true, "time": 1798449865}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "us": 199.392, "ok": true, "time": 1798449866}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "us": 80.064, "ok": true, "time": 1798449866}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "us": 103.84, "ok": true, "time": 1798449867}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "us": 80.032, "ok": true, "time": 1798449868}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "us": 52.032, "ok": true, "time": 1798449868}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "us": 78.816, "ok": true, "time": 1798449869}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "us": 213.312, "ok": true, "time": 1798449869}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "us": 79.648, "ok": true, "time": 1798449870}
+{"contender": "cub", "variant": "cub::DeviceSegmentedReduce::Sum", "workload": "seg_csr", "dist": "giant", "log2n": 24, "us": 4767.456, "ok": true, "time": 1798449871}
+{"contender": "cub", "variant": "cub::DeviceReduce::ReduceByKey", "workload": "seg_flags", "dist": "giant", "log2n": 24, "us": 87.552, "ok": true, "time": 1798449872}
+{"contender": "torch", "variant": "torch.cumsum", "workload": "scan_f32", "dist": null, "log2n": 19, "us": 16.048000194132328, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.cumsum-x", "workload": "scan_u32_excl", "dist": null, "log2n": 19, "us": 20.78399993479252, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "us": 870.6240057945251, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "us": 17.872000113129616, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1", "log2n": 19, "us": 87.69599720835686, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1", "log2n": 19, "us": 29.695999808609486, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "us": 41.88799858093262, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "us": 38.35200145840645, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform32", "log2n": 19, "us": 18.927999772131443, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform32", "log2n": 19, "us": 29.008000157773495, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "us": 21.808000281453133, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "us": 62.36799992620945, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform128", "log2n": 19, "us": 27.15199999511242, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform128", "log2n": 19, "us": 29.200000688433647, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "us": 19.216000102460384, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "us": 95.21600231528282, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform256", "log2n": 19, "us": 43.407998979091644, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform256", "log2n": 19, "us": 29.215999878942966, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "us": 18.52799952030182, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "us": 189.9999976158142, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1000", "log2n": 19, "us": 80.36800101399422, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1000", "log2n": 19, "us": 29.872000217437744, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "us": 24.272000417113304, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "us": 265.3760015964508, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "powerlaw", "log2n": 19, "us": 656.9760143756866, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "powerlaw", "log2n": 19, "us": 29.56799976527691, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "giant", "log2n": 19, "us": 157.05600380897522, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "giant", "log2n": 19, "us": 892.0160233974457, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "giant", "log2n": 19, "us": 5809.679985046387, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "giant", "log2n": 19, "us": 48.14399965107441, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.cumsum", "workload": "scan_f32", "dist": null, "log2n": 20, "us": 15.887999907135963, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.cumsum-x", "workload": "scan_u32_excl", "dist": null, "log2n": 20, "us": 20.54399996995926, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "us": 920.960009098053, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "us": 17.760000191628933, "ok": true, "time": 1798449873}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1", "log2n": 20, "us": 91.31200239062309, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1", "log2n": 20, "us": 30.271999537944794, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "us": 42.527999728918076, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "us": 38.095999509096146, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform32", "log2n": 20, "us": 18.864000216126442, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform32", "log2n": 20, "us": 29.37600016593933, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "us": 21.63200080394745, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "us": 61.77599914371967, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform128", "log2n": 20, "us": 27.023999951779842, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform128", "log2n": 20, "us": 29.311999678611755, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "us": 18.73599924147129, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "us": 98.00000116229057, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform256", "log2n": 20, "us": 43.455999344587326, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform256", "log2n": 20, "us": 29.311999678611755, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "us": 18.20800080895424, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "us": 257.1519911289215, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1000", "log2n": 20, "us": 80.04799857735634, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1000", "log2n": 20, "us": 30.160000547766685, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "us": 24.159999564290047, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "us": 251.96800380945206, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "powerlaw", "log2n": 20, "us": 638.0639970302582, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "powerlaw", "log2n": 20, "us": 30.09600006043911, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "giant", "log2n": 20, "us": 163.66399824619293, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "giant", "log2n": 20, "us": 935.2000057697296, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "giant", "log2n": 20, "us": 6193.616151809692, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "giant", "log2n": 20, "us": 49.92000013589859, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.cumsum", "workload": "scan_f32", "dist": null, "log2n": 24, "us": 75.79200342297554, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.cumsum-x", "workload": "scan_u32_excl", "dist": null, "log2n": 24, "us": 144.06400173902512, "ok": true, "time": 1798449874}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "us": 19116.84799194336, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "us": 189.91999328136444, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1", "log2n": 24, "us": 1343.7920212745667, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1", "log2n": 24, "us": 255.18399477005005, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "us": 608.5119843482971, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "us": 309.3920052051544, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform32", "log2n": 24, "us": 104.97600212693214, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform32", "log2n": 24, "us": 216.2719964981079, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "us": 164.99199718236923, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "us": 360.3519946336746, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform128", "log2n": 24, "us": 111.27999797463417, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform128", "log2n": 24, "us": 215.96799790859222, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "us": 89.48800340294838, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "us": 407.26399421691895, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform256", "log2n": 24, "us": 110.3999987244606, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform256", "log2n": 24, "us": 216.11200273036957, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "us": 51.13599821925163, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "us": 695.1679885387421, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "uniform1000", "log2n": 24, "us": 82.33600109815598, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "uniform1000", "log2n": 24, "us": 217.50400215387344, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "us": 170.6559956073761, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "us": 754.8480033874512, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "powerlaw", "log2n": 24, "us": 1386.1600160598755, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "powerlaw", "log2n": 24, "us": 218.9760059118271, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.segment_reduce", "workload": "seg_csr", "dist": "giant", "log2n": 24, "us": 3505.4080486297607, "ok": true, "time": 1798449875}
+{"contender": "torch", "variant": "torch.index_add_", "workload": "seg_flags", "dist": "giant", "log2n": 24, "us": 14840.752124786377, "ok": true, "time": 1798449876}
+{"contender": "torch", "variant": "torch_scatter.segment_csr", "workload": "seg_csr", "dist": "giant", "log2n": 24, "us": 204788.16986083984, "ok": true, "time": 1798449880}
+{"contender": "torch", "variant": "torch_scatter.segment_coo", "workload": "seg_flags", "dist": "giant", "log2n": 24, "us": 572.6720094680786, "ok": true, "time": 1798449880}

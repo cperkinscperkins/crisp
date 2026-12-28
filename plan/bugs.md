@@ -5816,9 +5816,14 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         above shows it never took effect, and "NOT vectorization" was never actually tested.
         IN PLACE: 228's :flat keeps its select walk (correct at every V measured, and faster); the static
         walk is dropped (it was also slower).  Nothing else changed: the SPV pipeline is still default<O3>.
-        DECISION NEEDED (Chris): disable SLP for SPIR-V builds (perf impact on every BMG kernel to measure,
-        e.g. the matmul benchmarks), or chase the IGC / llvm-spirv defect with a minimal module.
-        Probes (TEMPORARY, overlay tail, delete at the fold): CRISP_228_NO_SLP (the ineffective toggle),
-        CRISP_228_PIPELINE (pipeline override).  Repro: put_temp_files_here/228/slpprobe/ (seg_flat.crisp,
-        p_*.spv per pipeline, the fixture plan); the static-walk source is
-        put_temp_files_here/228/patch/flat-walk-static.lisp, compile with CRISP_228_PER_LANE=8.
+        DECISION (2026-12-28, made while Chris slept, for review; see 228 scan.md "Finishing 228"): SLP stays
+        ON for now.  Nothing that ships is affected (the miscompile was seen only in the dropped static walk;
+        every 228 spec and benchmark run is byte-exact).  Disabling SLP for SPIR-V changes every BMG kernel,
+        so it waits for a full BMG benchmark pass and the BUG 120 re-test.  Still open: disable SLP for
+        SPIR-V, or chase the IGC / llvm-spirv defect with a minimal module.
+        Probes: CRISP_228_NO_SLP (the ineffective toggle) and CRISP_228_PIPELINE (pipeline override) were
+        DELETED at the 228 fold; their source is the tail of put_temp_files_here/228-fold/overlay-with-probes.lisp
+        (re-append the two defcfuns, the %run-passes-in-process copy and %228-per-lane-from-env to reuse them).
+        Repro: put_temp_files_here/228/slpprobe/ (seg_flat.crisp, p_*.spv per pipeline -- runnable as is --
+        and the fixture plan); the static-walk source is put_temp_files_here/228/patch/flat-walk-static.lisp,
+        compiled with CRISP_228_PER_LANE=8.

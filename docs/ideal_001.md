@@ -6583,26 +6583,35 @@ There are S = `(length~ offsets)` - 1 segments, or `:segments` n of them.
 - **Offsets** are an integer vector: `uint`, `int`, `ulong` or `long` (PyTorch's offsets are int64).  They
   must be non-decreasing, with `offsets[S] <= (length~ vals)`; that is not checked at run time.  A
   decreasing pair is read as an empty segment, not as a huge one.
-- **Types:** `vals`, `out` and `identity` share one scalar type, of any width (64-bit included).
+- **Types:** `vals`, `out` and `identity` share one scalar type, of any width (64-bit included).  `:flat`
+  takes 32-bit `uint`, `int` or `float` only (refused otherwise).
 - **`out` must not be `vals`:** another workgroup may still be reading the element being overwritten
   (refused).
 - **Launch and placement:** any launch size works, because the workers stride over the segments.  Like
   every collective it must be reached in non-divergent code, and the local size must be a multiple of the
   warp width.
 
-**Strategies.**  Each gives one segment to one worker, and the workers stride over the segments:
+**Strategies.**  The first three give one segment to one worker, and the workers stride over the segments.
+`:flat` splits the work evenly instead (below):
 
 | `:strategy` | worker | inside a segment | collectives |
 | :--- | :--- | :--- | :--- |
 | `:thread` | a thread | a serial fold | none |
 | `:warp` | a warp | rounds of W x 4 consecutive elements: each lane folds its 4 in a row, then `scan-warp ... :total` | shuffles only |
 | `:workgroup` | a workgroup | each warp takes a contiguous share in rounds, as `:warp` does; then one `scan-workgroup ... :total` of the warps' folds | 2-3 barriers per segment |
+| `:flat` | every thread | an even share of the merge of elements and segment ends | the flags form's segmented scan and look-back |
 | `:auto` (default) | picked at run time | | |
 
-`:auto` reads the average length N / S (both uniform) and picks `:thread` up to 4, `:warp` up to 1024,
+`:auto` reads the average length N / S (both uniform) and picks `:thread` up to 64, `:warp` up to 1024,
 and `:workgroup` above that.  All three paths are compiled into the kernel, and the branch is uniform, so
-the collectives inside stay legal.  An explicit `:strategy` compiles one path.  The thresholds are
-provisional.
+the collectives inside stay legal.  An explicit `:strategy` compiles one path.  The thresholds were
+measured on the H100 and the BMG at 2^24 elements: an average of 32 is fastest on `:thread`, 128 on
+`:warp`, and `:warp` still beats `:workgroup` at 1000.
+
+`:auto` never picks `:flat`, and it cannot see skew: one giant segment among many short ones still has a
+short average.  Name `:strategy :flat` when the lengths may be skewed.  On regular lengths `:flat` costs 2-5x
+what `:auto` picks, so it is not the default.  A per-launch skew check that would let `:auto` choose `:flat`
+is a future direction 📝.
 
 The `:total` of a scan is used here as an ORDERED reduction.  `reduce-warp`'s butterfly is not one.
 
@@ -6612,9 +6621,21 @@ The `:total` of a scan is used here as an ORDERED reduction.  `reduce-warp`'s bu
 uniform, because those loop over the segments with collectives inside.  A literal is uniform, and so is a
 cell read.  `:thread` takes any count.
 
-**`:flat` 📝.**  One worker per segment is slow when the lengths are skewed.  On the BMG with 2^20 elements,
-one segment of 524288 among 174762 short ones takes 3.3 ms against 16 us for uniform segments.  A planned
-`:flat` strategy splits the ELEMENTS evenly instead.  It would reuse the flags machinery below.
+**`:flat` ✅.**  One worker per segment is slow when the lengths are skewed: on the H100 with 2^24 elements,
+one giant segment among short ones takes 193 ms under `:auto`, because one thread folds it.  `:flat` balances the work whatever the
+lengths, after Merrill and Garland's merge-path SpMV:
+- **The items** are the merge of the M = (o_S - o_0) elements with the S segment ends: M + S items in all.
+  The end of segment s is item (o_{s+1} - o_0) + s.  An empty segment is an end with no elements before it.
+- **The partition** splits the items evenly over the workgroups' warps.  Each warp finds its first segment
+  with a binary search of the offsets; each lane, per round, searches the window from there.
+- **The scan** is the flags form's: each lane folds its items to a pair (ends seen, fold since the last
+  end), and the segmented pair scan and the look-back carry an unfinished segment across lanes, warps and
+  workgroups.
+- **The walk** writes `out[s]` at each end.
+
+Its time depends on M + S, not on the lengths: 170 us on the H100 for the giant case, against 4.8 ms for
+CUB's DeviceSegmentedReduce.  Elements are 32-bit because the look-back carries the partial fold in one
+32-bit word.
 
 ### `reduce-segments-by-flags` ✅ and `offsets-from-flags` ✅
 
@@ -6671,26 +6692,32 @@ fold of the elements since the last head.  The pairs combine as
 
 That is associative, though not commutative, for any associative `fn`.  The lowering has `scan-vec`'s
 shape:
-1. **Partition:** the elements, not the segments, are split evenly over the workgroups, so the work is
-   balanced whatever the segment lengths.
-2. **Each thread folds its run** to one pair.
-3. **The workgroup scans the pairs:** a warp-level scan in registers, then the warps' totals through local
+1. **Partition:** the elements, not the segments, are split evenly over the workgroups and their warps, so
+   the work is balanced whatever the segment lengths.
+2. **Each warp walks its share in rounds** of W x 8 elements.  Lane l loads the 8 consecutive elements at
+   8l in the round, so a warp's loads are contiguous; it folds them to one pair, and a segmented
+   `scan-warp` of the pairs orders the lanes.
+3. **The workgroup scans the warps' pairs:** each warp's last lane brings its warp's pair, through local
    memory.
 4. **The look-back** hands the pair on to the next workgroup.  It needs two status words per workgroup,
    and a reader accepts a workgroup only when both carry the same tag.
-5. **Each thread walks its run again.**  A head at j > 0 ends segment c - 1, and the thread holding j writes
-   it.  The thread holding element N - 1 writes the last segment and the count.
+5. **Each warp walks its share again**, round by round.  A head at j > 0 ends segment c - 1, and the lane
+   holding j writes it.  The lane holding element N - 1 writes the last segment and the count.
 
 `offsets-from-flags` is the same pass without the values.
 
-**Choosing a form.**  Measured on the BMG with 2^20 elements and 512 workgroups (endeavour 228).  The
-times are indicative, not a benchmark:
+**Choosing a form.**  Measured on the H100 with 2^24 float elements, the best group count (endeavour 228;
+the full tables, with the BMG and the 2^19 / 2^20 sizes, are in `benchmarks/REPORT-scan.md`):
 
-| segments | `reduce-segments` (best strategy) | `reduce-segments-by-flags` |
-| :--- | :--- | :--- |
-| uniform, length 1 / 32 / 1000 | 25 / 8 / 14 us | about 50-65 us |
-| power law (20% empty, up to 50000 long) | 249 us | about 50-65 us |
-| one giant (half the vector) | 3252 us | about 50-65 us |
+| segments | `reduce-segments` (strategy) | `reduce-segments-by-flags` | CUB |
+| :--- | :--- | :--- | :--- |
+| uniform, length 1 / 32 | 96 / 76 us (`:thread`) | 219 / 99 us | 24066 / 772 us |
+| uniform, length 128 / 1000 | 32 / 35 us (`:warp`) | 97 / 96 us | 199 / 52 us |
+| power law (20% empty, up to 50000 long) | 169 us (`:flat`) | 99 us | 213 us |
+| one giant (half the vector) | 170 us (`:flat`) | 111 us | 4768 us |
+
+CUB's column is DeviceSegmentedReduce over the offsets.  Its flags-form equivalent, ReduceByKey, takes
+79-127 us.
 
 ### Segmented reductions and autodiff ✅
 
@@ -6813,13 +6840,20 @@ upsweep / downsweep orchestration this chapter once sketched.
 **How it works.**  This is a single-pass "decoupled look-back" scan:
 1. **Ordering:** each workgroup takes a ticket with `ordered-workgroup-id`.  Workgroup k can only wait on
    workgroups that started before it, so the scan cannot deadlock.
-2. **Partition:** the ticket chooses a contiguous chunk of ceil(N / workgroups) elements.  Each thread takes
-   a contiguous run of that chunk.
-3. **Each thread folds its run** in order.
-4. **The workgroup scans the folds** with `scan-workgroup ... :exclusive :total`.
+2. **Partition:** the ticket chooses a contiguous chunk of the vector, and each warp takes a contiguous
+   share of the chunk.
+3. **Each warp walks its share in rounds** of W x 4 elements, W the warp width.  Lane l loads the 4
+   consecutive elements at 4l in the round, so a warp's loads are contiguous and all are issued before any
+   is used.  Each lane folds its 4, `scan-warp ... :total` orders the lanes, and the warp keeps a running
+   total of its rounds.
+4. **The workgroup scans the warps' totals** with `scan-workgroup ... :exclusive :total`.
 5. **Thread 0 looks back** over the earlier workgroups' published totals, combining them on the left.  It
    publishes its own total, then broadcasts the workgroup's prefix.
-6. **Each thread walks its run again**, writing `out`.
+6. **Each warp walks its share again**, round by round, writing `out`.
+
+On the H100 with 2^24 floats it takes 90 us, against 65 us for CUB's DeviceScan and 76 us for
+`torch.cumsum`.  The gap is traffic: this reads the input twice (3N in all), and CUB's single pass reads it
+once (2N).  A single-pass variant that keeps the chunk in registers is a future direction 📝.
 
 Ordered at every level, it accepts any associative binop.  A workgroup whose chunk is past the end still
 publishes the identity, so later workgroups are not left waiting.

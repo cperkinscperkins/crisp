@@ -54,24 +54,30 @@ fold of the elements since the last head.  The pairs combine as
 
 That is associative, though not commutative, for any associative `fn`.  The lowering has `scan-vec`'s
 shape:
-1. **Partition:** the elements, not the segments, are split evenly over the workgroups, so the work is
-   balanced whatever the segment lengths.
-2. **Each thread folds its run** to one pair.
-3. **The workgroup scans the pairs:** a warp-level scan in registers, then the warps' totals through local
+1. **Partition:** the elements, not the segments, are split evenly over the workgroups and their warps, so
+   the work is balanced whatever the segment lengths.
+2. **Each warp walks its share in rounds** of W x 8 elements.  Lane l loads the 8 consecutive elements at
+   8l in the round, so a warp's loads are contiguous; it folds them to one pair, and a segmented
+   `scan-warp` of the pairs orders the lanes.
+3. **The workgroup scans the warps' pairs:** each warp's last lane brings its warp's pair, through local
    memory.
 4. **The look-back** hands the pair on to the next workgroup.  It needs two status words per workgroup,
    and a reader accepts a workgroup only when both carry the same tag.
-5. **Each thread walks its run again.**  A head at j > 0 ends segment c - 1, and the thread holding j writes
-   it.  The thread holding element N - 1 writes the last segment and the count.
+5. **Each warp walks its share again**, round by round.  A head at j > 0 ends segment c - 1, and the lane
+   holding j writes it.  The lane holding element N - 1 writes the last segment and the count.
 
 `offsets-from-flags` is the same pass without the values.
 
-**Choosing a form.**  Measured on the BMG with 2^20 elements and 512 workgroups (endeavour 228).  The
-times are indicative, not a benchmark:
+**Choosing a form.**  Measured on the H100 with 2^24 float elements, the best group count (endeavour 228;
+the full tables, with the BMG and the 2^19 / 2^20 sizes, are in `benchmarks/REPORT-scan.md`):
 
-| segments | `reduce-segments` (best strategy) | `reduce-segments-by-flags` |
-| :--- | :--- | :--- |
-| uniform, length 1 / 32 / 1000 | 25 / 8 / 14 us | about 50-65 us |
-| power law (20% empty, up to 50000 long) | 249 us | about 50-65 us |
-| one giant (half the vector) | 3252 us | about 50-65 us |
+| segments | `reduce-segments` (strategy) | `reduce-segments-by-flags` | CUB |
+| :--- | :--- | :--- | :--- |
+| uniform, length 1 / 32 | 96 / 76 us (`:thread`) | 219 / 99 us | 24066 / 772 us |
+| uniform, length 128 / 1000 | 32 / 35 us (`:warp`) | 97 / 96 us | 199 / 52 us |
+| power law (20% empty, up to 50000 long) | 169 us (`:flat`) | 99 us | 213 us |
+| one giant (half the vector) | 170 us (`:flat`) | 111 us | 4768 us |
+
+CUB's column is DeviceSegmentedReduce over the offsets.  Its flags-form equivalent, ReduceByKey, takes
+79-127 us.
 

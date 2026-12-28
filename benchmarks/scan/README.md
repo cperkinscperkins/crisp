@@ -2,6 +2,8 @@
 
 Crisp's `scan-vec`, `reduce-segments` (each `:strategy`) and `reduce-segments-by-flags`, timed against
 the peers on the same GPU, over the same data files.  This suite is run by hand, like the FNO suite.
+The latest results are summarised in [../REPORT-scan.md](../REPORT-scan.md); each run's tables are in
+`results/<device>-<date>/summary.md`.
 - **NVIDIA:** CUB (`DeviceScan`, `DeviceSegmentedReduce`, `DeviceReduce::ReduceByKey`), plus PyTorch
   (`cumsum`, `segment_reduce`, `index_add_`) and torch_scatter (`segment_csr`, `segment_coo`).
 - **Intel:** Crisp only, for now.

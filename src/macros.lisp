@@ -1042,9 +1042,10 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
 ;;; Grid reductions are not versioned: replaying one would write the outputs and counters again.
 ;;; ===========================================================================================
 
-(defparameter *ad-versioned-reductions* '("REDUCE-WARP" "REDUCE-WORKGROUP")
+(defparameter *ad-versioned-reductions* '("REDUCE-WARP" "REDUCE-WORKGROUP" "SCAN-WARP" "SCAN-WORKGROUP")
   "BUG 100.  The in-place reductions whose result the backward's primal replay re-runs: the
-   all-reduces, which touch nothing but the variable and their scratch.")
+   all-reduces, which touch nothing but the variable and their scratch.  Endeavour 228: and the scans
+   (their variable, and any :total, which the replayed statement rewrites).")
 
 (defun %ad-form-head-name (form)
   "The symbol-name of FORM's head, or NIL."

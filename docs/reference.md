@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-24T18:55:23.624325Z
+Generated on 2026-12-28T09:01:56.970353Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -2997,7 +2997,7 @@ Generated on 2026-12-24T18:55:23.624325Z
 ---
 ### DEFUN `REGISTER-OPS-ANALYZERS`
 
-  > Registers all expression analyzer functions.  > Redefined for 082-atomics to add atomic RMW op analyzers.  > Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler.
+  > Registers all expression analyzer functions.  > Redefined for 082-atomics to add atomic RMW op analyzers.  > Endeavor 109: adds mod / rem under both :crisp-language and :crisp.compiler.  > Endeavour 228: the scans, scan-vec and the segmented reductions (register-228-scan-analyzers).
 
 
 ---
@@ -3333,7 +3333,7 @@ Generated on 2026-12-24T18:55:23.624325Z
 ---
 ### DEFPARAMETER `*176-IMPLICIT-SCRATCH-SPECS*`
 
-  > Endeavour 176.  For each reduction Crisp can supply scratch for: the operator's name, how many  >    leading elements of the form (operator included) are positional, and the scratch keys Crisp  >    allocates when the caller leaves them out, in the order they are bound.
+  > Endeavour 176.  For each reduction Crisp can supply scratch for: the operator's name, how many  >    leading elements of the form (operator included) are positional, and the scratch keys Crisp  >    allocates when the caller leaves them out, in the order they are bound.  228: scan-workgroup.
 
 
 ---
@@ -3994,6 +3994,343 @@ Generated on 2026-12-24T18:55:23.624325Z
 ### DEFUN `%226-FFT-TWIDDLE-BASE-P`
 
   > Endeavour 226 step 4b: T if this fft! expansion reads its twiddles one per layer from the interleaved table  >    (*226-fft-twiddle-base* is on for this target).
+
+
+---
+### DEFPARAMETER `*228-SEGMENT-ITEMS-PER-LANE*`
+
+  > Endeavour 228, step 4.  K: the consecutive elements one lane folds per round in reduce-segments'  >    :warp and :workgroup strategies.  A round covers warp-size * K consecutive elements, so it stays a  >    coalesced span while each lane's K stay in order.  Provisional; tuned in step 6.
+
+
+---
+### DEFPARAMETER `*228-SCAN-VEC-PER-LANE*`
+
+  > Endeavour 228, step 6a.  Elements each lane holds in one round of scan-vec's warp walk: a round is  >    warp-size * this many consecutive elements.  The loads of a round are independent, so this is also  >    the loads in flight per lane.
+
+
+---
+### DEFPARAMETER `*228-FLAGS-PER-LANE*`
+
+  > Endeavour 228, step 6a.  Elements each lane holds in one round of the flags forms' warp walk: a  >    round is warp-size * this many consecutive elements, its loads all issued before any is used.  8:  >    the segmented warp scan per round is the flags forms' cost, so more per lane pays (BMG 2^24, flags  >    giant: 4 -> 843 us, 8 -> 647, 16 -> 576, but uniform1 16 -> 854 against 8 -> 735).
+
+
+---
+### DEFPARAMETER `*228-FLAT-PER-LANE*`
+
+  > Endeavour 228, step 6b.  Merge items each lane holds in one round of reduce-segments :flat: a round  >    is warp-size * this many consecutive items of the merge of elements and segment ends.  8: best on  >    the H100 (2^24 giant 162 us, against 195 at 16 and 304 at 2; uniform1 278 against 404), within 10%  >    of the BMG's best (giant 1275 against 1146 at 16).
+
+
+---
+### DEFPARAMETER `*228-SEGMENT-AUTO-THRESHOLDS*`
+
+  > Endeavour 228, step 4 (R3); tuned in step 6c.  reduce-segments :auto, by the AVERAGE segment length  >    N/S at run time: :thread up to the first, :warp up to the second, :workgroup above.  64: at 2^24 an  >    average of 32 runs fastest on :thread (H100 76 us against :warp's 89; BMG 170 against 485) and 128  >    on :warp (H100 33 against 76).  1024: at 1000 :warp still beats :workgroup (H100 35 against 49).  >    The average cannot see skew -- one giant segment among short ones -- for which :flat is the answer.
+
+
+---
+### DEFUN `%228-FAIL`
+- **Args**: `(CONTROL &REST ARGS)`
+
+  > Endeavour 228.  Signals a crisp-compiler-error whose message is CONTROL formatted with ARGS, printing  >    the user's forms as written (in :crisp-language, lower case), like %227-fail.
+
+
+---
+### DEFUN `%228-SCAN-KEYS`
+- **Args**: `(OP)`
+
+  > Endeavour 228.  The keys scan form OP accepts after its identity (and the mode word).
+
+
+---
+### DEFUN `%228-NORMALIZE-SCAN-FORM`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228.  Scan form EXPR in its canonical shape, (OP FN VAR IDENTITY :mode M . KEYS): the optional  >    bare mode word after the identity (:inclusive or :exclusive, D2) becomes a :mode key, inclusive when  >    absent.  Idempotent.  Owns the scan's argument refusals: VAR and :total must name variables, the mode  >    must be one of the two words, and the keys come in pairs from the form's own set.  Used by the  >    analyzers, the Pass-1 scanner and the VJPs, so every pass sees the same form.
+
+
+---
+### DEFUN `%228-SCAN-WARP-EXPAND`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228.  The forward lowering of a canonical (scan-warp FN VAR IDENTITY :mode M [:total T]).  >    An inclusive Kogge-Stone scan in registers: log2(warp) rounds of shuffle-up, a lane at or above the  >    distance combining the lower lane's value on the LEFT (so a non-commutative FN is scanned in lane  >    order).  The total is the last lane's inclusive value, broadcast.  :exclusive then shifts the  >    inclusive values up one lane, lane 0 taking IDENTITY.  A plain function, not a macro: the VJP  >    registry must see the unexpanded construct (BUG 081).
+
+
+---
+### DEFUN `%228-MARK-TOTAL-UNIFORMITY`
+- **Args**: `(NORM ENV LEVEL)`
+
+  > Endeavour 228.  After a scan, its :total variable holds the same value in every thread of the warp  >    (LEVEL :warp-uniform) or the workgroup (:uniform): record that, as reduce-warp does for its variable  >    (194), so a collective may be gated on it.  The scanned variable needs nothing: its set! of a  >    lane-varying value already marks it divergent.
+
+
+---
+### DEFUN `%228-ANALYZE-SCAN-WARP`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228.  Analyzer for scan-warp: normalizes the form, analyzes its lowering, marks :total  >    warp-uniform.
+
+
+---
+### DEFUN `%228-ANALYZE-SCAN-WORKGROUP`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228.  Analyzer for scan-workgroup: normalizes the form, supplies its shared scratch when the  >    caller left it out (the reduce-workgroup machinery, 176: typed from the identity), analyzes the  >    lowering, marks :total uniform.
+
+
+---
+### DEFUN `%228-SCAN-WORKGROUP-EXPAND`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228.  The forward lowering of a canonical (scan-workgroup FN VAR IDENTITY :mode M [:total T]  >    :local-scratch-vec S).  Each warp scans itself (scan-warp, same mode) and lane 0 stores the warp's  >    total in S[warp]; after a barrier every thread folds the totals of the EARLIER warps, left to right,  >    and combines that prefix on the left of its own value -- order kept for a non-commutative FN.  :total  >    folds all of S.  The fold is serial over at most (local size / warp) words, read as broadcasts: no  >    second-level shuffle scan, so any local size and any FN (a follow-up may scan the totals in a warp).  >    A trailing barrier lets the next scan through S (a loop) write it safely.  Its own collective check  >    comes first, so a divergent call is refused naming scan-workgroup, not the scan-warp inside.
+
+
+---
+### DEFUN `%228-SCAN-VEC-BOOL`
+- **Args**: `(V KEY)`
+
+  > Endeavour 228.  The compile-time boolean V given for scan-vec's KEY: T for t / true, NIL for nil /  >    false.  Anything else is refused -- the key picks the lowering, so it cannot be a run-time value.
+
+
+---
+### DEFUN `%228-NORMALIZE-SCAN-VEC-FORM`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228, step 3.  scan-vec form EXPR in its canonical shape,  >      (SCAN-VEC FN VEC IDENTITY OUT :mode M :reverse R :%accumulate A),  >    M :inclusive or :exclusive, R and A T or NIL.  The optional bare mode word after OUT becomes :mode  >    (D2).  :%accumulate is internal -- scan-vec's VJP emits it, OUT[i] += the scan, by atomic-add! -- and  >    is refused in user source only by not being documented.  Idempotent.  Owns the argument refusals:  >    VEC and OUT name vectors, the mode is one of the two words, the keys come in pairs from the set.
+
+
+---
+### DEFUN `%228-LOOK-BACK-WORKGROUP-FORM`
+- **Args**: `(FN TOTAL IDENTITY TILE LID)`
+
+  > Endeavour 228, step 3.  The per-WORKGROUP decoupled look-back, any binop: a form whose value, in  >    every thread, is FN folded over the TOTALs of the workgroups whose ticket is below TILE (IDENTITY for  >    tile 0), earlier tiles on the LEFT.  TOTAL is workgroup-uniform; TILE is the workgroup's  >    ordered-workgroup-id (so every tile waited on has started); LID the local linear id.  >    Endeavour 201's status word and epoch, one word per WORKGROUP (:match-num-workgroups) rather than  >    per thread: word = (tag << 32) | bits(value), tag = epoch*4+1 for a tile's AGGREGATE, epoch*4+2 for  >    its INCLUSIVE prefix.  Thread 0 publishes, walks back, publishes its inclusive prefix and broadcasts  >    the exclusive one through a local cell; the barrier after makes the call site refuse divergence.  >    Relaunch: the LAST tile's thread 0 bumps the epoch after publishing.  By then every tile has read it:  >    each tile reads the epoch before it publishes anything, and the last tile's walk ended on an  >    inclusive word whose own walk ended on an earlier one, down to tile 0 -- every tile in between  >    published an aggregate.  32-bit values (uint, int, float), through 201's %lbs-to-bits / -from-bits.
+
+
+---
+### DEFUN `%228-ANALYZE-SCAN-VEC`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 3.  Analyzer for scan-vec: normalizes the form, checks its types, analyzes its  >    lowering (%228-scan-vec-expand).
+
+
+---
+### DEFUN `%228-SCAN-VEC-CHECK-TYPES`
+- **Args**: `(NORM ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 3.  Refuses a scan-vec whose VEC or OUT is not a vector, whose elements are not  >    32 bits (the look-back carries one value with a 32-bit tag in a 64-bit status word, D4), or whose  >    element types differ from the identity's.
+
+
+---
+### DEFUN `%228-INT-LITERAL`
+- **Args**: `(N SUFFIX)`
+
+  > Endeavour 228, step 4.  The Crisp integer literal N with SUFFIX ("u", "ul") as the symbol the reader  >    makes of it -- 4ul is a symbol, not a string -- interned in crisp.compiler like the literals written  >    in this file's own backquotes.
+
+
+---
+### DEFUN `%228-CEIL-DIV-FORM`
+- **Args**: `(A B)`
+
+  > Endeavour 228, step 4.  The ulong form ceil(A / B), B > 0.
+
+
+---
+### DEFUN `%228-SEGMENT-BOUNDS-BINDINGS`
+- **Args**: `(OFFSETS S WARP-BROADCAST-P)`
+
+  > Endeavour 228, step 4.  Let bindings of %rs-b and %rs-e, segment S's [begin, end) from OFFSETS as  >    ulong, the end clamped to at least the begin (a decreasing pair is an empty segment rather than a  >    ~2^64-trip loop).  WARP-BROADCAST-P wraps the two reads in to-warp-uniform: a read at a warp-uniform  >    index is only :unknown to the uniformity analysis (semantic-aref), so the :warp path's round loop  >    would otherwise be refused around its scan-warp.  One ulong shuffle pair per segment.
+
+
+---
+### DEFUN `%228-SEGMENT-ROUND-FORM`
+- **Args**: `(FN VALS IDENTITY BASE-FORM END ACC)`
+
+  > Endeavour 228, step 4.  One round of a warp folding a run: lane l folds its K consecutive elements  >    from BASE-FORM (its own start, below END only), then scan-warp's :total combines the lanes IN LANE  >    ORDER and the round's total is folded into ACC on the right.  Every lane runs the scan-warp (the  >    element guard is around the loads only).
+
+
+---
+### DEFUN `%228-SEGMENTS-THREAD-FORM`
+- **Args**: `(FN VALS OFFSETS IDENTITY OUT)`
+
+  > Endeavour 228, step 4.  reduce-segments :thread: global thread T reduces segments T, T + NT*L, ...  >    serially, left to right.  No collectives.  Uses the %rs- bindings of %228-reduce-segments-expand.
+
+
+---
+### DEFUN `%228-SEGMENTS-WARP-FORM`
+- **Args**: `(FN VALS OFFSETS IDENTITY OUT)`
+
+  > Endeavour 228, step 4.  reduce-segments :warp: global warp G (workgroup-linear-id * warps + warp-id)  >    reduces segments G, G + total warps, ...  Each segment in rounds of warp-size*K consecutive  >    elements (%228-segment-round-form); lane 0 writes the result.  The bounds are broadcast with  >    to-warp-uniform so the round loop is warp-uniform.
+
+
+---
+### DEFUN `%228-SEGMENTS-WORKGROUP-FORM`
+- **Args**: `(FN VALS OFFSETS IDENTITY OUT)`
+
+  > Endeavour 228, step 4.  reduce-segments :workgroup: workgroup W reduces segments W, W + NT, ...  >    Warp w takes the contiguous slice [b + w*PW, b + (w+1)*PW) of the segment (PW = ceil(len / warps)),  >    in rounds as :warp does; then ONE scan-workgroup :total over the warp aggregates (lane 0 holds its  >    warp's, the other lanes the identity) combines the warps in order, and local thread 0 writes it.  >    The scanned variable is reduce-segments-agg: scan-workgroup's implicit scratch is named after it and  >    the hoists print that name as a C++ identifier.
+
+
+---
+### DEFUN `%228-SEGMENTS-BROADCAST-FORM`
+- **Args**: `(SRC OFFSETS DST)`
+
+  > Endeavour 228, step 4 (R5).  The VJP's body: dst[j] += src[s] for every j of segment s, by  >    atomic-add!.  The worker (thread, warp or workgroup) is picked by %rs-st, the run-time strategy code  >    (0 / 1 / 2), so the backward partitions as the forward did; its WIDTH threads stride over the  >    segment.  No collectives (order does not matter: each element receives one value).
+
+
+---
+### DEFUN `%228-ANALYZE-REDUCE-SEGMENTS`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, steps 4-5.  Analyzer for reduce-segments: normalizes the form, checks its types,  >    analyzes its lowering (%228-reduce-segments-expand).  Step 5: a :segments value must be an integer,  >    and -- for a strategy that runs warp or workgroup collectives in a loop over the segments (:warp,  >    :workgroup, :auto) -- the same in every thread of the workgroup, since it bounds that loop.
+
+
+---
+### DEFUN `%228-SEG-COMBINE`
+- **Args**: `(FN LC LV RC RV)`
+
+  > Endeavour 228, step 5.  The value form of the segmented combine (LC,LV) . (RC,RV): RV when the right  >    part holds a head (RC > 0), else FN(LV, RV).  The count is (+ LC RC); callers form it themselves,  >    AFTER the value, which reads the right part's old count.
+
+
+---
+### DEFUN `%228-FLAGS-HEAD-FORM`
+- **Args**: `(FLAGS J)`
+
+  > Endeavour 228, step 5.  The uint form, 1u when element J starts a segment and 0u otherwise: element 0  >    always does, any other when its flag is nonzero (read through to-ulong, so any integer flag type).
+
+
+---
+### DEFUN `%228-FLAGS-WARP-AND-WORKGROUP-SCAN`
+- **Args**: `(FN IDENTITY VALUEP)`
+
+  > Endeavour 228, step 5.  Forms, inside %228-flags-expand's bindings, for the EXCLUSIVE segmented scan  >    of the runs' pairs (%sf-hc, %sf-v) over the workgroup, into (%sf-ec, %sf-ev), and the workgroup's  >    total into (%sf-wc, %sf-wv).  A Kogge-Stone scan in registers per warp (two shuffle-ups a round,  >    the lower lane on the LEFT), shifted up one lane for exclusive; lane 0 stores the warp's total in  >    local scratch; after a barrier each thread folds the earlier warps' totals, left to right (serial,  >    as scan-workgroup does: at most local-size / warp words, read as broadcasts).  VALUEP NIL: the count  >    alone (F1, the VJP).  Values cross memory as 32 bits (%lbs-to-bits).
+
+
+---
+### DEFUN `%228-FLAGS-LOOK-BACK`
+- **Args**: `(FN IDENTITY VALUEP)`
+
+  > Endeavour 228, step 5.  Forms, inside %228-flags-expand's bindings, for the decoupled look-back over  >    the workgroups' pairs: (%sf-gc, %sf-gv) becomes the segmented fold of the pairs of every workgroup  >    whose ticket is below %sf-tk.  scan-vec's protocol (%228-look-back-workgroup-form: thread 0  >    publishes an AGGREGATE, walks back folding aggregates until an INCLUSIVE word, publishes its own  >    inclusive pair, broadcasts the exclusive one; the last ticket bumps the epoch), but the pair needs  >    TWO status words per workgroup, seg-flags-status-c and -v, each (tag << 32) | 32 bits, written in  >    that order.  A reader accepts a workgroup only when BOTH words carry the same tag of this epoch --  >    one tag per kind per epoch, so matching tags are one publication -- and otherwise reads both again;  >    no ordering between the two stores is needed.  VALUEP NIL: the count word alone.
+
+
+---
+### DEFUN `%228-NORMALIZE-OFFSETS-FROM-FLAGS-FORM`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228, step 5 (F1).  offsets-from-flags form EXPR checked and returned as is,  >      (OFFSETS-FROM-FLAGS FLAGS OFFSETS COUNT).  >    Owns the argument refusals: three names, the offsets not the flags.
+
+
+---
+### DEFUN `%228-NORMALIZE-REDUCE-SEGMENTS-BY-FLAGS-FORM`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228, step 5 (F2).  reduce-segments-by-flags form EXPR in its canonical shape,  >      (REDUCE-SEGMENTS-BY-FLAGS FN VALS FLAGS IDENTITY OUT :count C :%broadcast B),  >    C a cell name or NIL, B T or NIL.  :%broadcast is internal -- the VJP emits it: OUT[j] += VALS[k]  >    for every element j of segment k, by atomic-add! (VALS then holds one value per SEGMENT, OUT one  >    per element).  Idempotent.  Owns the argument refusals.
+
+
+---
+### DEFUN `%228-FLAGS-CHECK-VECTOR`
+- **Args**: `(WHO V WHAT ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5.  Refuses V unless it is a vector; returns its element type.
+
+
+---
+### DEFUN `%228-FLAGS-CHECK-FLAGS-AND-COUNT`
+- **Args**: `(WHO FLAGS COUNT ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5.  Refuses FLAGS unless an integer vector, and COUNT (when given) unless a uint  >    cell.
+
+
+---
+### DEFUN `%228-OFFSETS-FROM-FLAGS-CHECK-TYPES`
+- **Args**: `(NORM ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5 (F1).  Refuses offsets-from-flags unless FLAGS is an integer vector, OFFSETS a  >    uint vector and COUNT a uint cell.  The offsets are uint: the counts the scan carries are 32 bits.
+
+
+---
+### DEFUN `%228-REDUCE-SEGMENTS-BY-FLAGS-CHECK-TYPES`
+- **Args**: `(NORM ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5 (F2).  Refuses reduce-segments-by-flags unless FLAGS is an integer vector,  >    COUNT a uint cell, and VALS / OUT vectors of the identity's type, 32-bit (uint, int or float: the  >    look-back carries each workgroup's fold in a 32-bit half of a status word, as scan-vec's does).
+
+
+---
+### DEFUN `%228-ANALYZE-OFFSETS-FROM-FLAGS`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5 (F1).  Analyzer for offsets-from-flags: checks the form and its types,  >    analyzes its lowering (%228-flags-expand :offsets).
+
+
+---
+### DEFUN `%228-REDUCE-SEGMENTS-BY-FLAGS-EXPAND`
+- **Args**: `(NORM)`
+
+  > Endeavour 228, step 5 (F2).  The lowering of normalized reduce-segments-by-flags form NORM:  >    %228-flags-expand, :reduce or (:%broadcast, the VJP's) :broadcast.
+
+
+---
+### DEFUN `%228-ANALYZE-REDUCE-SEGMENTS-BY-FLAGS`
+- **Args**: `(EXPR ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 5 (F2).  Analyzer for reduce-segments-by-flags: normalizes the form, checks its  >    types, analyzes its lowering.
+
+
+---
+### DEFUN `REGISTER-228-SCAN-ANALYZERS`
+
+  > Endeavour 228.  Registers scan-warp, scan-workgroup, scan-vec, reduce-segments, offsets-from-flags  >    and reduce-segments-by-flags under both packages, by name (as the 175 reductions are).  Called at  >    the end of register-ops-analyzers.
+
+
+---
+### DEFUN `%228-SCAN-VEC-EXPAND`
+- **Args**: `(NORM)`
+
+  > Endeavour 228, step 3; step 6a's coalesced split.  The lowering of normalized scan-vec form NORM.  N  >    elements, NT workgroups of NW warps of W lanes, V = *228-scan-vec-per-lane*.  Global warp  >    G = TK*NW + warp-id (TK the ordered-workgroup-id, so warp order is scan order) owns the sub-chunk  >    [G*SC, min((G+1)*SC, N)), SC = ceil(N / (NT*NW)) -- not rounded to a round, so a short vector still  >    spreads over the workgroups and the look-back is exercised (specs 40-48); it walks it in  >    rounds of W*V consecutive positions, lane l holding the V at round + l*V.  Then:  >      1. per round: the lane folds its V in order; scan-warp gives the round's total; the warp's  >         aggregate is the totals folded in round order;  >      2. scan-workgroup over the warps' aggregates (each warp's LAST lane carries it, the others  >         IDENTITY, so an exclusive scan gives every lane of warp w the fold of warps 0..w-1) :exclusive  >         with :total -> the warp's prefix in the workgroup, and the workgroup's total;  >      3. look back over earlier workgroups' totals -> the workgroup's prefix P;  >      4. the rounds again from fn(P, the warp's prefix): per round the lane loads its V, folds them,  >         scan-warp :exclusive gives its start within the round; it walks its V writing OUT; the carry  >         takes the round's total.  >    Each round's loads come before any use, so V loads per lane are in flight.  Positions are in SCAN  >    order; :reverse maps position j to element N-1-j.  Each element is read and written by one thread,  >    so OUT may be VEC.  :%accumulate (the VJP's) adds into OUT with atomic-add!.  Every scan-warp is  >    reached by whole warps: the round count is uniform in a warp, the guards are inside.  Deterministic  >    names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings; the variable the inner  >    scan-workgroup scans stays scan-vec-agg (its scratch is named after it).
+
+
+---
+### DEFUN `%228-FLAGS-ROUND-SCAN`
+- **Args**: `(FN IDENTITY VALUEP EXCLUSIVEP)`
+
+  > Endeavour 228, step 6a.  Forms, inside one round of %228-flags-expand's walk, for the segmented scan  >    of the lanes' pairs (%sf-rc, %sf-rv) across the WARP: a Kogge-Stone scan in registers (two  >    shuffle-ups a round, the lower lane on the LEFT); the round's total, the last lane's inclusive pair,  >    broadcast into (%sf-rtc, %sf-rtv); with EXCLUSIVEP the lane's exclusive pair into (%sf-rec, %sf-rev),  >    lane 0 taking (0, IDENTITY).  VALUEP NIL: the count alone.  Whole warps only: the round count is  >    warp-uniform.
+
+
+---
+### DEFUN `%228-FLAGS-EXPAND`
+- **Args**: `(KIND FN VALS FLAGS IDENTITY OUT COUNT)`
+
+  > Endeavour 228, step 5; step 6a's coalesced split.  The one-pass lowering behind the flags forms, KIND  >    one of  >      :offsets   -- offsets-from-flags: OUT (the offsets) gets each head's position, OUT[S] = N, and  >                    the cell COUNT gets S, the number of segments (F1);  >      :reduce    -- reduce-segments-by-flags: OUT[k] = FN folded over segment k of VALS, and COUNT (if  >                    given) gets S (F2);  >      :broadcast -- F2's VJP: OUT (per element) += VALS[k], k the element's segment (VALS per segment),  >                    by atomic-add!.  >    N is the length of FLAGS (:offsets), VALS (:reduce) or OUT (:broadcast).  scan-vec's split  >    (%228-scan-vec-expand): global warp G = TK*NW + warp-id owns [G*SC, min((G+1)*SC, N)),  >    SC = ceil(N / (NT*NW)), walked in rounds of W*V consecutive elements (V = *228-flags-per-lane*), lane  >    l holding the V at round + l*V.  The pair is (heads, the fold since the last head).  Then:  >      1. per round: the lane's pair over its V; the warp's segmented scan gives the round's total; the  >         warp's aggregate folds the totals in round order;  >      2. the workgroup's exclusive segmented scan (%228-flags-warp-and-workgroup-scan) of the warps'  >         aggregates, each carried by its warp's LAST lane (the others (0, IDENTITY)) -> every lane of  >         warp w gets the fold of warps 0..w-1; and the workgroup's total;  >      3. look back over earlier workgroups -> the workgroup's pair; joined, the warp's start pair;  >      4. the rounds again: per round the lane's exclusive pair in the warp joined to the carry gives its  >         state (cnt = heads before it, run = the fold from the last of them); it walks its V: a head at  >         j > 0 ENDS segment cnt-1 at j-1 -- this thread writes it, and only this one -- then starts  >         segment cnt; the lane holding element N-1 writes the last segment, OUT[S] = N (:offsets) and  >         COUNT; the carry takes the round's total.  >    A write past the end of OUT (fewer than S + 1 offsets, or S results) is dropped, not made; so  >    :broadcast skips a segment past the end of VALS (its forward result was dropped: no gradient).  N = 0:  >    ticket 0's thread 0 writes COUNT = 0 (and OUT[0] = 0 for :offsets).  Deterministic names -- never  >    gensyms -- so Pass 1 and Pass 2 see the same scratch bindings.
+
+
+---
+### DEFUN `%228-FLAT-SEARCH-FORM`
+- **Args**: `(OFFSETS LO HI D RESULT)`
+
+  > Endeavour 228, step 6b.  Forms setting RESULT to the number of segments s in [LO, HI) whose END item  >    lies before merge diagonal D -- the end of segment s is merge item (offsets[s+1] - %fl-o0) + s, an  >    increasing function of s -- by binary search; LO, HI and D ulong forms (HI <= the segment count).  >    %while, so lanes may take different trip counts: no collective inside.
+
+
+---
+### DEFUN `%228-SEGMENTS-FLAT-FORM`
+- **Args**: `(FN VALS OFFSETS IDENTITY OUT)`
+
+  > Endeavour 228, step 6b.  reduce-segments :strategy :flat, inside %228-reduce-segments-expand's  >    bindings (%rs-ns the segment count S, %rs-n = (length~ vals)).  The MERGE of the elements  >    [o0, oS) (o0 = offsets[0], oS = offsets[S]) with the S segment ends has M = (oS - o0) + S items, the  >    end of segment s at item (offsets[s+1] - o0) + s, after its last element.  scan-vec's split over  >    the items: global warp G = TK*NW + warp-id (TK the ordered-workgroup-id) owns [G*SC, min((G+1)*SC, M)),  >    SC = ceil(M / (NT*NW)), in rounds of W*V items (V = *228-flat-per-lane*), lane l the V at  >    round + l*V.  A lane finds its position (s = the ends before it, j = o0 + d - s) by binary search:  >    once per warp over all segments, then per round in the window [s_round, s_round + l*V] (each item  >    is at most one end).  It loads its V candidate elements vals[j..j+V) and V candidate ends  >    offsets[s+1..s+V] before walking: item i is the end of segment s when j = offsets[s+1], else element  >    j.  The pair (ends, the fold since the last end) is the flags forms' segmented pair, so:  >      1. per round the lane's pair, the warp's segmented scan (%228-flags-round-scan), the warp's  >         aggregate; 2. the workgroup's exclusive scan of the aggregates (each warp's last lane carries  >         it); 3. the look-back over workgroups (%228-flags-look-back); 4. the rounds again, ONE walk each:  >         an element folds into the lane's run, an end of s writes OUT[s] (dropped past the end of OUT)  >         and resets the run to IDENTITY -- except the lane's FIRST end, whose segment began before the  >         lane: its run waits in %fl-first until the round scan gives the fold before the lane, then  >         OUT[s] = fn(that, first).  >    Each segment's end is one item, so each OUT[s] is written once, by one lane; an empty segment's run  >    is IDENTITY.  Elements outside [o0, oS) are in no segment and never read.  Values cross memory as  >    32 bits (the look-back's words): 32-bit elements only, checked in the type check.  Deterministic  >    names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings.
+
+
+---
+### DEFUN `%228-NORMALIZE-REDUCE-SEGMENTS-FORM`
+- **Args**: `(EXPR)`
+
+  > Endeavour 228, step 4.  reduce-segments form EXPR in its canonical shape,  >      (REDUCE-SEGMENTS FN VALS OFFSETS IDENTITY OUT :strategy S :segments K :%broadcast B),  >    S one of :auto :thread :warp :workgroup :flat (default :auto), K the segment count or NIL (step 5:  >    NIL means (length~ offsets) - 1), B T or NIL.  :%broadcast is internal --  >    the VJP emits it: OUT[j] += VALS[s] for every j of segment s, by atomic-add! (VALS then holds one  >    value per SEGMENT, OUT one per element).  Idempotent.  Owns the argument refusals: VALS, OFFSETS and  >    OUT name vectors, the keys come in pairs from the set, the strategy is a literal one of the four, OUT  >    is neither VALS nor OFFSETS.
+
+
+---
+### DEFUN `%228-REDUCE-SEGMENTS-EXPAND`
+- **Args**: `(NORM)`
+
+  > Endeavour 228, step 4.  The lowering of normalized reduce-segments form NORM (R2-R3, R5 of scan.md).  >    Shared bindings (%rs-ns segments -- the :segments value when given  >    (step 5), else (length~ offsets) - 1; %rs-nt workgroups of %rs-l threads, %rs-wg the workgroup's  >    linear id, %rs-nw warps of %rs-w lanes), then the strategy's body.  :auto computes the strategy code  >    %rs-st at run time from N = (length~ vals) -- of OUT when broadcasting, whose OUT is per element --  >    against *228-segment-auto-thresholds* and runs one of the three bodies under a uniform condition.  >    Step 6b: :flat (%228-segments-flat-form), a merge-path walk balanced over elements AND segment  >    ends; :auto does not pick it yet.  Deterministic names -- never gensyms -- so Pass 1 and Pass 2 see the same scratch bindings.
+
+
+---
+### DEFUN `%228-REDUCE-SEGMENTS-CHECK-TYPES`
+- **Args**: `(NORM ENV CONTEXT LOCATION)`
+
+  > Endeavour 228, step 4.  Refuses a reduce-segments whose VALS, OFFSETS or OUT is not a vector, whose  >    offsets are not integers, whose VALS / OUT elements differ from the identity's type, or -- for a  >    strategy that combines lanes (:warp, :workgroup, :auto) -- whose elements a shuffle cannot move; for :flat (step 6b), whose elements are not 32 bits.
 
 
 ---
@@ -7348,6 +7685,41 @@ Generated on 2026-12-24T18:55:23.624325Z
 
 
 ---
+### DEFUN `%228-VJP-SCAN`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 228.  VJP of scan-warp / scan-workgroup, + only.  For y = inclusive-scan(x),  >    x_adj[j] = sum over i >= j of y_adj[i] = T - excl[j], T the total of y_adj and excl its EXCLUSIVE scan;  >    for y = exclusive-scan(x), x_adj[j] = sum over i > j of y_adj[i] = T - incl[j].  So the backward is the  >    OPPOSITE-mode scan of the adjoint, in place, subtracted from its total.  A :total tot = sum(x) adds  >    the sum of tot's adjoints (over the warp / workgroup) to every x_adj, and zeroes tot's adjoint (the  >    scan overwrote tot).  The workgroup forms reuse the forward's scratch: the scan ends with a barrier,  >    so the reduction after it may write it.
+
+
+---
+### DEFUN `%228-VJP-SCAN-VEC`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 228, step 3 (S4).  VJP of (scan-vec #'+ VEC IDENTITY OUT mode :reverse R), + only.  An  >    inclusive scan's out[i] sums x[j] for j <= i (in scan order), so x_adj[j] sums out_adj[i] for i >= j:  >    the same-mode scan of OUT_GRAD in the OTHER direction (exclusive likewise, i > j).  Emitted as  >      (scan-vec #'+ OUT_GRAD 0.0 VEC_GRAD mode :reverse (not R) :%accumulate t)  >    -- added into VEC_GRAD by atomic-add!, as every other read of an input adds its adjoint.  Linear:  >    nothing of the forward is needed, so the backward kernel never waits on a forward look-back.  >    Refused in place (VEC = OUT: the input's values are gone, and an input may not be written) and for a  >    VEC that is not a kernel input or an OUT that is not an output.
+
+
+---
+### DEFUN `%228-VJP-REDUCE-SEGMENTS`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 228, step 4 (R5).  VJP of (reduce-segments #'+ VALS OFFSETS IDENTITY OUT :strategy S), +  >    only.  out[s] sums vals[j] over segment s, so vals_adj[j] += out_adj[s]: a BROADCAST of OUT_GRAD  >    over the same segments, emitted as  >      (reduce-segments #'+ OUT_GRAD OFFSETS IDENTITY VALS_GRAD :strategy S :segments K :%broadcast t)  >    -- atomic-add! into VALS_GRAD, as every other read of an input adds its adjoint.  Linear: nothing of  >    the forward is needed.  Refused for another FN, for an OUT that is not a kernel output, and for  >    OFFSETS that are not a kernel input (computed in the kernel: the backward re-reads them but the  >    forward's writes are not replayed -- measured, spec 72's first cut got 0 for 1); :inert when VALS  >    is not a differentiable input.
+
+
+---
+### DEFUN `%228-VJP-OFFSETS-FROM-FLAGS`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 228, step 5 (F1).  offsets-from-flags reads integer flags and writes integer offsets and a  >    count: nothing in it carries a gradient, so it is :inert.
+
+
+---
+### DEFUN `%228-VJP-REDUCE-SEGMENTS-BY-FLAGS`
+- **Args**: `(FORM CTX)`
+
+  > Endeavour 228, step 5 (F2).  VJP of (reduce-segments-by-flags #'+ VALS FLAGS IDENTITY OUT), + only.  >    out[k] sums vals[j] over segment k, so vals_adj[j] += out_adj[k]: a BROADCAST of OUT_GRAD over the  >    same segments, emitted as  >      (reduce-segments-by-flags #'+ OUT_GRAD FLAGS IDENTITY VALS_GRAD :%broadcast t)  >    -- the same one pass, counts only, atomic-add! into VALS_GRAD.  Linear: nothing of the forward is  >    needed.  Refused for another FN, for an OUT that is not a kernel output, and for FLAGS that are not  >    a kernel input (BUG 216: computed in the kernel, the backward re-reads them but the forward's  >    writes are not replayed); :inert when VALS is not a differentiable input.  The :count cell is an  >    integer and carries no gradient.
+
+
+---
 ## File: `C:\Users\cperk\Documents\crisp-man\src\codegen.lisp`
 
 ### DEFUN `%COOP-LENGTH`
@@ -9248,7 +9620,7 @@ Generated on 2026-12-24T18:55:23.624325Z
 ---
 ### DEFPARAMETER `*WARP-COLLECTIVE-OPERATOR-NAMES*`
 
-  > Operators whose correctness depends on the warp width the kernel actually runs at.  >    reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a  >    user writes, and listing them means the scan works whether or not they have been expanded.  >    Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.
+  > Operators whose correctness depends on the warp width the kernel actually runs at.  >    reduce-warp and reduce-workgroup are listed as well as the raw shuffles: they are the forms a  >    user writes, and listing them means the scan works whether or not they have been expanded.  >    Endeavour 212: the votes -- a ballot's bits are lane positions, and any? / all? count the lanes.  >    Endeavour 228: scan-warp / scan-workgroup / scan-vec / reduce-segments / the flags forms.
 
 
 ---
@@ -12845,7 +13217,7 @@ Generated on 2026-12-24T18:55:23.624325Z
 ---
 ### DEFPARAMETER `*AD-VERSIONED-REDUCTIONS*`
 
-  > BUG 100.  The in-place reductions whose result the backward's primal replay re-runs: the  >    all-reduces, which touch nothing but the variable and their scratch.
+  > BUG 100.  The in-place reductions whose result the backward's primal replay re-runs: the  >    all-reduces, which touch nothing but the variable and their scratch.  Endeavour 228: and the scans  >    (their variable, and any :total, which the replayed statement rewrites).
 
 
 ---

@@ -949,17 +949,25 @@ Stream compaction, one element per thread:
 
 - **The offsets** are an integer vector (`uint`, `int`, `ulong` or `long`), non-decreasing, ending at or
   before `(length~ vals)`.  This is not checked at run time.
-- **Types:** any scalar element type, 64-bit included.  `out` must not be `vals`.
+- **Types:** any scalar element type, 64-bit included, except under `:flat`, which takes 32-bit `uint`,
+  `int` or `float`.  `out` must not be `vals`.
 - **Launch and placement:** any launch size.  Like the other collectives, it must be in non-divergent
   code.
-- **The strategy** gives one segment to each worker, and the workers stride over the segments:
+- **The strategy.**  `:thread`, `:warp` and `:workgroup` give one segment to each worker, and the workers
+  stride over the segments.  `:flat` splits the work evenly instead:
 
   | `:strategy` | one segment per | best for |
   |---|---|---|
-  | `:thread` | thread (a serial fold) | many very short segments |
-  | `:warp` | warp (rounds of `scan-warp`) | segments of tens to about a thousand |
+  | `:thread` | thread (a serial fold) | short segments: an average length up to about 64 |
+  | `:warp` | warp (rounds of `scan-warp`) | segments of about 64 to a thousand |
   | `:workgroup` | workgroup (`scan-workgroup` of the warps' folds) | few, very long segments |
-  | `:auto` (default) | picked at run time from the average length N/S: up to 4 `:thread`, up to 1024 `:warp`, else `:workgroup` | |
+  | `:flat` | none: the elements and the segment ends are split evenly over every thread (a merge path) | skewed lengths: a power law, one giant segment, many empty ones |
+  | `:auto` (default) | picked at run time from the average length N/S: up to 64 `:thread`, up to 1024 `:warp`, else `:workgroup`.  It never picks `:flat` | |
+
+- **`:auto` cannot see skew.**  It knows only the average, and one giant segment among many short ones
+  still has a short average.  On the H100 at 2^24 elements, such data takes 193 ms under `:auto` (one
+  thread folds the giant segment) and 0.17 ms under `:flat`.  If the segment lengths may be skewed, write `:strategy :flat`.  On regular
+  lengths `:flat` is 2-5x slower than what `:auto` picks, which is why it is not the default.
 
 - **`:segments n`** sets the segment count when the offsets vector is longer than S + 1, as
   `offsets-from-flags` leaves it.  It must be an integer.  Under `:warp`, `:workgroup` and `:auto` it must
@@ -1008,12 +1016,21 @@ Stream compaction, one element per thread:
 - **Lengths:** a write past the end of `out` or `offsets` is dropped.  `vals` and `flags` must be the same
   length; that is not checked.
 
-**Which one to use** (BMG, 2^20 elements, 512 workgroups, indicative):
-- **Short, regular segments:** `reduce-segments` with `:auto` takes 8-25 us.
-- **Skewed lengths** (a power law, or one giant segment among many small ones): `reduce-segments-by-flags`
-  takes about 50 us whatever the distribution.  The best fixed `reduce-segments` strategy takes 249 us on
-  the power law, and 3.3 ms when one segment is half the vector.
-- A load-balanced `:flat` strategy for CSR offsets is planned.
+**Which one to use** (H100, 2^24 float elements, the best group count; CUB and torch for scale):
+
+| data | best Crisp form | Crisp | CUB | torch |
+|---|---|---|---|---|
+| CSR, regular, average 128-1000 | `reduce-segments`, `:auto` (`:warp`) | 32-35 us | 52-199 us | 51-165 us |
+| CSR, regular, average 1-32 | `reduce-segments`, `:auto` (`:thread`) | 76-96 us | 772-24066 us | 609-19117 us |
+| CSR, power law | `reduce-segments :strategy :flat` | 169 us | 213 us | 171 us |
+| CSR, one giant segment | `reduce-segments :strategy :flat` | 170 us | 4768 us | 3505 us |
+| flags, any distribution | `reduce-segments-by-flags` | 96-111 us (219 at length 1) | 79-127 us | 190-14841 us |
+
+- **CSR offsets you already have:** `reduce-segments`, leaving `:auto` unless the lengths may be skewed,
+  and then `:flat`.
+- **Flags:** `reduce-segments-by-flags`, one pass whatever the distribution.  Its time does not depend
+  on the segment lengths.
+- The full tables, the BMG numbers included, are in `benchmarks/REPORT-scan.md`.
 
 **Autodiff.**
 - `+` only, for all of these forms; a `min` / `max` gradient is refused.
