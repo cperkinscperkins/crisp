@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "It reduces 32-bit uint, int or float elements"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  The look-back carries 32 bits; double values are refused (a follow-up).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type d-vec (vector double :address-space :global :align :compact))
+
+(def-kernel by_flags_double (a f &out out)
+  (declare #'(d-vec u-vec &out d-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments-by-flags #'+ a f 0.0d0 out))

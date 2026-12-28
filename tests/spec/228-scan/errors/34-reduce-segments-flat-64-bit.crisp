@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "32-bit word of its look-back"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 6b.  :strategy :flat carries partial folds through 32-bit look-back words, so it
+;; refuses 64-bit elements (here ulong; :thread, :warp and :workgroup take them).
+
+(def-type l-vec (vector ulong :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel segments_wide (a offs &out out)
+  (declare #'(l-vec u-vec &out l-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ a offs 0ul out :strategy :flat))

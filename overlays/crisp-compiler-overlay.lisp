@@ -5,6 +5,20 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-28 -- endeavour 228 (scan-warp / scan-workgroup, scan-vec, reduce-segments with
+;;;; :thread / :warp / :workgroup / :flat / :auto, offsets-from-flags, reduce-segments-by-flags) folded into
+;;;; src/ by script (put_temp_files_here/228-fold/fold.py: LIVE copies by offset; 92 forms, 65 live, one
+;;;; capture wrapper MERGED):
+;;;;   * new      -> src/analysis/ops.lisp: one 228 block at the end (the specials, the %228-* lowerings and
+;;;;                 checks, register-228-scan-analyzers, the four scan-operator macrolets);
+;;;;                 src/autodiff.lisp: the five %228-vjp-* + ONE eval-when of six register-vjp
+;;;;   * replaced -> *176-implicit-scratch-specs* (ops), *warp-collective-operator-names* (codegen),
+;;;;                 *ad-versioned-reductions* (macros)
+;;;;   * merged   -> the register-ops-analyzers wrapper: (register-228-scan-analyzers) is its last call
+;;;;   * dropped  -> 27 dead copies, *228-original-register-ops-analyzers*, the TEMPORARY probes
+;;;;                 (CRISP_228_PER_LANE / _PROBE / _NO_SLP / _PIPELINE; kept in 228-fold/overlay-with-probes.lisp)
+;;;;   Patched directly during the endeavour: tests/verify-autodiff-runner.lisp.
+;;;;
 ;;;; EMPTY as of 2026-12-24 -- endeavour 227 (the when-thread-is family's one spelling, when-group-is,
 ;;;; when-is-last-workgroup, BUG 174's quoted :set-to) folded into src/ by script (put_temp_files_here/227-fold/fold.py:
 ;;;; LIVE copies by offset; 19 forms, 16 live, one capture wrapper MERGED):

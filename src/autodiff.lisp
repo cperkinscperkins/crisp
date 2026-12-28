@@ -9458,3 +9458,161 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
       (log:debug "213: ~d of ~d binding(s) needed by the backward (closed over later bindings)"
                  (length names) (length bindings))
       names)))
+
+;;;; ===========================================================================================
+;;;; Endeavour 228 -- the VJPs of the scans and the segmented reductions (+ only; tests/spec/228-scan/scan.md).
+;;;; ===========================================================================================
+
+(defun %228-vjp-scan (form ctx)
+  "Endeavour 228.  VJP of scan-warp / scan-workgroup, + only.  For y = inclusive-scan(x),
+   x_adj[j] = sum over i >= j of y_adj[i] = T - excl[j], T the total of y_adj and excl its EXCLUSIVE scan;
+   for y = exclusive-scan(x), x_adj[j] = sum over i > j of y_adj[i] = T - incl[j].  So the backward is the
+   OPPOSITE-mode scan of the adjoint, in place, subtracted from its total.  A :total tot = sum(x) adds
+   the sum of tot's adjoints (over the warp / workgroup) to every x_adj, and zeroes tot's adjoint (the
+   scan overwrote tot).  The workgroup forms reuse the forward's scratch: the scan ends with a barrier,
+   so the reduction after it may write it."
+  (let* ((norm (%228-normalize-scan-form form))
+         (op (car norm))
+         (workgroup-p (string-equal (symbol-name op) "SCAN-WORKGROUP")))
+    (destructuring-bind (fn var identity &key mode total local-scratch-vec) (cdr norm)
+      (declare (ignore identity))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "~(~a~): autodiff is supported only for the + scan.  The adjoint of a sum scan is a sum scan in the opposite direction, exact and needing nothing from the forward pass; a min / max scan would route each adjoint to the lane that supplied the running extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."
+                   op))
+      (unless (and var (symbolp var))
+        (return-from %228-vjp-scan nil))
+      (let* ((local-adj (getf ctx :local-adj))
+             (vadj (funcall local-adj var))
+             (tadj (and total (funcall local-adj total)))
+             (pkg (or (symbol-package op) (find-package :crisp-language)))
+             (red (intern (if workgroup-p "REDUCE-WORKGROUP" "REDUCE-WARP") pkg))
+             (opposite (if (eq mode :exclusive) :inclusive :exclusive))
+             (skeys (when workgroup-p (list :local-scratch-vec local-scratch-vec)))
+             (ty (gensym "SCAN-TY"))
+             (tb (gensym "SCAN-TB")))
+        (log:debug "228 VJP ~a (~s): ~a <- ~s scan of ~a~@[, plus the total's adjoint ~a~]"
+                   op mode vadj opposite vadj tadj)
+        `(let ((,ty 0.0))
+           (,op ,fn ,vadj 0.0 ,opposite :total ,ty ,@skeys)
+           (set! ,vadj (- ,ty ,vadj))
+           ,@(when total
+               `((let ((,tb ,tadj))
+                   (,red ,fn ,tb 0.0 ,@skeys)
+                   (set! ,vadj (+ ,vadj ,tb))
+                   (set! ,tadj 0.0)))))))))
+
+(defun %228-vjp-scan-vec (form ctx)
+  "Endeavour 228, step 3 (S4).  VJP of (scan-vec #'+ VEC IDENTITY OUT mode :reverse R), + only.  An
+   inclusive scan's out[i] sums x[j] for j <= i (in scan order), so x_adj[j] sums out_adj[i] for i >= j:
+   the same-mode scan of OUT_GRAD in the OTHER direction (exclusive likewise, i > j).  Emitted as
+     (scan-vec #'+ OUT_GRAD 0.0 VEC_GRAD mode :reverse (not R) :%accumulate t)
+   -- added into VEC_GRAD by atomic-add!, as every other read of an input adds its adjoint.  Linear:
+   nothing of the forward is needed, so the backward kernel never waits on a forward look-back.
+   Refused in place (VEC = OUT: the input's values are gone, and an input may not be written) and for a
+   VEC that is not a kernel input or an OUT that is not an output."
+  (let ((norm (%228-normalize-scan-vec-form form)))
+    (destructuring-bind (op fn vec identity out &key mode reverse %accumulate) norm
+      (declare (ignore identity %accumulate))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "scan-vec: autodiff is supported only for the + scan.  The adjoint of a sum scan is a sum scan in the opposite direction, exact and needing nothing from the forward pass; a min / max scan would route each adjoint to the element that supplied the running extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP scan-vec ~s -> ~s: inputs ~s outputs ~s" vec out inputs outputs)
+        (when (eq vec out)
+          (%228-fail "scan-vec: an in-place scan (~s into itself) is not differentiable.  Its input values are overwritten, and a kernel's inputs may not be written.  Scan into a separate output vector: (scan-vec #'+ ~s 0.0 out)."
+                     vec vec))
+        (unless (member out outputs)
+          (%228-fail "scan-vec: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate scan-vec reads a kernel input and writes a kernel output." out))
+        (unless (member vec inputs)
+          (log:debug "228 VJP scan-vec: ~s is not a differentiable input -- inert" vec)
+          (return-from %228-vjp-scan-vec :inert))
+        (let* ((pkg (or (symbol-package vec) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) 0.0 ,(funcall grad vec) ,mode
+                          :reverse ,(not reverse) :%accumulate t)))
+          (log:debug "228 VJP scan-vec: ~s" bwd)
+          bwd)))))
+
+(defun %228-vjp-reduce-segments (form ctx)
+  "Endeavour 228, step 4 (R5).  VJP of (reduce-segments #'+ VALS OFFSETS IDENTITY OUT :strategy S), +
+   only.  out[s] sums vals[j] over segment s, so vals_adj[j] += out_adj[s]: a BROADCAST of OUT_GRAD
+   over the same segments, emitted as
+     (reduce-segments #'+ OUT_GRAD OFFSETS IDENTITY VALS_GRAD :strategy S :segments K :%broadcast t)
+   -- atomic-add! into VALS_GRAD, as every other read of an input adds its adjoint.  Linear: nothing of
+   the forward is needed.  Refused for another FN, for an OUT that is not a kernel output, and for
+   OFFSETS that are not a kernel input (computed in the kernel: the backward re-reads them but the
+   forward's writes are not replayed -- measured, spec 72's first cut got 0 for 1); :inert when VALS
+   is not a differentiable input."
+  (let ((norm (%228-normalize-reduce-segments-form form)))
+    (destructuring-bind (op fn vals offsets identity out &key strategy segments %broadcast) norm
+      (declare (ignore %broadcast))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "reduce-segments: autodiff is supported only for the + reduction.  The adjoint of a segment sum hands each element its segment's adjoint, exact and needing nothing from the forward pass; a min / max would route the adjoint to the element that supplied the extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP reduce-segments ~s -> ~s: inputs ~s outputs ~s" vals out inputs outputs)
+        (unless (member out outputs)
+          (%228-fail "reduce-segments: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate reduce-segments reads a kernel input and writes a kernel output." out))
+        (unless (member vals inputs)
+          (log:debug "228 VJP reduce-segments: ~s is not a differentiable input -- inert" vals)
+          (return-from %228-vjp-reduce-segments :inert))
+        (unless (member offsets inputs)
+          (%228-fail "reduce-segments: the offsets ~s are not a kernel input, so --differentiate cannot use them.  The backward kernel reads the offsets again, but it does not replay the writes that computed them in the forward pass (workgroup scratch starts empty in every launch), so the gradient would be silently wrong.  Pass the offsets to the kernel as an argument."
+                     offsets))
+        (let* ((pkg (or (symbol-package vals) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) ,offsets ,identity ,(funcall grad vals)
+                          :strategy ,strategy :segments ,segments :%broadcast t)))
+          (log:debug "228 VJP reduce-segments: ~s" bwd)
+          bwd)))))
+
+(defun %228-vjp-offsets-from-flags (form ctx)
+  "Endeavour 228, step 5 (F1).  offsets-from-flags reads integer flags and writes integer offsets and a
+   count: nothing in it carries a gradient, so it is :inert."
+  (declare (ignore ctx))
+  (log:debug "228 VJP offsets-from-flags ~s: integer only -- inert" form)
+  :inert)
+
+(defun %228-vjp-reduce-segments-by-flags (form ctx)
+  "Endeavour 228, step 5 (F2).  VJP of (reduce-segments-by-flags #'+ VALS FLAGS IDENTITY OUT), + only.
+   out[k] sums vals[j] over segment k, so vals_adj[j] += out_adj[k]: a BROADCAST of OUT_GRAD over the
+   same segments, emitted as
+     (reduce-segments-by-flags #'+ OUT_GRAD FLAGS IDENTITY VALS_GRAD :%broadcast t)
+   -- the same one pass, counts only, atomic-add! into VALS_GRAD.  Linear: nothing of the forward is
+   needed.  Refused for another FN, for an OUT that is not a kernel output, and for FLAGS that are not
+   a kernel input (BUG 216: computed in the kernel, the backward re-reads them but the forward's
+   writes are not replayed); :inert when VALS is not a differentiable input.  The :count cell is an
+   integer and carries no gradient."
+  (let ((norm (%228-normalize-reduce-segments-by-flags-form form)))
+    (destructuring-bind (op fn vals flags identity out &key count %broadcast) norm
+      (declare (ignore count %broadcast))
+      (unless (and (consp fn) (symbolp (car fn)) (string-equal (symbol-name (car fn)) "FUNCTION")
+                   (symbolp (second fn)) (string= (symbol-name (second fn)) "+"))
+        (%228-fail "reduce-segments-by-flags: autodiff is supported only for the + reduction.  The adjoint of a segment sum hands each element its segment's adjoint, exact and needing nothing from the forward pass; a min / max would route the adjoint to the element that supplied the extreme, which the forward pass does not record, and another binop needs its partial derivatives at every step.  Use #'+, or skip --differentiate for this kernel."))
+      (let ((inputs (getf ctx :inputs))
+            (outputs (getf ctx :outputs)))
+        (log:debug "228 VJP reduce-segments-by-flags ~s -> ~s: inputs ~s outputs ~s" vals out inputs outputs)
+        (unless (member out outputs)
+          (%228-fail "reduce-segments-by-flags: ~s is not an output of the kernel, so its gradient is unknown.  Under --differentiate it reads a kernel input and writes a kernel output." out))
+        (unless (member vals inputs)
+          (log:debug "228 VJP reduce-segments-by-flags: ~s is not a differentiable input -- inert" vals)
+          (return-from %228-vjp-reduce-segments-by-flags :inert))
+        (unless (member flags inputs)
+          (%228-fail "reduce-segments-by-flags: the flags ~s are not a kernel input, so --differentiate cannot use them.  The backward kernel reads the flags again, but it does not replay the writes that computed them in the forward pass (BUG 216: workgroup scratch starts empty in every launch), so the gradient would be silently wrong.  Pass the flags to the kernel as an argument."
+                     flags))
+        (let* ((pkg (or (symbol-package vals) (find-package :crisp-language)))
+               (grad (lambda (s) (intern (format nil "~A_GRAD" (symbol-name s)) (or (symbol-package s) pkg))))
+               (bwd `(,op ,fn ,(funcall grad out) ,flags ,identity ,(funcall grad vals) :%broadcast t)))
+          (log:debug "228 VJP reduce-segments-by-flags: ~s" bwd)
+          bwd)))))
+
+(eval-when (:load-toplevel :execute)
+  (register-vjp "SCAN-WARP"                (function %228-vjp-scan))
+  (register-vjp "SCAN-WORKGROUP"           (function %228-vjp-scan))
+  (register-vjp "SCAN-VEC"                 (function %228-vjp-scan-vec))
+  (register-vjp "REDUCE-SEGMENTS"          (function %228-vjp-reduce-segments))
+  (register-vjp "OFFSETS-FROM-FLAGS"       (function %228-vjp-offsets-from-flags))
+  (register-vjp "REDUCE-SEGMENTS-BY-FLAGS" (function %228-vjp-reduce-segments-by-flags)))

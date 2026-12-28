@@ -1,0 +1,20 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=300@0:0.01 offs=[0 50 50 177 200] at.A=137 expect.A=1.0 group=64 groups=4 h=0.5 atol=5e-2 output-vec=4
+;;
+;; Endeavour 228, step 6b (TDD).  The + VJP under :flat: d out[s] / d vals[j] = 1 for j in segment s
+;; (spec 70's data: segments of 50, 0, 127 and 23 elements, elements 200..299 in none), so element 137
+;; (segment 2) has gradient 1.  The VJP is the strategy-independent broadcast, but the NUMERICAL side
+;; runs the :flat forward on metal -- over 4 workgroups, so its look-back carries segment 2 (327
+;; merge items over 4 workgroups of 64).
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel diff_reduce_segments_flat (A offs &out C)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 64))
+  (reduce-segments #'+ A offs 0.0 C :strategy :flat))

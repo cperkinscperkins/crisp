@@ -1,0 +1,32 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 257 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  scan-warp with a user binop that is associative but NOT commutative
+;; (last-nonzero: the later operand wins unless it is 0).  The scan must combine earlier lanes on the LEFT.
+;; Lane l holds l + 1 when l is a multiple of 3, else 0, so its prefix is the last multiple of 3 at or
+;; before it, plus 1: 3 floor(l / 3) + 1.  Combining in the wrong order returns an earlier value.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+;; last-nonzero is associative but NOT commutative: the later operand wins unless it is 0 (0 is the
+;; identity).  A scan that combined its operands in the wrong order would return an EARLIER non-zero.
+(def-function last-nonzero (a b)
+  (declare #'(uint uint => uint))
+  (if (!= b 0u) b a))
+
+(def-kernel scan_warp_non_commutative (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 64))
+  (let ((lane (to-ulong (warp-lane)))
+        (v    (if (= (mod lane 3ul) 0ul) (to-uint (+ lane 1ul)) 0u))
+        (want (to-uint (+ (* (/ lane 3ul) 3ul) 1ul))))
+    (scan-warp #'last-nonzero v 0u)
+    (when (!= v want)
+      (atomic-inc! (~ res 0ul)))
+    (atomic-inc! (~ res 1ul))))

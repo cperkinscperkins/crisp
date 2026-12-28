@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  scan-warp's :total is the same in every lane of the warp: WARP-uniform, so a
+;; warp collective under a condition on it is accepted (a reduce-warp inside a when on tot).  Lane l holds
+;; 1u: total W, and reduce-warp of 1u under the when gives W again.  res[0] counts wrong values.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_warp_uniform_total (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((v   1u)
+        (tot 0u)
+        (w   (to-uint (warp-size))))
+    (scan-warp #'+ v 0u :total tot)
+    (when (= tot w)
+      (let ((c 1u))
+        (reduce-warp #'+ c 0u)
+        (when (!= c w)
+          (atomic-inc! (~ res 0ul)))))
+    (atomic-inc! (~ res 1ul))))

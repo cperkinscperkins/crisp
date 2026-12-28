@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be a uint cell"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  The count is a uint cell, not a vector.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel flags_count_vector (f &out o c)
+  (declare #'(u-vec &out u-vec u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (offsets-from-flags f o c))

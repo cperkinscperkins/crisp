@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: ":total names a variable"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228.  :total receives the scan's total, so it must name a variable (let-bound by the caller),
+;; not a place or an expression.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_total_not_variable (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((v 1u))
+    (scan-workgroup #'+ v 0u :total (~ res 1ul))
+    (set! (~ res 0ul) v)))

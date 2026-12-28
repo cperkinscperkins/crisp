@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=16@0:0.01 flags=[1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1] at.A=13 expect.A=1.0 group=64 groups=4 h=0.5 atol=5e-2 output-vec=4
+;;
+;; Endeavour 228, step 5 (TDD).  The + VJP of reduce-segments-by-flags: d out[k] / d vals[j] = 1 for j in
+;; segment k.  16 inputs over 4 workgroups (4 elements each, so the counts reach later workgroups through the
+;; look-back); the flags (a uint kernel input) start segments at 0 5 10 12 15 -- five segments, but C has 4
+;; elements, so segment 4 (element 15) is dropped, forward and backward alike.  Gradient 1 inside segments
+;; 0-3, 0 for element 15: a wrong segment index (a missed look-back count) moves an element across that line.
+;; Element 13 (segment 3, in the last workgroup: index 3 needs every earlier workgroup's count): 1.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel diff_reduce_segments_by_flags (A flags &out C)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 64))
+  (reduce-segments-by-flags #'+ A flags 0.0 C))

@@ -1,0 +1,18 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "an in-place scan"
+;; CHECK-FAIL: "an in-place scan"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228, step 3.  An in-place scan-vec overwrites its input, so it is refused under --differentiate,
+;; naming the fix (scan into a separate output).  Forward it compiles (42).  x is there so the kernel has an
+;; input to differentiate: with none, --differentiate has nothing to do and the VJP is never asked.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_scan_vec_in_place (x &out a)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (when (= (get-global-id 0) 0ul)
+    (set! (~ a 0) (~ x 0)))
+  (scan-vec #'+ a 0.0 a))

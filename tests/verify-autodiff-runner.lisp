@@ -507,9 +507,14 @@
              :arg-width 9
              :grad-arg-width 9)))
     ((listp value)
-     (let ((at (cdr (assoc name at-points :test #'string=))))
+     (let ((at (cdr (assoc name at-points :test #'string=)))
+           ;; Endeavour 228: an INTEGER vector input (CSR offsets, indices) -- the spec runner's
+           ;; alist names its element :uint32 / :int32.  Taken only when it is one of those, so
+           ;; a float (or half) vector keeps exactly the float writer it always had.
+           (eb (cdr (assoc name *vad-input-elem-bytes* :test #'string-equal))))
        (list :kind :vector-float
              :length (length value)
+             :elem-bytes (and (member eb '(:uint32 :int32)) eb)
              :perturb-i at
              :arg-width 6
              :grad-arg-width 6)))
@@ -2571,9 +2576,23 @@
   "Writes VALUES into DESC's device buffer using the element width DESC declares.
    Falls back to the float writer, so any descriptor without :elem-bytes behaves exactly as it
    did before 16-bit inputs existed."
-  (if (eql (getf desc :elem-bytes) 2)
-      (write-half-vector queue (getf desc :buffer) values)
-      (write-float-vector queue (getf desc :buffer) values)))
+  (case (getf desc :elem-bytes)
+    (2 (write-half-vector queue (getf desc :buffer) values))
+    ;; Endeavour 228: a 32-bit integer vector (offsets, indices), written as integers.  It is never
+    ;; perturbed -- only the at.<name> input is -- and its _GRAD buffer stays the zeroed float one.
+    ((:uint32 :int32) (%vad-write-int-vector queue (getf desc :buffer) values (getf desc :elem-bytes)))
+    (t (write-float-vector queue (getf desc :buffer) values))))
+
+(defun %vad-write-int-vector (queue buffer values ctype)
+  "Endeavour 228: writes VALUES (numbers, rounded) into BUFFER as 32-bit integers of CFFI type
+   CTYPE (:uint32 or :int32), through the runtime-generic write-bytes-to-buffer.  For integer
+   vector inputs such as a reduce-segments kernel's CSR offsets."
+  (let ((n (length values)))
+    (cffi:with-foreign-object (raw ctype (max n 1))
+      (loop for v in values
+            for i from 0
+            do (setf (cffi:mem-aref raw ctype i) (round v)))
+      (write-bytes-to-buffer queue buffer raw (* 4 n)))))
 
 (defun read-float-vector (queue buffer n)
   (funcall (ecase *ad-runtime*
@@ -2873,18 +2892,43 @@
                                               (cffi:foreign-type-size :uint64) p-off)))))
 
 (defun %vad-global-scratch-unsupported (what)
-  (error "VERIFY-AUTODIFF: this kernel has a :global implicit scratch ~a, which only the :l0 runtime can allocate today; current runtime is ~A.  The :global path was added for BUG 084 against L0 because that is where the grid-level reductions are verified; the CUDA twin is the same shape (cuMemAlloc plus the same descriptor words) and simply has not been needed yet."
+  (error "VERIFY-AUTODIFF: this kernel has a :global implicit scratch ~a, which only the :l0 and :cuda runtimes can allocate today; current runtime is ~A.  The :global path was added for BUG 084 against L0 because that is where the grid-level reductions are verified; the CUDA twin is the same shape (cuMemAlloc plus the same descriptor words) and simply has not been needed yet."
          what *ad-runtime*))
 
+(defun cuda-bind-global-scratch-vector-arg (kernel base-index n-elements elem-bytes)
+  "CUDA twin of L0-BIND-GLOBAL-SCRATCH-VECTOR-ARG (endeavour 228): a :global 1-D compact scratch
+   vector at BASE-INDEX (6 slots).  The first slot is a real device pointer to managed memory
+   (host-addressable, as zeMemAllocShared is); the five descriptor words are the L0 path's."
+  (let* ((byte-size (* n-elements elem-bytes))
+         (buf (cu-alloc-managed byte-size)))
+    (push (cons buf byte-size) *vad-global-scratch-allocs*)
+    (%cuk-set-pointer kernel (+ base-index 0) buf)
+    (loop for k from 1 below 6
+          for v in (list byte-size 0 1 n-elements n-elements)
+          do (%cuk-set-uint64 kernel (+ base-index k) v))))
+
+(defun cuda-bind-global-scratch-cell-arg (kernel base-index byte-size)
+  "CUDA twin of L0-BIND-GLOBAL-SCRATCH-CELL-ARG (endeavour 228): a :global scratch cell at
+   BASE-INDEX (3 slots: pointer, byte-size, offset), in managed memory."
+  (let ((buf (cu-alloc-managed byte-size)))
+    (push (cons buf byte-size) *vad-global-scratch-allocs*)
+    (%cuk-set-pointer kernel (+ base-index 0) buf)
+    (%cuk-set-uint64  kernel (+ base-index 1) byte-size)
+    (%cuk-set-uint64  kernel (+ base-index 2) 0)))
+
 (defun bind-global-scratch-vector-arg (kernel base-index n-elements elem-bytes)
+  "Binds a :global implicit scratch vector for the active runtime (L0 or CUDA; OpenCL refused)."
   (ecase *ad-runtime*
-    (:l0 (l0-bind-global-scratch-vector-arg kernel base-index n-elements elem-bytes))
-    ((:opencl :cuda) (%vad-global-scratch-unsupported "vector"))))
+    (:l0     (l0-bind-global-scratch-vector-arg kernel base-index n-elements elem-bytes))
+    (:cuda   (cuda-bind-global-scratch-vector-arg kernel base-index n-elements elem-bytes))
+    (:opencl (%vad-global-scratch-unsupported "vector"))))
 
 (defun bind-global-scratch-cell-arg (kernel base-index byte-size)
+  "Binds a :global implicit scratch cell for the active runtime (L0 or CUDA; OpenCL refused)."
   (ecase *ad-runtime*
-    (:l0 (l0-bind-global-scratch-cell-arg kernel base-index byte-size))
-    ((:opencl :cuda) (%vad-global-scratch-unsupported "cell"))))
+    (:l0     (l0-bind-global-scratch-cell-arg kernel base-index byte-size))
+    (:cuda   (cuda-bind-global-scratch-cell-arg kernel base-index byte-size))
+    (:opencl (%vad-global-scratch-unsupported "cell"))))
 
 (defvar *vad-global-scratch-zeroed* nil
   "Entries of *VAD-GLOBAL-SCRATCH-ALLOCS* already zeroed (compared by EQ).  Endeavour 179: each
@@ -2905,8 +2949,11 @@
 
    The one zeroing that remains is the kernel's documented precondition: an implicit counter
    must start at zero, as the L0 hoist arranges at setup.  A kernel that leaves any OTHER global
-   scratch dirty across launches will now fail here, and should."
-  (when (eq *ad-runtime* :l0)
+   scratch dirty across launches will now fail here, and should.
+
+   Endeavour 228: CUDA too.  Its buffers are managed memory and every CUDA launch ends in
+   cuCtxSynchronize, so the host write between launches is safe."
+  (when (member *ad-runtime* '(:l0 :cuda))
     (dolist (entry *vad-global-scratch-allocs*)
       (unless (member entry *vad-global-scratch-zeroed* :test #'eq)
         (let ((buf (car entry)) (bytes (cdr entry)))
@@ -2919,6 +2966,9 @@
   (when (eq *ad-runtime* :l0)
     (dolist (entry *vad-global-scratch-allocs*)
       (ignore-errors (ze-mem-free context (car entry)))))
+  (when (eq *ad-runtime* :cuda)
+    (dolist (entry *vad-global-scratch-allocs*)
+      (ignore-errors (cu-free (car entry)))))
   (setf *vad-global-scratch-allocs* nil
         *vad-global-scratch-zeroed* nil))
 
@@ -3015,6 +3065,8 @@
      (setf *ad-device* nil
            *ad-context* nil))
     (:cuda
+     ;; Endeavour 228: free the :global implicit-scratch allocations before the context goes.
+     (%vad-free-global-scratch context)
      (when context (cu-ctx-destroy context))
      (setf *cuda-ad-device* nil))))
 

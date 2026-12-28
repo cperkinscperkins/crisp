@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  scan-workgroup four times in a loop, through the SAME scratch: a round's
+;; writes must not land before every thread has read the previous round's (a missing trailing barrier
+;; shows up here, intermittently).  Round r: thread t holds t + r, so its inclusive prefix is
+;; t(t + 1)/2 + (t + 1) r.  res[0] counts wrong prefixes over all rounds, res[1] the threads checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_workgroup_in_a_loop (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((t0  (get-local-linear-id))
+        (bad 0u))
+    (dotimes+ (r 4)
+      (let ((rr   (to-ulong r))
+            (v    (to-uint (+ t0 rr)))
+            (want (to-uint (+ (/ (* t0 (+ t0 1ul)) 2ul) (* (+ t0 1ul) rr)))))
+        (scan-workgroup #'+ v 0u)
+        (when (!= v want)
+          (set! bad (+ bad 1u)))))
+    (when (!= bad 0u)
+      (atomic-inc! (~ res 0ul)))
+    (atomic-inc! (~ res 1ul))))

@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "the strategy is :auto, :thread, :warp, :workgroup or :flat"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 4.  :block is not a strategy.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel segments_bad_strategy (a offs &out out)
+  (declare #'(u-vec u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ a offs 0u out :strategy :block))

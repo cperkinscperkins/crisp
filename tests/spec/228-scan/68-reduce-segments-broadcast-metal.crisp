@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER d1: 0 2 4 3
+;; HOIST-EXPECT: BUFFER d2: 0 2 4 3
+;; HOIST-EXPECT: BUFFER d3: 0 2 4 3
+;; SKIP-WITH[--differentiate]: "segment sums checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 4 (TDD).  The gradient's body, on metal: (reduce-segments #'+ g offs 0u d :%broadcast t)
+;; adds g[s] to every element of segment s (the VJP emits it with OUT_GRAD as g and VALS_GRAD as d;
+;; :%broadcast is internal).  The harness fills every vector 0 1 2 3, so offsets 0 1 2 3 are three
+;; one-element segments, and d[j] = j + g[j] for j < 3: 0 2 4, with d[3] untouched.  One call per
+;; strategy, 4 workgroups of 32, so the workers stride over the workgroups.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel reduce_segments_broadcast (g offs &out d1 d2 d3)
+  (declare #'(u-vec u-vec &out u-vec u-vec u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments #'+ g offs 0u d1 :strategy :thread    :%broadcast t)
+  (reduce-segments #'+ g offs 0u d2 :strategy :warp      :%broadcast t)
+  (reduce-segments #'+ g offs 0u d3 :strategy :workgroup :%broadcast t))

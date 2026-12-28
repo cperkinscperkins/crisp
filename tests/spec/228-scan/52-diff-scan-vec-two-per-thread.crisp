@@ -1,0 +1,17 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=300@0:0.01 at.A=257 expect.A=43.0 group=32 groups=2 h=0.5 atol=5e-1 output-vec=300
+;;
+;; Endeavour 228, step 3 (TDD).  300 elements over 2 workgroups of 32: C = 150 per workgroup, R = 5 elements
+;; per thread, the last thread of each workgroup short.  The case the 4-element metal specs cannot reach.
+;; d loss / d A_j = 300 - j: 43 at j = 257.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_scan_vec_two_per_thread (A &out C)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 32))
+  (scan-vec #'+ A 0.0 C))

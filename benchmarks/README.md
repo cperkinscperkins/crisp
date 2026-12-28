@@ -90,6 +90,10 @@ benchmarks/
                                 # fixture/ CUDA + Level Zero timers, pytorch/ the reference layer.
                                 # Run by hand (fno/README.md); results in REPORT-fno.md, not results/.
 
+  scan/                         # Scans and segmented reductions (Endeavour 228): run.py (Crisp vs CUB /
+                                # torch / torch_scatter), cub/ the CUB timer, results/ per run.
+                                # Run by hand; summarised in REPORT-scan.md.
+
   results/                      # Canonical JSON benchmark results
   results/scratch/              # Runs the report NEVER reads (see --scratch)
 scripts/
@@ -243,7 +247,8 @@ The `.json` files are machine-readable but hard to digest. To build the comparis
 #   benchmarks/REPORT.md            -- the index: devices, headlines, links
 #   benchmarks/REPORT-matmul.md     -- the matmul suite
 #   benchmarks/REPORT-reduction.md  -- the reduction suite
-# (benchmarks/REPORT-fno.md is written by hand -- see fno/README.md -- and --all leaves it alone.)
+# (benchmarks/REPORT-fno.md and REPORT-scan.md are written by hand -- see fno/README.md, scan/README.md --
+#  and --all leaves them alone.)
 python scripts/crisp_bench/report.py --all
 
 # One suite, or the index alone

@@ -6468,6 +6468,8 @@ Unlike reductions in some CPU languages, GPU reductions **guarantee neither the 
 
 Floating-point addition is only approximately associative, so a float sum can differ in its last bits from run to run. That is normal on GPUs, not a bug.
 
+**Scans are different.**  `scan-warp`, `scan-workgroup` and `scan-vec`, and the segmented reductions built on them (`reduce-segments`, `reduce-segments-by-flags`), always combine earlier values on the left.  Their binop need only be **associative**; an order-dependent one such as "the last nonzero wins" gives the in-order answer.  The reductions above are not order-preserving: `reduce-warp`'s butterfly (`shuffle-xor`) puts a later lane on the left in half the lanes.  An order-preserving reduction would cost one more shuffle, and is a future direction.
+
 ## Boolean Reductions 📝
 
 ### `all?` / `none?` 📝
@@ -6523,346 +6525,350 @@ Possible Implementation
     (grid-reduce! #'logior partial-result 0 result-vec :strategy :cas)))
 ```
 
-## Segmented Reduction 📝
+## Segmented Reduction ✅
 
-With the common use of prefix-sum scans, GPU programmers often find themselves using "segment maps".
-These are very common for "ragged edged" data.  Essentially, you have a source vector of data
-accompanied by a vector of flags, where "1" means start a segment, and "0" continue the segment.
+Ragged data is everywhere: the rows of a sparse matrix, the edges of each node of a graph, the tokens of
+each sequence in a batch, the points of each cell in a grid.  A segmented reduction folds each segment to
+one value.  Crisp takes the segments in either of the two usual representations:
 
-`segmented-reduction` will perform a reduction on each segment, storing the result in a result vector.
-
-In addition to the source data and the flags, this algorithm also needs an `incl-scan` variable which
-is an inclusive scan of the flags.  The inclusive scan will be the indeces of the segment vec were it using
-1 based counting. But since this isn't Visual Basic, we'll subtract one to make it match our 0 based counting.
-
-Note that the output `segment-vec` is also expected to be the correct length, so yet another preperatory step
-will be to reduce the `flags-vec` to count them. 
+- **CSR offsets** (row pointers): segment s is `vals[offsets[s]] .. vals[offsets[s+1] - 1]`.  This is what
+  PyTorch's `segment_csr`, CUB's `DeviceSegmentedReduce` and every CSR sparse format use.
+- **Head flags**: one flag per element, nonzero where a segment starts.
 
 ```
-source-vec  #( 3  1  5  2  8  4  7  9)
-flags-vec   #( 1  0  0  1  0  1  0  0) <- '1' marks the start of each segment
-incl-scan   #( 1  1  1  2  2  3  3  3) <-- inclusive-scan of flags-vec produces this.
-segment-vec #( 9        10    20)      <-- final output
+vals      #( 3  1  5  2  8  4  7  9)
+flags     #( 1  0  0  1  0  1  0  0)   <- nonzero starts a segment
+offsets   #( 0        3     5        8)   <- the same segments as CSR row pointers
+out       #( 9       10    20)         <- (3+1+5) (2+8) (4+7+9)
 ```
 
-| Data:     | `[3,`     | `1,` | `5,` | `2,`    | `8,` | `4,`      | `7,` | `9]` |
-| :---      | :---      | :--- | :--- | :---    | :--- | :---      | :--- | :--- |
-| Flags:    | `[1,`     | `0,` | `0,` | `1,`    | `0,` | `1,`      | `0,` | `0]` |
-| incl-scan:| `1`       | `1`  | `1`  | `2`     | `2`  | `3`       | `3`  | `3`  |
-| Segments: | `(3+1+5)` |      |      | `(2+8)` |      | `(4+7+9)` |      |      |
-| Goal:     | `[9,`     |      |      | `10,`   |      | `20]`     |      |      |
+| vals:     | `3`       | `1` | `5` | `2`     | `8` | `4`       | `7` | `9` |
+| :---      | :---      | :-- | :-- | :---    | :-- | :---      | :-- | :-- |
+| flags:    | `1`       | `0` | `0` | `1`     | `0` | `1`       | `0` | `0` |
+| segments: | `(3+1+5)` |     |     | `(2+8)` |     | `(4+7+9)` |     |     |
+| out:      | `9`       |     |     | `10`    |     | `20`      |     |     |
 
+**The binop.**  Every segmented form is built on the scans of the next chapter.  Each folds a segment
+left to right, so its binop need only be **associative**; it need not commute (see *Binop-Type,
+Commutativity and Associativity* and the scan chapter).  An order-dependent binop such as "the last
+nonzero wins" gives the in-order answer.  The result is deterministic for a given strategy.
 
-```
-;; -- segmented-reduction
-(<T A>
-  (def-grid-function segmented-reduction (source-vec flags-vec incl-scan someFunction identity &out segments-vec)
-    (declare #'((in-vec T A) (in-vec uint A) (in-vec uint A) (binop-type T) T &out (out-vec T A))
-      (global-size :derive-from source-vec :strategy :strided))
-    (loop-vector-stride source-vec (i)
-      (let ((val (~ source-vec i))
-            (segment-id (1- (~ incl-scan i))))
-        ;; each thread just atomically modifies its index in segments-vec
-        (atomic-binop! (~ segments-vec segment-id) someFunction val))))) 
-```
-
-
-
-
-
-## Filtering / Prefix-Sum Scan 📝
-
-A common activity on the GPU is to "find all matches".  Crisp has several macros and functions that
-can help with that.  Most prominent is the support for "prefix-sum scans" such as "exclusive scan" and
-"inclusive scan".  
-In these operations, a vector that consists of matches (1) and misses (0) is converted
-into a vector that counts "how many before".  And a vector in "prefix sum scan" format is easy to 
-then parse to a compact short list of results.  The "word count" example below illustrates.
-
-### `prepare-for-scan--value` 📝
+### `reduce-segments` ✅
 
 ```
-(prepare-for-scan--value input-vec predicateF (<localScratchVar>) ...)
+(reduce-segments fn vals offsets identity out &key strategy segments)
 ```
 
-This is a macro that does most of the busy-work for you in preparation of using either `exclusive-scan-workgroup`
-or `inclusive-scan-workgroup` .  It iterates over input data, applies a predicate and stores the result (1 or 0)
-into a local memory buffer, which is then bound for you are ready for the scan operation.
-
-This macro is meant to be called at the workgroup level ("shop local").
-
-If the element type of `input-vec` is `T` then `predicateF` type is `#(T => bool)` 
-The predicateF operation is called with THE VALUE at `(~ input-vec global-id)`
-
-See an example of using it in `filter` and `find-indices` below.
-
-### `prepare-for-scan--index`
-```
-(prepare-for-scan--index input-vec predicateF (<localScratchVar>) ...)
-```
-This is a macro much like `prepare-for-scan--value` above, except the `predicateF` is type is `#(ulong => bool)`
-and it is called with THE INDEX into `input-vec`.
-
-See an example of using it in `word_search` below.
-
-
-POssible Implementation:
-```
-;; -- prepare-for-scan--value --
-(defmacro prepare-for-scan--value (input-vec predicateF (local-flags-var) &body body)
-  ;; Ensure predicate matches input vector type
-  (c-t-assert (is-type-of predicateF (predicate-type (element-type input-vec))) "Predicate type mismatch")
-
-  ;; Generate the code
-  `(let (;; Allocate the local memory using the name provided by the user
-          (,local-flags-var (make-scratch-vector uint :match-workgroup-size))
-          (local-id (get-local-id))
-          (global-id (get-global-id)))
-
-      ;; Generate Flags in Parallel 
-      (when (< global-id (length~ ,input-vec)) ; Only active threads participate
-        ;; Apply predicate
-        (let ((match? (funcall ,predicateF (~ ,input-vec global-id))))
-          ;; Store 1 or 0 in the user-provided local memory buffer
-          (set! (~ ,local-flags-var local-id) (if match? 1 0))))
-
-      ;; Ensure all flags are written before the user's code runs
-      (sync-workgroup)
-
-      ;; Splice in the body provided by the user
-      ,@body))
-```
-
-### `exclusive-scan-workgroup` 📝
-The purpose of `exclusive-scan-workgroup` is to, for each element in a vector, calculate the sum of all the elements
-that came before it. This is an extremely useful routine. If the activity if "finding matches" then the input vector
-might be a vector of 0s and 1s (where 1 represents a "match"). 
-But other times the vector is the "number of matches" for each of the workgroups or warps, in this case 
-`exclusive-scan-workgroup` lets us transform that into a running total of all matches (ie `#(3 2 7 1) => #(3 5 12 13)`).
-
-Since this only works on the scope of one workgroup, the input vector cannot be longer than the kernel work size.
-
-`exclusive-scan-workgroup` modifies the vector in place.  It returns the final sum of the scan.
-
-It works in two passes, first "sweeping up" the values with an increasing step size, and then "sweeping down" the results.
-This "sweep up" "sweep down" will be more important once we want to start perform these scans on the really big vectors, vectors
-that are bigger than just one workgroup.  
-
-#### Finding Matches Example
-
-Let's assume there a mere 6 threads in a workgroup. Our algorithm finds some match or miss and
-records in a vector, each match or miss stored at the local id of whatever thread did the check.
-Our vector has two states, the "input" state before `exclusive-scan-workgroup` is run, and its modified output state
-once `exclusive-scan-workgroup` is complete. 
-
-`(exclusive-scan-workgroup match-vector)`
+`out[s]` is the fold of segment s, and an empty segment (`offsets[s] = offsets[s+1]`) gives `identity`.
+There are S = `(length~ offsets)` - 1 segments, or `:segments` n of them.
 
 ```
-Input:  #(0 1 0 1 1 0)
-Output: #(0 0 1 1 2 3)
-```
-If you look at the output, the value at each "match" position tells you exactly how many matches came before it:
-  Thread 1: Its output is 0. There were 0 matches before it.
-  Thread 3: Its output is 1. There was 1 match before it (at index 1).
-  Thread 4: Its output is 2. There were 2 matches before it (at indices 1 and 3).
-This output gives each "winner" its unique, zero-based local index (0, 1, 2)
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
 
+;; CSR row sums
+(def-kernel row_sums (vals offsets &out out)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'+ vals offsets 0.0 out))          ; :strategy :auto
 
-### `inclusive-scan-workgroup` 📝
-
-The sister to `exclusive-scan-workgroup`, its output at any index is the sum of the elements up to _and including_ `i`.
-
-```
-Output: #(0 1 1 2 3 3)
-```
-
-#### Possible Implementation
-
-This is a possible implementation of `exclusive-scan-workgroup` realized via a Belloch Scan:
-
-```
-;; -- exclusive-scan-workgroup --
-(defmacro exclusive-scan-workgroup (local-vec)
-  `(let ((local-id (get-local-id))
-         (wg-size (get-local-linear-size)))
-    (declare (workgroup-level))
-     
-     ;; first pass - the up-sweep (reduction tree)
-     ;; In each step, we add the value from 2^d elements away.
-     (do-power-step (stride wg-size)
-      (when (>= local-id stride)
-        (set! (~ ,local-vec local-id)
-              (+ (~ ,local-vec local-id)
-                (~ ,local-vec (- local-id stride)))))
-       (sync-workgroup))
-
-     ;; The last element now holds the total sum. We save it and clear
-     ;; that slot to start the exclusive scan.
-     (let ((total-sum (~ ,local-vec (- wg-size 1))))
-       (when (= local-id (- wg-size 1))
-         (set! (~ ,local-vec local-id) 0))
-       (sync-workgroup)
-
-       ;; second pass - down sweep
-       ;; Now we work back down the tree, distributing the sums.
-       (dec-power-step (stride wg-size)
-        (when (>= local-id stride)
-          ;; Swap and add values between a thread and its partner
-          (let ((partner-idx (- local-id stride)))
-            (let ((temp (~ ,local-vec partner-idx)))
-              (set! (~ ,local-vec partner-idx) (~ ,local-vec local-id))
-              (set! (~ ,local-vec local-id) (+ temp (~ ,local-vec local-id))))))
-         (sync-workgroup))
-
-       ;; The macro can return the total sum from the workgroup
-       total-sum)))
+(def-kernel row_max (vals offsets &out out)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'max vals offsets -1.0e30 out :strategy :warp))
 ```
 
+- **Offsets** are an integer vector: `uint`, `int`, `ulong` or `long` (PyTorch's offsets are int64).  They
+  must be non-decreasing, with `offsets[S] <= (length~ vals)`; that is not checked at run time.  A
+  decreasing pair is read as an empty segment, not as a huge one.
+- **Types:** `vals`, `out` and `identity` share one scalar type, of any width (64-bit included).  `:flat`
+  takes 32-bit `uint`, `int` or `float` only (refused otherwise).
+- **`out` must not be `vals`:** another workgroup may still be reading the element being overwritten
+  (refused).
+- **Launch and placement:** any launch size works, because the workers stride over the segments.  Like
+  every collective it must be reached in non-divergent code, and the local size must be a multiple of the
+  warp width.
 
+**Strategies.**  The first three give one segment to one worker, and the workers stride over the segments.
+`:flat` splits the work evenly instead (below):
 
-### global-exclusive-scan 📝
+| `:strategy` | worker | inside a segment | collectives |
+| :--- | :--- | :--- | :--- |
+| `:thread` | a thread | a serial fold | none |
+| `:warp` | a warp | rounds of W x 4 consecutive elements: each lane folds its 4 in a row, then `scan-warp ... :total` | shuffles only |
+| `:workgroup` | a workgroup | each warp takes a contiguous share in rounds, as `:warp` does; then one `scan-workgroup ... :total` of the warps' folds | 2-3 barriers per segment |
+| `:flat` | every thread | an even share of the merge of elements and segment ends | the flags form's segmented scan and look-back |
+| `:auto` (default) | picked at run time | | |
 
-Unfortunately, doing an exclusive scan on a really big vector is not a simple isolated operation. 
-It starts with an upsweep operation, which is simple enough. That populates an output vec that is
-divided into workgroup-sized sections with localized exclusive scan.  It also populates
-a `block-sums` vector whose length is the number of workgroups. 
+`:auto` reads the average length N / S (both uniform) and picks `:thread` up to 64, `:warp` up to 1024,
+and `:workgroup` above that.  All three paths are compiled into the kernel, and the branch is uniform, so
+the collectives inside stay legal.  An explicit `:strategy` compiles one path.  The thresholds were
+measured on the H100 and the BMG at 2^24 elements: an average of 32 is fastest on `:thread`, 128 on
+`:warp`, and `:warp` still beats `:workgroup` at 1000.
 
-If that `block-sums` vector's length fits within the size of a single workgroup, then simply call
-`exclusive-scan-workgroup` on it to order it. And then move onto the downsweep stage.
-But if the `block-sums` is too long, then call `global-exclusive-scan-upsweep` on IT and get 
-ANOTHER block sums that is shorter. Repeat as necessary until you finally get a blocksum that fits
-in a workgroup.
-The number of upsweep *P*asses can be calculated with this formula
-$$P = \lceil \frac{\log(N)}{\log(W)} \rceil$$
-Where:
-- *P* is the number of "upsweep" passes (and, of course, downsweep passes as well)
-- *N* is the length of the original input vector.
-- *W* is the workgroup size (usually 256)
+`:auto` never picks `:flat`, and it cannot see skew: one giant segment among many short ones still has a
+short average.  Name `:strategy :flat` when the lengths may be skewed.  On regular lengths `:flat` costs 2-5x
+what `:auto` picks, so it is not the default.  A per-launch skew check that would let `:auto` choose `:flat`
+is a future direction 📝.
 
-Then apply the `global-exclusive-scan-downsweep` algorithm with the blocksums and finally apply it 
-to the output vector from the very first pass. 
+The `:total` of a scan is used here as an ORDERED reduction.  `reduce-warp`'s butterfly is not one.
 
-Note that it is imperative that the workgroup-size and workgroup-count is the same for each matching "pair"
-of upsweep / downsweep calls.
+**`:segments n`** gives the segment count when the offsets vector is longer than S + 1, as
+`offsets-from-flags` leaves it.  The second kernel passes the count cell the first one wrote:
+`:segments (~ count)`.  It must be an integer.  Under `:warp`, `:workgroup` and `:auto` it must also be
+uniform, because those loop over the segments with collectives inside.  A literal is uniform, and so is a
+cell read.  `:thread` takes any count.
 
-What could be simpler?
+**`:flat` ✅.**  One worker per segment is slow when the lengths are skewed: on the H100 with 2^24 elements,
+one giant segment among short ones takes 193 ms under `:auto`, because one thread folds it.  `:flat` balances the work whatever the
+lengths, after Merrill and Garland's merge-path SpMV:
+- **The items** are the merge of the M = (o_S - o_0) elements with the S segment ends: M + S items in all.
+  The end of segment s is item (o_{s+1} - o_0) + s.  An empty segment is an end with no elements before it.
+- **The partition** splits the items evenly over the workgroups' warps.  Each warp finds its first segment
+  with a binary search of the offsets; each lane, per round, searches the window from there.
+- **The scan** is the flags form's: each lane folds its items to a pair (ends seen, fold since the last
+  end), and the segmented pair scan and the look-back carry an unfinished segment across lanes, warps and
+  workgroups.
+- **The walk** writes `out[s]` at each end.
 
-```
-(<T A>
-  (def-grid-function global-exclusive-scan-upsweep (input-vec &out output-vec block-sums
-                                    &optional (scratch-vec (make-scratch-vector T :match-workgroup-size)))
-    (declare #'((in-vec T A) &out (out-vec T A) (out-vec T A) &optional (scratch-vector T))
-      (global-size :derive-from input-vec :strategy :strided))
-    (r-t-assert-0 (= (length~ block-sums (get-num-workgroups))) "block-sums length should be the number of workgroups")
-    (r-t-assert-0 (= (length~ input-vec) (length~ output-vec)) "in/out vec lengths don't match")
-    (hardware-stride input-vec :workgroup-idx (wg-idx)
-      (load-tile input-vec scratch-vec)
-      (let ((total (exclusive-scan-workgroup scratch-vec))) ;; scratch-vec now reordered. sync-workgroup within exclusive-scan-wg
-        (when (= 0 (get-local-id))
-          (set! (~ block-sums wg-idx) total)))
-      (sync-workgroup)
-      (store-tile scratch-vec output-vec)))
+Its time depends on M + S, not on the lengths: 170 us on the H100 for the giant case, against 4.8 ms for
+CUB's DeviceSegmentedReduce.  Elements are 32-bit because the look-back carries the partial fold in one
+32-bit word.
 
-  (def-grid-function global-exclusive-scan-downsweep (input-vec block-sums &out output-vec)
-    (declare #'((in-vec T A) (in-vec T A) &out (out-vec T A))
-      (global-size :derive-from  input-vec :strategy :strided))
-    (r-t-assert-0 (= (length~ input-vec) (length~ output-vec)) "in/out vec lengths don't match")
-    (loop-vector-stride input-vec (i)
-      (let ((val (~ input-vec i))
-            (prefix (~ block-sums (get-workgroup-id 0))))
-          (set! (~ output-vec i) (+ val prefix))))))
-
-
-;; All orchestrations are for "demo" purposes only, but that is especially true for this one.
-;; We do two recursive upsweeps and two matching downsweeps. But the actual number of 
-;; upsweeps and downsweeps required will depend on the size of your vector and the
-;; size and number of workgroups available (see the formula above)
-(<T A M>
-  (def-orchestration global-exclusive-scan
-    (let ((upsweep-kernel (gen-global-exclusive-scan-upsweep T A "${M}_upsweep_${T}"))
-          (downsweep-kernel (gen-global-exclusive-scan-downsweep T A "${M}_downsweep_${T}"))
-          (ex-scan-wg-kernel (gen-ex_scan_wg_kernel T A "${M}_ex_scan_kernel_${T}"))
-          (IN (allocate-tensor upsweep-kernel::input-vec))
-          (OUT (allocate-tensor upsweep-kernel::output-vec))
-          (BLOCK-SUMS-1 (allocate-tensor upsweep-kernel::block-sums))
-          (SCRATCH (allocate-tensor upsweep-kernel::output-vec))
-          (BLOCK-SUMS-2 (allocate-tensor ex-scan-wg-kernel::in-vec)))
-      ;; we will sometimes pass a vector as BOTH input and output to modify it in place.
-      (launch-sequential
-        (upsweep-kernel IN OUT BLOCK-SUMS-1)
-        (upsweep-kernel BLOCK-SUMS-1 SCRATCH BLOCK-SUMS-2) 
-        (ex-scan-wg-kernel BLOCK-SUMS-2)
-        (downsweep-kernel SCRATCH BLOCK-SUMS-2 BLCck-SUMS-1)
-        (downsweep-kernel OUT BLOCK-SUMS-1 OUT)))))
-    
-```
-
-### global-inclusive-scan 📝
-
-Global inclusive scan, like its exclusive scan counterpart, is done with an upsweep and a downsweep operation, with
-the same recursive behavior expected. 
-```
-(global-inclusive-scan-upsweep input-vec &out output-vec block-sums &optional scratch-vec)
-(global-inclusive-scan-downsweep input-vec block-sums &out output-vec))
-```
-
-
-### Word Count With Exclusive Scan 
-
-<!-- 
-  This work count has problems.
-  1 - needs a lambda or curried function. (look-for-word-at corpus word _i_ )
-        if corpus or word were variable, it'd be a problem.
-        maybe capturing _parameter_ is ok?
-
--->
+### `reduce-segments-by-flags` ✅ and `offsets-from-flags` ✅
 
 ```
-(def-type text-t (vector uchar :address-space :global :align :compact))
-(def-type index-t (vector ulong :address-space :global :align :compact))
-
-;; -- word_count --
-(def-kernel word_count (corpus word &out result counter)
-  (declare #(text-t text-t index-t (index-t 1) => nil))
-
-  ;; Local memory for workgroup offset (can use 'declare (local-mem)' when ready)
-  (def-local-mem wg-offset-mem (vector ulong 1))
-
-  ;; Use prepare-for-scan--index to handle flag generation
-  ;; The predicate needs access to 'corpus' and 'word'. A local lambda
-  ;; or assuming lexical closure within the macro body would work.
-  ;; For now, let's assume 'look-for-word-at' implicitly uses them.
-  (prepare-for-scan--index corpus          ; Vector argument for length check
-                           #'look-for-word-at ; Predicate (takes index 'i')
-                           (local-wg-matches) ; Variable to bind local flags to
-
-    ;; --- Body starts here: local-wg-matches is populated ---
-    (let ((local-id (get-local-id)))
-
-      ;; --- STEP 2: Scan ---
-      ;; Perform the scan on the flags generated by prepare-for-scan
-      (let ((count (exclusive-scan-workgroup local-wg-matches)))
-
-        ;; --- STEP 3: Get Global Offset ---
-        (when (= local-id 0)
-          ;; Atomically add this workgroup's count (returned by scan)
-          ;; to the global counter vector. Store the returned offset
-          ;; in local memory for the workgroup to share.
-          (set! (~ wg-offset-mem 0) (atomic-add! (~ counter 0) count))))
-
-      ;; --- STEP 4: Write Results ---
-      ;; Barrier to ensure scan AND global offset write are done
-      (sync-workgroup)
-
-      ;; Check if this thread had a match by reading the flag back
-      (when (= (~ local-wg-matches local-id) 1)
-        ;; Calculate final position using scan result and shared offset
-        (let ((final-write-pos (+ (~ local-wg-matches local-id) ; Local index from scan
-                                    (~ wg-offset-mem 0))))      ; Shared global offset
-          ;; Write the global ID (the index where the match occurred)
-          (set! (~ result final-write-pos) (get-global-id)))))))
+(reduce-segments-by-flags fn vals flags identity out :count c)   ; one pass
+(offsets-from-flags flags offsets count)                         ; flags -> CSR offsets
+```
 
 ```
+(def-type f-vec  (vector float :address-space :global :align :compact))
+(def-type u-vec  (vector uint :address-space :global :align :compact))
+(def-type b-vec  (vector uchar :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+;; one pass: a nonzero flag starts a segment (element 0 always does)
+(def-kernel segment_sums (vals flags &out out count)
+  (declare #'(f-vec b-vec &out f-vec u-cell => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments-by-flags #'+ vals flags 0.0 out :count count))
+
+;; or two kernels: flags -> CSR offsets, then any reduce-segments strategy over them
+(def-kernel flags_to_offsets (flags &out offsets count)
+  (declare #'(b-vec &out u-vec u-cell => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (offsets-from-flags flags offsets count))
+
+(def-kernel segment_max (vals offsets count &out out)
+  (declare #'(f-vec u-vec u-cell &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'max vals offsets -1.0e30 out :segments (~ count)))
+```
+
+- **Flags** are any integer type; a nonzero flag starts a segment.  **Element 0 always starts one**,
+  whatever its flag.  So every element is in exactly one segment, and the flags cannot express an empty
+  segment; offsets can.
+- **`reduce-segments-by-flags`** writes `out[k]` = the fold of segment k, and stores the segment count S in
+  `:count`, which must be a `uint` cell.  Values are 32-bit: `uint`, `int` or `float`.  `out` must not be
+  `vals` or `flags`.  It has no `:strategy`: there is nothing to choose.
+- **`offsets-from-flags`** writes `uint` offsets.  `offsets[k]` is where segment k starts, and `offsets[S]`
+  is N.  The count goes into `count`, a `uint` cell.  Both are required, because the offsets alone do not
+  say where they end.
+- **Lengths:** a write past the end of `out` or `offsets` is dropped.  `vals` and `flags` must be the same
+  length.  Neither is checked at run time.
+
+**How they work.**  Both are one segmented scan of the pair (c, v): c counts the heads seen, and v is the
+fold of the elements since the last head.  The pairs combine as
+
+```
+(c1, v1) . (c2, v2)  =  (c1 + c2,  if c2 > 0 then v2 else fn(v1, v2))
+```
+
+That is associative, though not commutative, for any associative `fn`.  The lowering has `scan-vec`'s
+shape:
+1. **Partition:** the elements, not the segments, are split evenly over the workgroups and their warps, so
+   the work is balanced whatever the segment lengths.
+2. **Each warp walks its share in rounds** of W x 8 elements.  Lane l loads the 8 consecutive elements at
+   8l in the round, so a warp's loads are contiguous; it folds them to one pair, and a segmented
+   `scan-warp` of the pairs orders the lanes.
+3. **The workgroup scans the warps' pairs:** each warp's last lane brings its warp's pair, through local
+   memory.
+4. **The look-back** hands the pair on to the next workgroup.  It needs two status words per workgroup,
+   and a reader accepts a workgroup only when both carry the same tag.
+5. **Each warp walks its share again**, round by round.  A head at j > 0 ends segment c - 1, and the lane
+   holding j writes it.  The lane holding element N - 1 writes the last segment and the count.
+
+`offsets-from-flags` is the same pass without the values.
+
+**Choosing a form.**  Measured on the H100 with 2^24 float elements, the best group count (endeavour 228;
+the full tables, with the BMG and the 2^19 / 2^20 sizes, are in `benchmarks/REPORT-scan.md`):
+
+| segments | `reduce-segments` (strategy) | `reduce-segments-by-flags` | CUB |
+| :--- | :--- | :--- | :--- |
+| uniform, length 1 / 32 | 96 / 76 us (`:thread`) | 219 / 99 us | 24066 / 772 us |
+| uniform, length 128 / 1000 | 32 / 35 us (`:warp`) | 97 / 96 us | 199 / 52 us |
+| power law (20% empty, up to 50000 long) | 169 us (`:flat`) | 99 us | 213 us |
+| one giant (half the vector) | 170 us (`:flat`) | 111 us | 4768 us |
+
+CUB's column is DeviceSegmentedReduce over the offsets.  Its flags-form equivalent, ReduceByKey, takes
+79-127 us.
+
+### Segmented reductions and autodiff ✅
+
+`+` only.  The adjoint of a segment sum hands every element its segment's adjoint.  That is exact, and
+needs nothing from the forward pass.  The gradient kernel uses the same partition and adds with
+`atomic-add!`, with no collectives.  A min / max would need the forward's winning elements, so it is
+refused.
+
+The offsets, or the flags, must be a kernel INPUT.  A backward kernel does not yet rebuild a scratch vector
+that the forward filled in (BUG 216).  Rather than give a silently wrong gradient, such a kernel is refused
+under `--differentiate`.  `offsets-from-flags` is integer-only and has no gradient.
+
+
+
+
+
+## Filtering / Prefix-Sum Scan ✅
+
+A prefix sum turns "one value per element" into "the total of everything before me": a vector of matches
+(1) and misses (0) becomes each match's place in a compact list.  Scans are the building block of stream
+compaction (filter), radix sort, segmented reductions, histograms and allocation.
+
+Crisp's scans are **value-shaped**, like the reduce family.  Each thread brings one value, and after the
+scan its variable holds its prefix.  There is one form per level: a warp, a workgroup and a whole vector.
+
+```
+match   #(0 1 0 1 1 0)
+:exclusive  #(0 0 1 1 2 3)   <- matches before me: each match's place in the compact list
+:inclusive  #(0 1 1 2 3 3)   <- matches up to and including me (the default)
+```
+
+**The binop must be associative.  It need not be commutative.**  Every scan, at every level, combines
+the earlier values on the LEFT: `(fn earlier later)`.  Order-dependent binops therefore give the in-order
+answer: "the last nonzero wins", for example, or a 2x2 matrix product.  A *reduction's* binop must
+also commute (see *Binop-Type, Commutativity and Associativity*).
+
+### `scan-warp` ✅ and `scan-workgroup` ✅
+
+```
+(scan-warp      fn v identity [:inclusive | :exclusive] &key total)
+(scan-workgroup fn v identity [:inclusive | :exclusive] &key total local-scratch-vec)
+```
+
+- `v` is a variable.  Afterwards it holds the thread's prefix over its warp / workgroup, in lane order /
+  local linear id order.  Inclusive is the default.  `:exclusive` gives the first thread `identity`.
+- `:total x` sets `x`, in every thread, to the total of the whole warp / workgroup.  The total is
+  warp-uniform / workgroup-uniform, so it may gate a later collective.
+- Both are collectives, so every thread of the warp / workgroup must reach them.  The local size must be a
+  multiple of the warp width.
+- `scan-workgroup`'s shared scratch (one slot per warp, typed from the identity) is added to the launch for
+  you; `:local-scratch-vec` supplies your own.  It may be called in a loop.
+
+**How they work.**
+- `scan-warp` is a Kogge-Stone scan in registers: log2(W) rounds of `shuffle-up`, with the lower lane's
+  value combined on the left.
+- `scan-workgroup` has each warp scan itself and store its total in shared scratch.  After a barrier, each
+  thread folds the earlier warps' totals, left to right, on the left of its own value.  A trailing barrier
+  makes reuse safe.
+
+Stream compaction with one element per thread:
+
+```
+(def-type f-vec  (vector float :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+;; keep the positive elements; order within a workgroup is kept, across workgroups it is not
+(def-kernel keep_positive (xs &out ys n)
+  (declare #'(f-vec &out f-vec u-cell => nil)
+           (global-size :set-to 1024)
+           (local-size  :set-to 256))
+  (let ((i    (get-global-linear-id))
+        (x    (if (< i (length~ xs)) (~ xs i) 0.0))
+        (slot (if (> x 0.0) 1u 0u))
+        (kept 0u)
+        (base (make-scratch-cell uint)))
+    (scan-workgroup #'+ slot 0u :exclusive :total kept)  ; slot = my place, kept = the workgroup's count
+    (when-thread-in-group-is 0
+      (set! (~ base) (atomic-add! (~ n) kept)))          ; reserve kept places in ys
+    (sync-workgroup)
+    (when (> x 0.0)
+      (set! (~ ys (+ (to-ulong (~ base)) (to-ulong slot))) x))))
+```
+
+### `scan-vec` ✅
+
+```
+(scan-vec fn vec identity out [:inclusive | :exclusive] &key reverse)
+```
+
+This scans a whole vector in ONE launch, mirroring `reduce-vec`.  It replaces the multi-pass
+upsweep / downsweep orchestration this chapter once sketched.
+
+```
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel cumsum (xs &out ys)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (scan-vec #'+ xs 0.0 ys))                       ; ys[i] = xs[0] + ... + xs[i]
+
+(def-kernel suffix_sums_exclusive (xs &out ys)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (scan-vec #'+ xs 0.0 ys :exclusive :reverse t)) ; ys[i] = xs[i+1] + ... + xs[N-1]
+```
+
+- **Launch:** any global size and local size.  Every element is covered: the global size stays the author's
+  intent.
+- **`out` may be `vec` itself** (in place).
+- **`:reverse t`** scans from the end, defined as flip-scan-flip (JAX's `reverse=True`): `out[i]` combines
+  `x[N-1] .. x[i]`, with later elements on the left.
+- **Elements** are 32-bit: `uint`, `int` or `float`.  The look-back packs a value with a tag into one 64-bit
+  status word, so 64-bit elements are refused for now.
+- **At most one call per launch for each `scan-vec` occurrence.**  The look-back's status words carry an
+  epoch that advances once per launch.  Two calls one after the other are fine: each occurrence has its
+  own scratch.  A `scan-vec` inside a loop can race on its second trip.  Nothing refuses that yet (📝).
+
+**How it works.**  This is a single-pass "decoupled look-back" scan:
+1. **Ordering:** each workgroup takes a ticket with `ordered-workgroup-id`.  Workgroup k can only wait on
+   workgroups that started before it, so the scan cannot deadlock.
+2. **Partition:** the ticket chooses a contiguous chunk of the vector, and each warp takes a contiguous
+   share of the chunk.
+3. **Each warp walks its share in rounds** of W x 4 elements, W the warp width.  Lane l loads the 4
+   consecutive elements at 4l in the round, so a warp's loads are contiguous and all are issued before any
+   is used.  Each lane folds its 4, `scan-warp ... :total` orders the lanes, and the warp keeps a running
+   total of its rounds.
+4. **The workgroup scans the warps' totals** with `scan-workgroup ... :exclusive :total`.
+5. **Thread 0 looks back** over the earlier workgroups' published totals, combining them on the left.  It
+   publishes its own total, then broadcasts the workgroup's prefix.
+6. **Each warp walks its share again**, round by round, writing `out`.
+
+On the H100 with 2^24 floats it takes 90 us, against 65 us for CUB's DeviceScan and 76 us for
+`torch.cumsum`.  The gap is traffic: this reads the input twice (3N in all), and CUB's single pass reads it
+once (2N).  A single-pass variant that keeps the chunk in registers is a future direction 📝.
+
+Ordered at every level, it accepts any associative binop.  A workgroup whose chunk is past the end still
+publishes the identity, so later workgroups are not left waiting.
+
+### Scans and autodiff ✅
+
+`+` only.  A scan's gradient is a scan of the adjoint the other way round:
+- an inclusive warp / workgroup scan's input adjoint is T - (the exclusive scan of the output adjoint), and
+  an exclusive scan's is T - (the inclusive scan), T being the adjoint's total;
+- `scan-vec`'s is `scan-vec` of the output adjoint with `:reverse` flipped.  It is linear and needs no
+  forward value, so the backward kernel never replays the forward's look-back;
+- a `:total` adds the sum of its adjoints to every input's adjoint.
+
+An in-place `scan-vec` is refused under `--differentiate`.  A min / max scan's gradient is a future
+direction.
 
 ### `filter` 📝
 ```
@@ -6870,62 +6876,26 @@ the same recursive behavior expected.
   (filter-soa input-soa-vec propertyExpression predicateF result-soa-vec)
 ```
 
-The `filter` macro takes an input vector of type T, and a predicate function `#(T => bool)`, as
-well as a vector to hold the results. It returns the actual number of matches found.
-It is up to the caller to anticipate the size of the result vector. But even if it is too small
-the return count is correct.
+The `filter` macro takes an input vector of type T, a predicate function `#(T => bool)`, and a vector to
+hold the results.  It returns the number of matches found.  It is up to the caller to size the result
+vector, but even if it is too small the returned count is correct.
 
 ```
 (let ((numbers #(1 2 3 4 5 6 7 8 9))
       (result  #(0 0 0 0 0 0 0 0 0))
-      (count (filter number #'even? result)))
-  ; at this point.  count will be 4
-  ; and result could be something like #(6 8 2 4 0 0 0 0 0 0)
+      (count (filter numbers #'even? result)))
+  ; at this point count will be 4
+  ; and result could be something like #(6 8 2 4 0 0 0 0 0)
 ```
 
-The variant `filter-soa` has an additional `propertyExpression` symbol argument. That particular property
-of the struct `element-type` will be passed to the predicate function. Note that the type `T` of
-the predicate function `#(T => bool`) must match the type of the struct property and both be
-determinable at compile time. (ie the exact property being referenced can't be a runtime variable).
+The variant `filter-soa` has an additional `propertyExpression` symbol argument.  That property of the
+struct `element-type` is passed to the predicate function.  The type `T` of the predicate function
+`#(T => bool)` must match the type of the struct property, and both must be known at compile time: the
+property referenced can't be a runtime variable.
 
-#### possible implementation of filter
-```
-;; -- filter --
-(defmacro filter (input-vec predicateF result-vec)
-  (c-t-assert (is-type-of predicateF (predicate-type (element-type input-vec))) "type mismatch between predicateF and input-vec")
-  (c-t-assert (is-type-of (element-type input-vec) (element-type result-vec)) "type mismatch between input-vec and result-vec")
-  `(let ((local-wg-matches (make-scratch-vector uint :match-workgroup-size))
-        (local-id (get-local-id))
-        (global-counter 0)
-        (wg-offset 0)
-        (is-a-match nil))
-     (declare (global-mem global-counter) (local wg-offset) (grid-level))
-     (with-global-linear-id (i)
-      ;; STEP 1: local match detection
-      (set! is-a-match (when (< i (length~ ,input-vec)) (funcall predicateF (~ ,input-vec i)))
-      (set! (~ local-wg-matches (get-local-linear-id)) (select-if is-a-match 1 0))
-      (sync-workgroup)
-      ;; local-wg-matches = #(0 1 0 1 1 0 ...)
-
-      ;; STEP 2: Reorder
-      (let ((count (exclusive-scan-workgroup local-wg-matches)))
-            ;; local-wg-matches is now #(0 0 1 1 2 3)
-
-        ;; STEP 3 - get global write offset
-        (when-thread-in-group-is 0
-          ;; add this workgroups count to global
-          (set! wg-offset (atomic-add! global-counter count))))
-      
-      ;; STEP 4 - write results to global memory
-      (sync-workgroup)
-
-      (when is-a-match
-        (let ((final-write-pos (+ (~ local-wg-matches local-id) wg-offset)))
-          (when (< final-write-pos (length~ ,result-vec))
-           (set! (~ ,result-vec final-write-pos) (~ ,input-vec i)))))))
-      (return global-counter)))
-```
-
+Today the same thing is a few lines of `scan-workgroup`: see `keep_positive` above.  An order-preserving
+filter over a whole vector is `scan-vec` of the 0/1 matches followed by a scatter.  It is not yet a form,
+because a thread cannot read another workgroup's `scan-vec` output in the same launch.
 
 ## Gather / Scatter 📝
 
@@ -6969,6 +6939,9 @@ Also note that both gather (reading `big-source-vec`) and scatter (writing `big-
 ```
 
 #### `find-indices` 📝
+
+(The sketches below predate the value-shaped scans.  Today the scan step is `scan-workgroup` over a
+per-thread 0/1, as in `keep_positive` in the *Filtering / Prefix-Sum Scan* chapter.)
 
 ```
 (find-indices big-vector predicateF &out result-vec count-vec)
@@ -7403,7 +7376,8 @@ the counting reads -- thread `t` reads its 16 keys `16t .. 16t+15` -- are confli
 `c = digit * 256 + thread` lives at word `c + c / 32` (`cnt-word`), conflict-free both for counting and for
 the scan, which walks `16t .. 16t+15`.  `block-scan-u` is a 256-thread exclusive scan (warp shuffles, then
 the warp totals); being a grid function it returns nothing, so it leaves each thread's prefix in shared
-scratch.
+scratch.  It predates the built-in scans (endeavour 228):
+today it is `(scan-workgroup #'+ mine 0u :exclusive)`, which leaves the prefix in `mine` itself.
 
 After the two splits the tile is sorted by its 8-bit digit; each digit's run `[lstart, lend)` is found by
 comparing neighbours, and the run is written out contiguously: key `p` goes to
@@ -7447,7 +7421,8 @@ per-tile counts a tile publishes for itself.
 ```
 (scan-histogram global-histogram &out bucket-offsets)
 ```
-The exclusive scan of the counts.  Working body today: `sort_digit_scan`, or the per-digit look-back.
+The exclusive scan of the counts.  Working body today: `(scan-vec #'+ global-histogram 0u bucket-offsets
+:exclusive)`, or `sort_digit_scan`, or the per-digit look-back.
 
 ##### `scatter-pass` 📝
 ```
@@ -13315,13 +13290,12 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - all?
 - none?
 - any?
-- segmented-reduction
-- exclusive-scan-workgroup   ; <-- the scans are NOT HOF ops. but Filter is.
-- inclusive-scan-workgroup
-- global-exclusive-scan-upsweep
-- global-exclusive-scan-downsweep
-- global-inclusive-scan-upsweep
-- global-inclusive-scan-downsweep
+- reduce-segments
+- reduce-segments-by-flags
+- offsets-from-flags
+- scan-warp   ; <-- the scans are NOT HOF ops. but Filter is.
+- scan-workgroup
+- scan-vec
 - filter
 - filter-soa
 - find-indices

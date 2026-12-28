@@ -1,0 +1,15 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "supported only for the + reduction"
+;; CHECK-FAIL: "supported only for the + reduction"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228, step 5.  As for reduce-segments, only the + form differentiates.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel diff_by_flags_max (a f &out out)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments-by-flags #'max a f 0.0 out))

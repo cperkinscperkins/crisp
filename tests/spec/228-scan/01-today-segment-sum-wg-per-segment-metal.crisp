@@ -1,0 +1,49 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 65 2 3
+;; SKIP-WITH[--differentiate]: "uint segment sums checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 1 (the gap, measured): a segmented sum over CSR offsets written with TODAY's API --
+;; one workgroup per segment, the workgroups striding over the segments, each looping over its segment and
+;; finishing with reduce-workgroup.  This is the baseline the new form must match (and beat on skew).
+;;
+;; 64 segments with SKEWED (triangular) lengths: segment s is [s(s+1)/2, (s+1)(s+2)/2), s + 1 elements, so
+;; 2080 in all.  The hoist harness gives a global vector only 4 elements, so the offsets come from a formula
+;; and element i's value is i mod 5 (uint: the sums are exact).  Thread 0 of the owning workgroup checks
+;; the sum against a serial loop: res[0] counts the wrong segments, res[1] the segments checked.  The
+;; harness pre-fills res with 0 1 2 3, so a pass is 0 (1 + 64) 2 3.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-function seg-start (s)
+  (declare #'(ulong => ulong))
+  (/ (* s (+ s 1ul)) 2ul))
+
+(def-kernel segment_sum_wg_per_segment (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 1024)
+           (local-size  :set-to 128))
+  (let ((nseg 64ul)
+        (lsz  (get-local-work-size 0))
+        (lid  (get-local-id 0)))
+    (dotimes+ (k nseg (get-num-groups 0))
+      (let ((s (+ k (get-workgroup-id 0))))
+        (when+ (< s nseg)
+          (let ((start (seg-start s))
+                (end   (seg-start (+ s 1ul)))
+                (acc   0u))
+            (dotimes (j (- end start) lsz)
+              (let ((i (+ start j lid)))
+                (when (< i end)
+                  (set! acc (+ acc (to-uint (mod i 5ul)))))))
+            (reduce-workgroup #'+ acc 0u)
+            (when-thread-in-group-is 0
+              (let ((want 0u))
+                (dotimes (j (- end start))
+                  (set! want (+ want (to-uint (mod (+ start j) 5ul)))))
+                (when (!= acc want)
+                  (atomic-inc! (~ res 0ul)))
+                (atomic-inc! (~ res 1ul))))))))))

@@ -1,0 +1,45 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 4097 2 3
+;; SKIP-WITH[--differentiate]: "uint scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 1 (the gap, measured): an inclusive scan of a WHOLE vector written with TODAY's API.
+;; Each workgroup scans its 256 elements by hand (Hillis-Steele in shared memory, 8 doubling rounds, two
+;; barriers each), then every thread passes the workgroup's TOTAL to look-back-scan, which hands back the
+;; total of the earlier workgroups.  look-back-scan is per-thread (201 phase 1), so all 256 lanes publish
+;; the same total: 256x the status words a per-workgroup look-back would need.
+;;
+;; 16 workgroups of 256 = 4096 elements; element g (g = ordered tile * 256 + lid) is g mod 7.  Every thread
+;; checks its prefix against a serial loop: res[0] counts the wrong ones, res[1] the threads (pre-fill 1).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel global_inclusive_scan_today (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 4096)
+           (local-size  :set-to 256))
+  (let ((tile (ordered-workgroup-id))
+        (lid  (get-local-linear-id))
+        (g    (+ (* tile 256ul) lid))
+        (scr  (make-scratch-vector uint 256)))
+    (set! (~ scr lid) (to-uint (mod g 7ul)))
+    (sync-workgroup)
+    (do-times-by-doubling+ (d 1ul 256ul)
+      (let ((add (if (>= lid d) (~ scr (- lid d)) 0u)))
+        (sync-workgroup)
+        (set! (~ scr lid) (+ (~ scr lid) add))
+        (sync-workgroup)))
+    (let ((incl   (~ scr lid))
+          (total  (~ scr 255ul))
+          (before (look-back-scan total tile))
+          (got    (+ before incl))
+          (want   0u))
+      (dotimes (j (+ g 1ul))
+        (set! want (+ want (to-uint (mod j 7ul)))))
+      (when (!= got want)
+        (atomic-inc! (~ res 0ul)))
+      (atomic-inc! (~ res 1ul))
+      (return))))

@@ -7,3 +7,5 @@ Unlike reductions in some CPU languages, GPU reductions **guarantee neither the 
 
 Floating-point addition is only approximately associative, so a float sum can differ in its last bits from run to run. That is normal on GPUs, not a bug.
 
+**Scans are different.**  `scan-warp`, `scan-workgroup` and `scan-vec`, and the segmented reductions built on them (`reduce-segments`, `reduce-segments-by-flags`), always combine earlier values on the left.  Their binop need only be **associative**; an order-dependent one such as "the last nonzero wins" gives the in-order answer.  The reductions above are not order-preserving: `reduce-warp`'s butterfly (`shuffle-xor`) puts a later lane on the left in half the lanes.  An order-preserving reduction would cost one more shuffle, and is a future direction.
+

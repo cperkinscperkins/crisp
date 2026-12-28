@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "The identity must have the element type"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 3.  A uint vector scanned with a float identity: refused, naming the fix.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_vec_identity_type (a &out out)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (scan-vec #'+ a 0.0 out))

@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is also the values vector"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  The results may not overwrite the values: another thread may still read them.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel by_flags_out_is_vals (f &out a)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (reduce-segments-by-flags #'+ a f 0u a))

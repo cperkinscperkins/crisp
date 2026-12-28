@@ -4496,6 +4496,8 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         passing on the default target (CHECK-FAIL would then pin the wrong refusal).
         LIKELY FIX: trim #\Return (and tabs) in read-check-fail-flags; the spec runner's own directive readers
         may want the same look.
+        CONFIRMED 2026-12-25 (endeavour 228): "--differentiate\r" IS silently ignored -- a CRLF negative spec
+        compiled its forward kernel and passed nothing it meant to test.  The CLI half is BUG 215.
 
 [x] 145 FIXED (endeavour 200, folded into src/ 2026-10-30) -- A while WHOSE TYPE IS ASKED FOR DIES WITH A RAW ETYPECASE DUMP.
         Found 2026-10-30 (sort_v2 onesweep look-back).  semantic-while was missing from semantic-node-type and
@@ -5757,3 +5759,71 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Probe: put_temp_files_here/227/probe214/99-probe-214-grid-reduce-2d.crisp (run it from a spec dir).
         ALSO SEEN (separate issue): (grid-reduce! #'+ 1.0 0.0 out) with a LITERAL value fails with
         ":local-scratch-vec is required"; the same call with the value bound in a let first compiles.
+
+[ ] 215 crisp-compile SILENTLY IGNORES AN UNKNOWN FLAG, so a misspelt or mangled flag compiles the wrong thing.
+        Found 2026-12-25 (endeavour 228).  MEASURED: `crisp-compile --bogus-flag f.crisp` exits 0 and compiles.
+        This is the CLI half of BUG 144 (the negative runner keeps a CR on the last flag of a CRLF spec): 228's
+        CRLF errors/04 ended its flags with "--differentiate\r", the compiler ignored it, compiled the FORWARD
+        kernel and exited 0, and the runner reported "Compiler SUCCEEDED but should have FAILED" for a refusal
+        that works.  (228's specs are LF now.)  The same silence hides a user's typo: --differentate builds a
+        forward kernel without a word.
+        LIKELY FIX: refuse an unknown argument that starts with "--", naming it and the nearest known flag.
+
+[ ] 216 A SCRATCH VECTOR THE FORWARD FILLS WITH set! IS NOT REPLAYED IN THE BACKWARD: A VJP THAT READS IT SEES EMPTY SCRATCH.
+        Found 2026-12-27 (endeavour 228, step 4).  MEASURED on the BMG, VERIFY-AUTODIFF: a kernel builds CSR
+        offsets in workgroup scratch (thread 0 set!s (make-scratch-vector uint 5), sync-workgroup), then
+        (reduce-segments #'+ A offs 0.0 C).  A at element 137: analytical 0.0, numerical 1.0.  It compiled
+        under --differentiate with no warning.
+        OBSERVED IN THE IR: the forward's `store i32 177` into the local offsets is absent from the _grad
+        kernel; _grad takes the scratch as a fresh local argument, so it reads uninitialised workgroup memory.
+        LIKELY CAUSE (hypothesis): 149's demand-driven replay (%ad-check-unresolved-primals, with BUG 213's
+        closure over later bindings) requests replays for scratch TILE reads only; a VJP's backward form
+        (here reduce-segments' :%broadcast) that names a scratch VECTOR filled by set! requests nothing.
+        WHY IT IS FIXABLE: a differentiable kernel's inputs are read-only (&out), so forward scratch is a
+        deterministic function of the inputs and the launch shape.  Two routes: (a) replay -- re-run the
+        forward statements that write the scratch (and their barriers) at the top of the backward, as tiles
+        already are; (b) checkpoint -- the forward copies the scratch to an implicit global buffer and the
+        backward reads it (memory for time).  Distinct from cross-thread GRADIENT flow through scratch
+        (BUG 073's class), which needs semantic VJPs.
+        STOP-GAP (in place, overlay 228g): reduce-segments' VJP refuses offsets that are not a kernel input
+        ("are not a kernel input"; spec 228-scan/errors/21).  Any future VJP that reads a computed index
+        vector (gather, scatter, sort permutation) needs the same guard until this is fixed.  Not 1.0-blocking:
+        passing the offsets as a kernel argument (the normal case) differentiates correctly (228/70-72).
+        Probe: put_temp_files_here/228/seg/s72.crisp (the first cut of 228/72); s72-grad.ll is its backward.
+
+[ ] 217 ON THE BMG, SLP-VECTORIZED INTEGER CODE COMPUTES WRONG RESULTS: THE -O3 SPIR-V MODULE IS WRONG WHERE THE UNOPTIMIZED ONE IS RIGHT.
+        Found 2026-12-27 (endeavour 228, step 6b).  MEASURED on the BMG (L0, benchmarks/scan seg_flat fixture):
+        reduce-segments :strategy :flat with a select-free "static" lane walk at V=8 (eight 64-bit
+        candidate ends compared against element positions, summed into counts) gave wrong segment sums --
+        uniform1 N=2003, 1 workgroup: 7 of 2003 wrong (want+1 / want+2), and 22 of 40 benchmark cases at
+        2^19 / 2^24.  V = 2 3 4 5 6 7 12 16 were all right on the same data.  The Crisp expansion is right
+        (a Python model of it, put_temp_files_here/228/sim_flat.py, is exact on the failing case).
+        ISOLATED BY PIPELINE (probe env CRISP_228_PIPELINE, same module, same fixture and plan):
+          unoptimized .temp.ll -> llvm-as -> llvm-spirv     0 <8 x i64>,  0 wrong
+          default<O1>                                         0 <8 x i64>,  0 wrong
+          default<O1>,function(slp-vectorizer)               54 <8 x i64>, 1643 wrong
+          default<O2>  /  default<O3> (Crisp's SPV pipeline) 42 <8 x i64>,    7 wrong
+        The SPIR-V carries the vectors (TypeVector ... 8 of i64, i32, i1); sub-group size is pinned 16
+        (ExecutionMode 35), so it is not a SIMD-width mismatch.  Whether IGC or llvm-spirv's translation of
+        the vector code is at fault is OPEN.
+        ALSO MEASURED: LLVMPassBuilderOptionsSetSLPVectorization(opts, 0) (and ...SetLoopVectorization)
+        before LLVMRunPasses("default<O3>") changes NOTHING -- the .opt.ll is byte-identical with and
+        without it.  Turning SLP off therefore needs another route (an explicit pipeline, or fixing why the
+        option is ignored).
+        HYPOTHESIS (not tested): BUG 120 (inline integer ops "ran and stored nothing", SLP-vectorized into
+        <4 x i32> / <4 x i1>) is the same defect.  Its note says it reproduced "with SLP + loop
+        vectorization forced off" -- if that was forced through the pass-builder options, the toggle
+        above shows it never took effect, and "NOT vectorization" was never actually tested.
+        IN PLACE: 228's :flat keeps its select walk (correct at every V measured, and faster); the static
+        walk is dropped (it was also slower).  Nothing else changed: the SPV pipeline is still default<O3>.
+        DECISION (2026-12-28, made while Chris slept, for review; see 228 scan.md "Finishing 228"): SLP stays
+        ON for now.  Nothing that ships is affected (the miscompile was seen only in the dropped static walk;
+        every 228 spec and benchmark run is byte-exact).  Disabling SLP for SPIR-V changes every BMG kernel,
+        so it waits for a full BMG benchmark pass and the BUG 120 re-test.  Still open: disable SLP for
+        SPIR-V, or chase the IGC / llvm-spirv defect with a minimal module.
+        Probes: CRISP_228_NO_SLP (the ineffective toggle) and CRISP_228_PIPELINE (pipeline override) were
+        DELETED at the 228 fold; their source is the tail of put_temp_files_here/228-fold/overlay-with-probes.lisp
+        (re-append the two defcfuns, the %run-passes-in-process copy and %228-per-lane-from-env to reuse them).
+        Repro: put_temp_files_here/228/slpprobe/ (seg_flat.crisp, p_*.spv per pipeline -- runnable as is --
+        and the fixture plan); the static-walk source is put_temp_files_here/228/patch/flat-walk-static.lisp,
+        compiled with CRISP_228_PER_LANE=8.

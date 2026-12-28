@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is a warp collective and cannot appear inside a thread-divergent conditional"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228.  scan-workgroup is a collective (shuffles and barriers), so it is refused under a
+;; per-thread condition, naming scan-workgroup (not the scan-warp inside it).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_in_divergent_code (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((v 1u))
+    (when (< (get-local-linear-id) 7ul)
+      (scan-workgroup #'+ v 0u))
+    (set! (~ res 0ul) v)))

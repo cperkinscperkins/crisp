@@ -1,0 +1,74 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 34 2 3
+;; SKIP-WITH[--differentiate]: "segment results checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 5 (TDD).  (offsets-from-flags flags o2 cnt): o2[k] is the position of the k-th head, o2[S] = N, cnt = S.
+;; o2 has N + 1 elements, the most a flags vector can need.  res[1] = S + 1 offsets checked.
+;; A head flag (nonzero) marks the first element of a segment; element 0 always starts one.  The hoist
+;; harness gives a global vector only 4 elements, so the kernel builds its data in workgroup scratch:
+;; step 4's 40 skewed segments, 0 to 195 elements (every 7th empty), 3221 elements, average 80, as FLAGS (uint) -- the empty segments vanish, a flag cannot mark them -- 3221
+;; elements, 33 segments.  Element i is unused.  One workgroup of 64 threads (one workgroup: the
+;; look-back has nothing to wait on; the multi-workgroup look-back is specs 86-87, 88-90 and the
+;; real-size check).  Thread 0 checks every result against a serial fold: res[0] counts the wrong
+;; results, res[1] the results checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-function seg-len (s)
+  (declare #'(ulong => ulong))
+  (if (= (mod s 7ul) 3ul) 0ul (mod (* s 53ul) 200ul)))
+
+(def-function val-at (i)
+  (declare #'(ulong => uint))
+  (to-uint (mod (+ (* i 7ul) 3ul) 11ul)))
+
+(def-kernel offsets_from_flags (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((vals  (make-scratch-vector uint 3221))
+        (flags (make-scratch-vector uint 3221))
+        (offs  (make-scratch-vector uint 41))
+        (cnt   (make-scratch-cell uint))
+        (o2    (make-scratch-vector uint 3222))
+        (lid   (get-local-linear-id)))
+    ;; every thread fills the values and clears the flags
+    (dotimes (k 51)
+      (let ((i (+ (* (to-ulong k) 64ul) lid)))
+        (when (< i 3221ul)
+          (set! (~ vals i) (val-at i))
+          (set! (~ flags i) (to-uint 0u)))))
+    (sync-workgroup)
+    ;; thread 0: the CSR offsets (a serial prefix sum of the lengths), then a flag at every nonempty start
+    (when (= lid 0ul)
+      (set! (~ offs 0ul) 0u)
+      (dotimes (s 40)
+        (let ((su (to-ulong s)))
+          (set! (~ offs (+ su 1ul)) (+ (~ offs su) (to-uint (seg-len su))))
+          (when (> (seg-len su) 0ul)
+            (set! (~ flags (to-ulong (~ offs su))) (to-uint 1u))))))
+    (sync-workgroup)
+    (offsets-from-flags flags o2 cnt)
+    (sync-workgroup)
+    (when (= lid 0ul)
+      (let ((bad 0u)
+            (chk 0u))
+        (let ((k 0ul))
+          (dotimes (s 40)
+            (let ((su (to-ulong s)))
+              (when (> (seg-len su) 0ul)
+                (when (!= (~ o2 k) (~ offs su))
+                  (set! bad (+ bad 1u)))
+                (set! chk (+ chk 1u))
+                (set! k (+ k 1ul)))))
+          (when (!= (~ o2 k) 3221u)
+            (set! bad (+ bad 1u)))
+          (set! chk (+ chk 1u))
+          (when (!= (to-ulong (~ cnt)) k)
+            (set! bad (+ bad 1u))))
+        (set! (~ res 0ul) bad)
+        (set! (~ res 1ul) chk)))))

@@ -1,0 +1,18 @@
+;; TEST-EXPECT: PASS
+;; VERIFY-AUTODIFF[CUDA]: A=4x16@0:0.01 at.A=0,2 expect.A=30.0 group=64 h=0.5 atol=5e-1 output-mat=4x16
+;;
+;; Endeavour 228, step 2 (TDD).  32's kernel on NVIDIA, where a warp is 32 lanes: A_2 appears in warp 0's
+;; out_2 .. out_31, so 30.  Runs on metal only where CUDA is available (VERIFY-AUTODIFF[CUDA]).
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel diff_scan_warp_inclusive_cuda (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((tid (to-int (get-local-linear-id)))
+        (row (/ tid 16))
+        (col (rem tid 16))
+        (v   (~ A row col)))
+    (scan-warp #'+ v 0.0)
+    (set! (~ C row col) v)))

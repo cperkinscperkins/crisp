@@ -1,0 +1,24 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "are not a kernel input"
+;; CHECK-FAIL: "are not a kernel input"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228, step 4.  Offsets computed in the kernel (here into workgroup scratch) are refused under
+;; --differentiate: the backward kernel reads them again but does not replay the writes that made them, so
+;; the gradient was silently 0 (measured on the BMG: analytical 0.0, numerical 1.0).  It compiles without
+;; --differentiate.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_segments_scratch_offsets (A &out C)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((offs (make-scratch-vector uint 3))
+        (lid  (get-local-linear-id)))
+    (when (= lid 0ul)
+      (set! (~ offs 0ul) 0u)
+      (set! (~ offs 1ul) 50u)
+      (set! (~ offs 2ul) 200u))
+    (sync-workgroup)
+    (reduce-segments #'+ A offs 0.0 C :strategy :warp)))

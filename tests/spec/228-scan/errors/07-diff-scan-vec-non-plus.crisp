@@ -1,0 +1,14 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "supported only for the + scan"
+;; CHECK-FAIL: "supported only for the + scan"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 228, step 3.  As for the step-2 scans, only the + scan-vec differentiates.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel diff_scan_vec_max (a &out out)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (scan-vec #'max a 0.0 out))

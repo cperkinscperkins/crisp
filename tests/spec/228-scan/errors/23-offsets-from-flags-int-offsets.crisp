@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "writes uint offsets"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 5.  offsets-from-flags writes uint offsets; an int vector is refused.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+(def-type i-vec (vector int :address-space :global :align :compact))
+
+(def-kernel flags_int_offsets (f &out o c)
+  (declare #'(u-vec &out i-vec u-cell => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (offsets-from-flags f o c))

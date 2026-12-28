@@ -1,0 +1,36 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 14 40 321 4
+;; SKIP-WITH[--differentiate]: "segment results checked in the kernel on metal; no differentiable value"
+;;
+;; Endeavour 228, step 5 (TDD).  offsets-from-flags across workgroups.  z: offsets 0 4, cz = 1.  a: offsets 0 1 2 3 4,
+;; ca = 4.  res = cz*10 + ca, oz[0] + 10*oz[1], oa[1] + 10*oa[2] + 100*oa[3], oa[4] + 10*oa[0].
+;; SEVERAL workgroups, so the look-back carries: 4 workgroups of 32 over the harness's 4-element vector
+;; (filled 0 1 2 3), the chunk split giving each workgroup one element.  Two flag patterns: a (0 1 2 3:
+;; every element a head) and z, a global scratch vector never written (zero: element 0 is the only head,
+;; one segment over all four workgroups).  The results go to global scratch; the workgroup that finishes
+;; LAST (when-is-last-workgroup: every other workgroup's writes are visible to it) folds them into res,
+;; so a result never written shows (global scratch starts at 0).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel offsets_from_flags_workgroups (a &out res)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (let ((z  (make-scratch-vector uint 4 :address-space :global))
+        (oz (make-scratch-vector uint 5 :address-space :global))
+        (oa (make-scratch-vector uint 5 :address-space :global))
+        (cz (make-scratch-cell uint :address-space :global))
+        (ca (make-scratch-cell uint :address-space :global)))
+    (offsets-from-flags z oz cz)
+    (offsets-from-flags a oa ca)
+    (when-is-last-workgroup ()
+      (when-thread-in-group-is 0
+        (set! (~ res 0) (+ (* (~ cz) 10u) (~ ca)))
+        (set! (~ res 1) (+ (~ oz 0) (* (~ oz 1) 10u)))
+        (set! (~ res 2) (+ (~ oa 1) (+ (* (~ oa 2) 10u) (* (~ oa 3) 100u))))
+        (set! (~ res 3) (+ (~ oa 4) (* (~ oa 0) 10u)))))))

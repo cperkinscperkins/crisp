@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be t or nil, written in the source"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 3.  :reverse picks the lowering, so it must be t or nil in the source.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_vec_reverse_not_literal (a &out out)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (let ((r (> (get-global-id 0) 3ul)))
+    (scan-vec #'+ a 0u out :reverse r)))

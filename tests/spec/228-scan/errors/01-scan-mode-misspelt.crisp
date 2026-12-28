@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "the mode is :inclusive or :exclusive"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228.  A misspelt mode word after the identity is refused, naming the two modes.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+(def-kernel scan_mode_misspelt (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((v 1u))
+    (scan-workgroup #'+ v 0u :exclusiv)
+    (set! (~ res 0ul) v)))

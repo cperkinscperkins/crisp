@@ -1,0 +1,41 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer scan checked in the kernel; no differentiable value"
+;;
+;; Endeavour 228, step 2 (TDD).  scan-workgroup with a NON-commutative binop (last-nonzero) and with #'max.
+;; last-nonzero: thread t holds t + 1 when t is a multiple of 37, else 0, so its prefix is
+;; 37 floor(t / 37) + 1.  37 straddles every warp boundary (16 and 32 lanes), so the warps' totals must be
+;; combined in order, earlier warps on the LEFT.  max: thread t holds (7t mod 256); its prefix is the
+;; maximum over 0..t, checked by a serial loop.  res[0] counts wrong last-nonzero prefixes, res[2] wrong
+;; max prefixes, res[1] the threads checked.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+;; last-nonzero is associative but NOT commutative: the later operand wins unless it is 0 (0 is the
+;; identity).  A scan that combined its operands in the wrong order would return an EARLIER non-zero.
+(def-function last-nonzero (a b)
+  (declare #'(uint uint => uint))
+  (if (!= b 0u) b a))
+
+(def-kernel scan_workgroup_order_and_max (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((t0   (get-local-linear-id))
+        (a    (if (= (mod t0 37ul) 0ul) (to-uint (+ t0 1ul)) 0u))
+        (b    (to-uint (mod (* t0 7ul) 256ul)))
+        (want-a (to-uint (+ (* (/ t0 37ul) 37ul) 1ul)))
+        (want-b 0u))
+    (dotimes (j (+ t0 1ul))
+      (set! want-b (max want-b (to-uint (mod (* (to-ulong j) 7ul) 256ul)))))
+    (scan-workgroup #'last-nonzero a 0u)
+    (scan-workgroup #'max b 0u)
+    (when (!= a want-a)
+      (atomic-inc! (~ res 0ul)))
+    (when (!= b want-b)
+      (atomic-inc! (~ res 2ul)))
+    (atomic-inc! (~ res 1ul))))

@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "must be a vector (a rank-1 tensor)"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 228, step 3.  scan-vec scans a vector; a matrix is refused (it does not flatten).
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+
+(def-kernel scan_vec_matrix (a &out out)
+  (declare #'(mat-t &out mat-t => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 32))
+  (scan-vec #'+ a 0.0 out))

@@ -1,0 +1,21 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER out: 0 0 1 3
+;;
+;; Endeavour 228, step 3 (TDD).  An EXCLUSIVE float scan: out[i] sums a[0..i-1].  2 workgroups of 32, two
+;; elements each (threads 0 and 1 of each workgroup), so both the in-workgroup scan and the look-back carry.
+;; Float: it also compiles under --differentiate (its VJP, a reverse scan of out's gradient into a's).
+;; The hoist harness gives each vector 4 elements, filled 0 1 2 3 (the output too, so a skipped write
+;; shows).  scan-vec splits the vector evenly over the workgroups first (C = ceil(N / NT) each), so with
+;; workgroups of 32 even 4 elements reach several workgroups and exercise the look-back.
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel scan_vec_exclusive_float (a &out out)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 64)
+           (local-size  :set-to 32))
+  (scan-vec #'+ a 0.0 out :exclusive))
