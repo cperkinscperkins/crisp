@@ -301,7 +301,9 @@ per-warp, per-workgroup and across workgroups — and picks the strategy for the
 ```
 
 Building blocks when you need them: `reduce-warp`, `reduce-workgroup`, `grid-reduce!` (chapters 18-24,
-including several values at once and segmented reductions).
+including several values at once).  A reduction's binop must be associative AND commutative: the order
+and grouping of the combines are not fixed.  Scans, and the segmented reductions built on them, need only
+associativity: see section 19.
 
 ---
 
@@ -833,3 +835,194 @@ it.  Design doc: the *Fast Fourier Transform* chapter.
   slower than cuFFT / cuFFTDx (memory-bound at ~2.7 TB/s, which `fft!` does not reach yet), and the fused
   FNO layer is 5.5x slower than cuFFTDx's.  The likely causes (not yet measured) are one transform per workgroup (small N
   leaves most threads idle) and shared-memory bank conflicts in the first stages.
+
+---
+
+## 19. Scans and segmented reductions
+
+Endeavour 228.  The scans are value-shaped, like the reduce family: each thread brings a value, and after
+the scan its variable holds its prefix.  Design doc: the *Filtering / Prefix-Sum Scan* and *Segmented
+Reduction* chapters.
+
+**The binop rule.**
+- A scan's binop must be **associative**.  It need not commute: every scan, at every level, combines the
+  earlier values on the LEFT, so `(fn earlier later)` keeps its order.
+- A reduction's binop (`reduce-warp`, `reduce-workgroup`, `reduce-vec`, `grid-reduce!`) must be associative
+  **and commutative**: `reduce-warp`'s butterfly puts a later lane on the left in half the lanes.
+- `reduce-segments` and the flags forms are built on the scans, so they accept an order-dependent binop:
+  a "last nonzero wins", for example, gives the in-order answer.
+
+### In a warp or a workgroup
+
+```lisp
+(scan-warp      fn v identity [:inclusive | :exclusive] &key total)
+(scan-workgroup fn v identity [:inclusive | :exclusive] &key total local-scratch-vec)
+```
+
+- Inclusive is the default.  `:total x` sets `x` to the whole warp's / workgroup's total in every thread.
+  That total is warp-uniform / workgroup-uniform, so it may gate a collective.
+- Both are collectives.  Every thread of the warp / workgroup must reach them, and the local size must be
+  a multiple of the warp width.
+- `scan-workgroup`'s shared scratch is added for you; `:local-scratch-vec` supplies your own.
+
+Stream compaction, one element per thread:
+
+```lisp
+(def-type f-vec  (vector float :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+;; keep the positive elements; order within a workgroup is kept, across workgroups it is not
+(def-kernel keep_positive (xs &out ys n)
+  (declare #'(f-vec &out f-vec u-cell => nil)
+           (global-size :set-to 1024)
+           (local-size  :set-to 256))
+  (let ((i    (get-global-linear-id))
+        (x    (if (< i (length~ xs)) (~ xs i) 0.0))
+        (slot (if (> x 0.0) 1u 0u))
+        (kept 0u)
+        (base (make-scratch-cell uint)))
+    (scan-workgroup #'+ slot 0u :exclusive :total kept)  ; slot = my place, kept = the workgroup's count
+    (when-thread-in-group-is 0
+      (set! (~ base) (atomic-add! (~ n) kept)))          ; reserve kept places in ys
+    (sync-workgroup)
+    (when (> x 0.0)
+      (set! (~ ys (+ (to-ulong (~ base)) (to-ulong slot))) x))))
+```
+
+### A whole vector: `scan-vec`
+
+```lisp
+(scan-vec fn vec identity out [:inclusive | :exclusive] &key reverse)
+```
+
+```lisp
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel cumsum (xs &out ys)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (scan-vec #'+ xs 0.0 ys))                       ; ys[i] = xs[0] + ... + xs[i]
+
+(def-kernel suffix_sums_exclusive (xs &out ys)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (scan-vec #'+ xs 0.0 ys :exclusive :reverse t)) ; ys[i] = xs[i+1] + ... + xs[N-1]
+```
+
+- It takes one launch, with any global size and local size; every element is covered.  The workgroups
+  chain their totals through a single-pass look-back.
+- `out` may be `vec` itself (in place).
+- `:reverse t` scans from the end, as JAX's `reverse=True` does: out[i] combines x[N-1] .. x[i], with
+  later elements on the left.
+- Elements are 32-bit: `uint`, `int` or `float`.  64-bit is refused for now.
+- **At most one call per launch for each `scan-vec` in the source.**  Two calls one after the other are
+  fine.  Do not put one inside a loop: the second trip can race the look-back.  Nothing refuses that
+  yet.
+
+### Segmented reductions over CSR offsets: `reduce-segments`
+
+```lisp
+(reduce-segments fn vals offsets identity out &key strategy segments)
+;; out[s] = the fold of vals[offsets[s]] .. vals[offsets[s+1] - 1], left to right; an empty segment
+;; gives identity.  There are S = (length~ offsets) - 1 segments, or :segments n of them.
+```
+
+```lisp
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type u-vec (vector uint :address-space :global :align :compact))
+
+;; CSR row sums
+(def-kernel row_sums (vals offsets &out out)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'+ vals offsets 0.0 out))          ; :strategy :auto
+
+(def-kernel row_max (vals offsets &out out)
+  (declare #'(f-vec u-vec &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'max vals offsets -1.0e30 out :strategy :warp))
+```
+
+- **The offsets** are an integer vector (`uint`, `int`, `ulong` or `long`), non-decreasing, ending at or
+  before `(length~ vals)`.  This is not checked at run time.
+- **Types:** any scalar element type, 64-bit included.  `out` must not be `vals`.
+- **Launch and placement:** any launch size.  Like the other collectives, it must be in non-divergent
+  code.
+- **The strategy** gives one segment to each worker, and the workers stride over the segments:
+
+  | `:strategy` | one segment per | best for |
+  |---|---|---|
+  | `:thread` | thread (a serial fold) | many very short segments |
+  | `:warp` | warp (rounds of `scan-warp`) | segments of tens to about a thousand |
+  | `:workgroup` | workgroup (`scan-workgroup` of the warps' folds) | few, very long segments |
+  | `:auto` (default) | picked at run time from the average length N/S: up to 4 `:thread`, up to 1024 `:warp`, else `:workgroup` | |
+
+- **`:segments n`** sets the segment count when the offsets vector is longer than S + 1, as
+  `offsets-from-flags` leaves it.  It must be an integer.  Under `:warp`, `:workgroup` and `:auto` it must
+  also be uniform; a literal or a cell read such as `(~ count)` is.
+
+### Segments marked by flags
+
+```lisp
+(reduce-segments-by-flags fn vals flags identity out :count c)   ; one pass
+(offsets-from-flags flags offsets count)                         ; flags -> CSR offsets
+```
+
+```lisp
+(def-type f-vec  (vector float :address-space :global :align :compact))
+(def-type u-vec  (vector uint :address-space :global :align :compact))
+(def-type b-vec  (vector uchar :address-space :global :align :compact))
+(def-type u-cell (cell uint :address-space :global))
+
+;; one pass: a nonzero flag starts a segment (element 0 always does)
+(def-kernel segment_sums (vals flags &out out count)
+  (declare #'(f-vec b-vec &out f-vec u-cell => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments-by-flags #'+ vals flags 0.0 out :count count))
+
+;; or two kernels: flags -> CSR offsets, then any reduce-segments strategy over them
+(def-kernel flags_to_offsets (flags &out offsets count)
+  (declare #'(b-vec &out u-vec u-cell => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (offsets-from-flags flags offsets count))
+
+(def-kernel segment_max (vals offsets count &out out)
+  (declare #'(f-vec u-vec u-cell &out f-vec => nil)
+           (global-size :set-to 65536)
+           (local-size  :set-to 256))
+  (reduce-segments #'max vals offsets -1.0e30 out :segments (~ count)))
+```
+
+- **Flags:** any integer type; nonzero starts a segment.  Element 0 always starts one, so every element is
+  in exactly one segment, and flags cannot express an empty segment (offsets can).
+- **Values:** `reduce-segments-by-flags` takes 32-bit `uint`, `int` or `float`.  It has no `:strategy`.  It
+  splits the ELEMENTS evenly over the workgroups, so its time does not depend on how long the segments are.
+- **Outputs:** `offsets-from-flags` writes uint offsets: `offsets[k]` is where segment k starts, and
+  `offsets[S]` is N.  `count` must be a `uint` cell, and receives S.
+- **Lengths:** a write past the end of `out` or `offsets` is dropped.  `vals` and `flags` must be the same
+  length; that is not checked.
+
+**Which one to use** (BMG, 2^20 elements, 512 workgroups, indicative):
+- **Short, regular segments:** `reduce-segments` with `:auto` takes 8-25 us.
+- **Skewed lengths** (a power law, or one giant segment among many small ones): `reduce-segments-by-flags`
+  takes about 50 us whatever the distribution.  The best fixed `reduce-segments` strategy takes 249 us on
+  the power law, and 3.3 ms when one segment is half the vector.
+- A load-balanced `:flat` strategy for CSR offsets is planned.
+
+**Autodiff.**
+- `+` only, for all of these forms; a `min` / `max` gradient is refused.
+- **What each gradient is:**
+  - a scan's gradient is the opposite scan of the adjoint;
+  - `scan-vec`'s is a reverse `scan-vec`;
+  - a segment sum hands each element its segment's adjoint.
+- **What is refused under `--differentiate`:**
+  - offsets or flags that are not a kernel input.  The backward kernel would not rebuild ones you filled
+    into scratch (BUG 216), so they are refused rather than differentiated wrongly;
+  - an in-place `scan-vec`.
+- `offsets-from-flags` is integer-only and has no gradient.

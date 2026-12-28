@@ -157,17 +157,16 @@
 - [`all?` / `none?` 📝](24_boolean_reductions/01_all_none.md)
 - [`any?` 📝](24_boolean_reductions/02_any.md)
 
-## Segmented Reduction 📝
+## Segmented Reduction ✅
+- [`reduce-segments` ✅](25_segmented_reduction/01_reduce_segments.md)
+- [`reduce-segments-by-flags` ✅ and `offsets-from-flags` ✅](25_segmented_reduction/02_reduce_segments_by_flags_and_offsets_from_flags.md)
+- [Segmented reductions and autodiff ✅](25_segmented_reduction/03_segmented_reductions_and_autodiff.md)
 
-## Filtering / Prefix-Sum Scan 📝
-- [`prepare-for-scan--value` 📝](26_filtering_prefix_sum_scan/01_prepare_for_scan_value.md)
-- [`prepare-for-scan--index`](26_filtering_prefix_sum_scan/02_prepare_for_scan_index.md)
-- [`exclusive-scan-workgroup` 📝](26_filtering_prefix_sum_scan/03_exclusive_scan_workgroup.md)
-- [`inclusive-scan-workgroup` 📝](26_filtering_prefix_sum_scan/04_inclusive_scan_workgroup.md)
-- [global-exclusive-scan 📝](26_filtering_prefix_sum_scan/05_global_exclusive_scan.md)
-- [global-inclusive-scan 📝](26_filtering_prefix_sum_scan/06_global_inclusive_scan.md)
-- [Word Count With Exclusive Scan](26_filtering_prefix_sum_scan/07_word_count_with_exclusive_scan.md)
-- [`filter` 📝](26_filtering_prefix_sum_scan/08_filter.md)
+## Filtering / Prefix-Sum Scan ✅
+- [`scan-warp` ✅ and `scan-workgroup` ✅](26_filtering_prefix_sum_scan/01_scan_warp_and_scan_workgroup.md)
+- [`scan-vec` ✅](26_filtering_prefix_sum_scan/02_scan_vec.md)
+- [Scans and autodiff ✅](26_filtering_prefix_sum_scan/03_scans_and_autodiff.md)
+- [`filter` 📝](26_filtering_prefix_sum_scan/04_filter.md)
 
 ## Gather / Scatter 📝
 

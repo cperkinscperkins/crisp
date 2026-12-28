@@ -15,13 +15,12 @@
 - all?
 - none?
 - any?
-- segmented-reduction
-- exclusive-scan-workgroup   ; <-- the scans are NOT HOF ops. but Filter is.
-- inclusive-scan-workgroup
-- global-exclusive-scan-upsweep
-- global-exclusive-scan-downsweep
-- global-inclusive-scan-upsweep
-- global-inclusive-scan-downsweep
+- reduce-segments
+- reduce-segments-by-flags
+- offsets-from-flags
+- scan-warp   ; <-- the scans are NOT HOF ops. but Filter is.
+- scan-workgroup
+- scan-vec
 - filter
 - filter-soa
 - find-indices

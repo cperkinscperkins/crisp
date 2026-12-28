@@ -42,6 +42,9 @@ Also note that both gather (reading `big-source-vec`) and scatter (writing `big-
 
 #### `find-indices` 📝
 
+(The sketches below predate the value-shaped scans.  Today the scan step is `scan-workgroup` over a
+per-thread 0/1, as in `keep_positive` in the *Filtering / Prefix-Sum Scan* chapter.)
+
 ```
 (find-indices big-vector predicateF &out result-vec count-vec)
 ```

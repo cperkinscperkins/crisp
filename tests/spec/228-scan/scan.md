@@ -691,3 +691,56 @@ copy, and the earlier ones are dropped:
 - the repeated `register-vjp` forms.
 
 The step-5 source is in `put_temp_files_here/228/patch/overlay-228h.lisp`, `-228i` and `-228j`.
+
+## Docs (2026-12-27, after step 5)
+
+Written while step 5 was fresh (Chris: "Should we document this while it's fresh in your head?").
+- **writing-crisp.md:**
+  - new section 19, "Scans and segmented reductions": the binop rule (D6), all six forms, and which form
+    to use, with the BMG timings.  Autodiff covers + only and the BUG 216 guard;
+  - section 9 now states the reduction binop rule and points to 19.
+- **ideal_001.md:**
+  - *Segmented Reduction* and *Filtering / Prefix-Sum Scan* are rewritten as built, ✅;
+  - *Binop-Type, Commutativity and Associativity* gains the scan contrast;
+  - the HOF name index has the new names;
+  - `find-indices` and radix sort (`block-scan-u`, `scan-histogram`) have pointers to the scans.
+- **Removed from ideal_001: the 📝 sketches the value-shaped scans replace (D1).**  These were
+  `prepare-for-scan--value` / `--index`, the vector-in-place `exclusive-` / `inclusive-scan-workgroup`
+  (with its Blelloch sketch), the `global-*-scan-upsweep` / `-downsweep` orchestration, and the word-count
+  example built on them.  `filter` / `filter-soa` stay 📝, with today's pattern pointed to.
+- **Every example compiles** for SPIR-V (bmg) and PTX (h100).  The examples are in
+  put_temp_files_here/228/docs/d1-d4.crisp.  The `max` kernels are refused under --differentiate, as
+  intended.
+- **Regenerated:** chapters (split-docs) and ideal_001_status.csv (84.0% implemented).  reference.md, the
+  call graph, the globals and the specials wait for the overlay fold, since they read src.
+
+## CUDA metal (H100, 2026-12-27)
+
+Two rentals through pod-session.sh, each confirmed terminated, with no pods left.  Together about 11
+minutes at $4.39/hr, about $0.80.
+- **228-scan default phase on CUDA: 88/88.**  Every steps 3-5 CUDA buffer matches the BMG's, read by hand:
+  - 40-48: `0 1 3 6`, `0 0 1 3`, in place `0 1 3 6`, idle `0 1 3 6`, `0 0 1 2`, `1 1 2 3`, `6 5 3 0`,
+    `0 1 3 6`, two calls `0 1 3 6` / `6 6 5 3`;
+  - 60-67: wrong = 0 everywhere; 68 `0 2 4 3` x3;
+  - 80-87: `0 33`, `0 33`, `0 48`, `0 2`, `0 34`, `0 33`, `6 14 321 7`, `14 40 321 4`.
+- **--differentiate on CUDA:**
+  - 33 = 30.0 / 29.99997 and 73 = 1.0 / 1.0, pass;
+  - the 14 BMG-pinned VADs fail with "forward compile failed" (the pod has no SPIR-V tools), as in step 2;
+  - **53 and 90 fail with a RUNNER error, before any kernel runs**: "this kernel has a :global implicit
+    scratch cell, which only the :l0 runtime can allocate today".  scan-vec and the flags forms keep
+    their ticket, epoch and status words in :global implicit scratch.  The VAD runner's CUDA side never
+    got the BUG 084 global-scratch path.  This is a test-tool gap, not a compiler bug: both kernels
+    compile with --differentiate for PTX, and their forward runs pass on the same pod.
+  - Patch proposed, not applied: put_temp_files_here/228/patch/vad-cuda-global-scratch.lisp.  It is the
+    CUDA twin, using managed memory, zeroed once and freed at shutdown.
+  - The first rental's diff-phase.sh kept only `tail -20` and lost the VAD lines.  It now prints them
+    all and copies the log back (put_temp_files_here/228/pod/crisp-228-ad-h100.log).
+- **Patch applied and verified (2026-12-27, Chris: "Yes, go ahead"):** tests/verify-autodiff-runner.lisp
+  gets `cuda-bind-global-scratch-vector-arg` and `-cell-arg`.  The bind dispatchers take :cuda, the zero
+  and free steps include CUDA, and `runtime-shutdown :cuda` frees before the context goes.  OpenCL is
+  still refused.
+  - Local L0 control: 228 --differentiate 88/88, every BMG gradient unchanged; 181 last-man 10/10.
+  - H100, third rental: **53 = 43.0 / 43.0 and 90 = 1.0 / 1.0, PASS [cuda]**; 33 and 73 still pass.
+    The phase is 74/88, the 14 misses all the BMG-pinned VADs (no SPIR-V on the pod).
+  - Total for the three rentals: about 24 minutes at $4.39/hr, about $1.75.
+- **Steps 3-5 are now verified on both BMG and H100**, forward and gradient.

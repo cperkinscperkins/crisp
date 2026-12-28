@@ -136,7 +136,8 @@ the counting reads -- thread `t` reads its 16 keys `16t .. 16t+15` -- are confli
 `c = digit * 256 + thread` lives at word `c + c / 32` (`cnt-word`), conflict-free both for counting and for
 the scan, which walks `16t .. 16t+15`.  `block-scan-u` is a 256-thread exclusive scan (warp shuffles, then
 the warp totals); being a grid function it returns nothing, so it leaves each thread's prefix in shared
-scratch.
+scratch.  It predates the built-in scans (endeavour 228):
+today it is `(scan-workgroup #'+ mine 0u :exclusive)`, which leaves the prefix in `mine` itself.
 
 After the two splits the tile is sorted by its 8-bit digit; each digit's run `[lstart, lend)` is found by
 comparing neighbours, and the run is written out contiguously: key `p` goes to
@@ -180,7 +181,8 @@ per-tile counts a tile publishes for itself.
 ```
 (scan-histogram global-histogram &out bucket-offsets)
 ```
-The exclusive scan of the counts.  Working body today: `sort_digit_scan`, or the per-digit look-back.
+The exclusive scan of the counts.  Working body today: `(scan-vec #'+ global-histogram 0u bucket-offsets
+:exclusive)`, or `sort_digit_scan`, or the per-digit look-back.
 
 ##### `scatter-pass` 📝
 ```
