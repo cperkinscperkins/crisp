@@ -373,7 +373,9 @@ Supports one or more .crisp source files: the last file is treated as the primar
 
 (defun %read-crisp-forms (files)
   "Every top-level form of FILES, in order, read in :crisp-language.
-   Endeavour 193: records each list's file and line (*193-form-sites*) for the die report."
+   Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.
+   Endeavour 230: a fresh parameter table per read (crisp-compile reads once per target)."
+  (crisp.compiler::%230-reset-parameters)
   (let ((*package* (find-package :crisp-language)))
     (loop for f in files
           appending (crisp.compiler::%193-with-read-file (f)
@@ -385,7 +387,10 @@ Supports one or more .crisp source files: the last file is treated as the primar
 (defun %compile-files-single-pass (files module builder di-builder di-compile-unit)
   "--single-pass: compile each file's forms as they are read, with one shared toplevel index so that
    location indices are unique across the entire compilation unit.
-   Endeavour 193: records each list's file and line (*193-form-sites*) for the die report."
+   Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.
+   Endeavour 230: a fresh parameter table per read; after the last form, every -D must name a
+   def-parameter (compile-module checks it on the multi-pass path)."
+  (crisp.compiler::%230-reset-parameters)
   (let ((toplevel-index 0)
         (*package* (find-package :crisp-language)))
     (dolist (f files)
@@ -395,7 +400,8 @@ Supports one or more .crisp source files: the last file is treated as the primar
                 until (eq form :eof)
                 do (let ((location (list toplevel-index)))
                      (crisp.compiler:compile-toplevel-form form location module builder di-builder di-compile-unit nil)
-                     (incf toplevel-index))))))))
+                     (incf toplevel-index))))))
+    (crisp.compiler::%230-check-defines-used)))
 
 (defun %emit-target-output (target-backend module filepath debug-p)
   "Writes MODULE for TARGET-BACKEND next to FILEPATH -- .spv, .ptx or .ll -- and returns (KIND PATH);
@@ -544,7 +550,8 @@ compile-unit filepath."
 
 (defun main ()
   "Main entry point for the crisp-compile executable.  `crisp-compile --serve` runs the compile
-   server instead (endeavour 190; serve-main, in src/api.lisp)."
+   server instead (endeavour 190; serve-main, in src/api.lisp).
+   Endeavour 230: the -DNAME=VALUE flags go to crisp.compiler::*230-defines*."
   (let ((args (%expand-link-bitcode-flags (uiop:command-line-arguments))))
     (if (equal (first args) "--serve")
         (serve-main)
@@ -567,6 +574,8 @@ compile-unit filepath."
                    (uiop:quit 1)))
           (multiple-value-bind (source-files output-file debug-p single-pass-p targets metadata-p hoist-targets bc-files)
               (parse-cli-args args)
+            (setf crisp.compiler::*230-defines*
+                  (remove-if-not (lambda (a) (alexandria:starts-with-subseq "-D" a)) args))
             (compile-files source-files output-file debug-p single-pass-p targets metadata-p hoist-targets bc-files))))))
 
 

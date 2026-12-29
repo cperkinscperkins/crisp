@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "def-parameter SCALE needs a default value"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 230 (TDD).  Every def-parameter has a literal default, whose literal form is its type (decision 2).  A parameter
+;; that must come from -D is a future direction.  Positive control: (def-parameter SCALE 3.0).
+
+(def-parameter SCALE)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel no_default (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) SCALE))))

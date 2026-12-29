@@ -29,6 +29,7 @@ bin/crisp-compile.exe [flags] kernel.crisp [libdevice.10.bc]
 | `--runtime-checks` | Compile the runtime asserts and bounds checks; a failure stops the thread — see §16. |
 | `--logging-output` | Compile `r-t-output` into the log (implies `--runtime-checks`) — see §16. |
 | `--logging-size=4M` | The log's size in bytes (`K`/`M`/`G` suffixes; default `4M`). |
+| `-DNAME=VALUE` | Override a `def-parameter`'s default (no spaces; repeatable) -- see §20. |
 
 **PTX + transcendentals** (`exp log sin cos tan asin acos atan pow atan2 log2 tanh erf exp2`) need NVIDIA's
 `libdevice.10.bc`: pass it as an extra input (`$CUDA_HOME/nvvm/libdevice/libdevice.10.bc`), or as
@@ -1043,3 +1044,82 @@ Stream compaction, one element per thread:
     into scratch (BUG 216), so they are refused rather than differentiated wrongly;
   - an in-place `scan-vec`.
 - `offsets-from-flags` is integer-only and has no gradient.
+
+---
+
+## 20. Compile-time parameters: `def-parameter`, `-D`, `#+` / `#-`
+
+A `def-parameter` is a named compile-time constant that the compile can override, as a C macro is
+overridden with `-D`.  Use it for anything you want to tune without editing the file: sizes, loop
+counts, scale factors, and which variant of a kernel to build.
+
+```lisp
+(def-parameter SCALE  3.0)    ; a float
+(def-parameter OFFSET 1.0)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel scale_offset (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (+ (* (~ x i) SCALE) OFFSET))))
+```
+
+`crisp-compile --ir-target=spv -DSCALE=5 -DOFFSET=0.5 kernel.crisp` builds it with 5.0 and 0.5.  From Python:
+`crisp_gpu.compile(src, defines={"SCALE": 5, "OFFSET": 0.5})`, or the same strings in `flags=`.
+
+**The rules:**
+- **The default is required, and is a literal; its literal form is the type.**
+  - `100ul` is a ulong, `41.1` a float, `0.25d` a double, `0.5h` a half, `7` an int, `true` a bool.
+  - No expressions, in the default or in `-D`.
+  - `complex` and the quantized storage types are not parameter types.
+- **`-D` reads its value as the parameter's type**, so the suffix may be left off: `-DMAX_INDEX=35` for a
+  `100ul` parameter is `35ul`.
+  - The value must fit: `35.5` for an integer parameter, or `-1` for a ulong, is an error.
+  - An integer for a float parameter is fine.
+  - Booleans are `true` / `false`; names and values are case-insensitive.
+- **Names follow the C identifier rules:** `MAX_INDEX`, not `max-index`.
+- **A parameter is a value, not a variable.**  It works anywhere a literal does: expressions, `global-size`
+  / `local-size`, `make-scratch-vector` sizes, `dotimes` counts.  Binding its name (a `let`, a function
+  parameter, a loop variable) or `set!`-ing it is an error.
+- **`def-parameter` is a top-level form, and comes before its first use.**
+- **Each of these is a compile error that names the problem:**
+  - a `-D` for a name with no `def-parameter`;
+  - the same name given twice;
+  - a second `def-parameter` of the same name.
+- **The `.metacrisp` records** each parameter's type, value and whether `-D` set it.  The compile API's
+  module carries the same list as `:parameters`.
+
+**`#+` / `#-`** test parameters.  The next form is read only if the test holds (`#+`) or fails (`#-`):
+
+```lisp
+(def-parameter use_square true)
+
+#+use_square
+(def-function shape (v)
+  (declare #'(float => float))
+  (* v v))
+
+#-use_square
+(def-function shape (v)
+  (declare #'(float => float))
+  (+ v 100.0))
+```
+
+- **False** is `false` and numeric zero of any type (`0`, `0u`, `0.0`); everything else is true.
+- **Tests combine** with `(not ..)`, `(and ..)` and `(or ..)`: `#+(and a_on (not b_on))`.
+- **An unknown name is an error.**  In Common Lisp a misspelt feature is silently false.
+- **They work wherever a form is read:** around a top-level form, a `let` binding, or an argument.
+- **They test parameters only.**  Crisp has no `*features*`, so `#+sbcl` or `#+(target-has :fp64)` is an
+  error.
+
+**In a `defmacro`**, a parameter can be used in three places:
+- **In the macro's own logic**, as in `(if (> UNROLL 2) ...)`, it needs an unsuffixed default
+  (`(def-parameter UNROLL 3)`, not `3u`).
+  - A macro body is Common Lisp, where `3u` is a symbol rather than a number.
+  - The compiler names the parameter if you get this wrong.
+- **Inside the backquoted code it produces**, any parameter works.
+- **Unquoted**, `` `(* ,e ,GAIN) `` gives the expansion GAIN's literal (a `0.25d` arrives as the double
+  literal).

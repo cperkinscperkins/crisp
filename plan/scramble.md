@@ -56,7 +56,7 @@ NEXT  (housekeeping-oct)
 - - - [x] Proably accept `nil` at runtime as `false`, because macros produce it.
 - - [x] in-XXXX and out-XXXX 
 - - [x] Plan out SOA Vector and SOA Matrix
-- - [ ] Plan out Segmented Reduction API
+- - [x] Plan out Segmented Reduction API
 - - [ ] Plan out DLPack interop ( API? )
 - - [x] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
 - - [x] complex
@@ -68,7 +68,7 @@ NEXT  (housekeeping-oct)
 - - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
-- - [ ] def-parameter
+- - [x] def-parameter
 - - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
 - - [ ] type constraints
 - - [x] when-thread-is variants .. need to standardize putting x y z ID in a list or not.  Decide, update implmenetation (maybe) and doc.  Plus implement outstanding ones (not many).

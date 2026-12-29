@@ -1,0 +1,19 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "-DSCALE=(+1.0): a -D value must be a literal"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv -DSCALE=(+1.0)
+;;
+;; Endeavour 230 (TDD).  No expressions in -D (decision 1): a -D value is a number or true / false.  The flag has no
+;; spaces because the runner splits its flags on spaces; on a real command line `-DSCALE="(+ x 3)"` is
+;; the same error.
+;; Positive control: -DSCALE=4.0.
+
+(def-parameter SCALE 3.0)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel d_expression (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) SCALE))))

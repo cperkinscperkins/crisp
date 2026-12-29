@@ -144,6 +144,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
                                                                                                                 NIL) (LOGGING-SIZE
                                                                                                                       NIL))  compiler.lisp
 - - - - - - - (%194-CLEAR-SUMMARIES)  analysis/core.lisp
+- - - - - - - (%230-RESET-PARAMETERS)  reader.lisp
 - - - - - - - (%DROP-TERMINAL-IO-LOG-APPENDER)  compiler.lisp
 - - - - - - - (%RESET-GENSYM-COUNTER)  compiler.lisp
 - - - - - - - (INITIALIZE-CRISP-TYPES)  types/registry.lisp
@@ -1774,15 +1775,22 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - (%224-STRUCT-OPERATOR-FUNCTION FAMILY WORD KINDS)  analysis/ops.lisp
 - - - - - - (INITIALIZE-DEBUG-CONTEXT MODULE DI-BUILDER FILEPATH) :CRISP.MAIN  main.lisp
 - - - - - - (%COMPILE-FILES-SINGLE-PASS FILES MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT) :CRISP.MAIN  main.lisp
+- - - - - - - (%230-RESET-PARAMETERS)  reader.lisp [See above]
 - - - - - - - (%193-WITH-READ-FILE (PATH) &BODY BODY)  reader.lisp
 - - - - - - - - (%193-NEWLINE-OFFSETS PATH)  reader.lisp
 - - - - - - - (COMPILE-TOPLEVEL-FORM FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp [See above]
+- - - - - - - (%230-CHECK-DEFINES-USED)  reader.lisp
+- - - - - - - - (%230-PARSED-DEFINES)  reader.lisp
+- - - - - - - - - (%230-FAIL FMT &REST ARGS)  reader.lisp
+- - - - - - - - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
 - - - - - - (%READ-CRISP-FORMS FILES) :CRISP.MAIN  main.lisp
+- - - - - - - (%230-RESET-PARAMETERS)  reader.lisp [See above]
 - - - - - - - (%193-WITH-READ-FILE (PATH) &BODY BODY)  reader.lisp [See above]
 - - - - - - (GENERATE-LOCATION-MAP FORMS)  analysis/core.lisp
 - - - - - - - (WALK-AND-MAP-LOCATIONS EXPR LOCATION MAP COUNTER)  analysis/core.lisp
 - - - - - - - - (WALK-AND-MAP-LOCATIONS EXPR LOCATION MAP COUNTER)  analysis/core.lisp [RECURSION]
 - - - - - - (COMPILE-MODULE FORMS MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  analysis/core.lisp
+- - - - - - - (%230-CHECK-DEFINES-USED)  reader.lisp [See above]
 - - - - - - - (%INJECT-SHADOW-STRUCT-FORMS FORMS)  autodiff.lisp
 - - - - - - - - (%COLLECT-STRUCT-NAMES-FROM-FORMS FORMS)  autodiff.lisp
 - - - - - - - - (%GENERATE-SHADOW-DEF-STRUCT-FORM DEF-STRUCT-FORM &OPTIONAL STRUCT-NAME-SET)  autodiff.lisp [See above]
@@ -2006,6 +2014,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - (%HP-SERIALIZE-ACTIVE-PROFILE STREAM)  hardware-profile.lisp
 - - - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp [See above]
 - - - - - - - - - (%HP-SELECTED-REGISTERS-PER-THREAD)  hardware-profile.lisp
+- - - - - - - - (%230-SERIALIZE-PARAMETERS STREAM)  reader.lisp
 - - - - - - - - (SERIALIZE-KERNELS OUTPUT-STREAM KERNEL-NAMES &KEY SOURCE OUTPUT-TARGETS)  metadata.lisp
 - - - - - - - - - (GENERATE-PHYSICAL-SIGNATURE SIG-OR-PARAMS)  metadata.lisp
 - - - - - - - - - - (%SOA-VECTOR-PARTS TYPE)  metadata.lisp [See above]
@@ -2075,6 +2084,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - (%API-KERNELS-OF-METACRISP PATH) :CRISP.MAIN  api.lisp [See above]
 - - - - - - (%API-PAIR-ADJOINTS KERNELS) :CRISP.MAIN  api.lisp
 - - - - - - (%API-READ-OCTETS PATH) :CRISP.MAIN  api.lisp
+- - - - - - (%230-API-PARAMETERS META-PATHS) :CRISP.MAIN  api.lisp
+- - - - - - - (%API-READ-METACRISP PATH) :CRISP.MAIN  api.lisp [See above]
 - - - - - (%API-CONDITION-MESSAGE C) :CRISP.MAIN  api.lisp [See above]
 - - - - - (%API-FLAG-WARNINGS SETTINGS) :CRISP.MAIN  api.lisp
 - - - - - - (%API-DIAGNOSTIC SEVERITY MESSAGE &KEY FILE (LINE 0) (COLUMN 0)) :CRISP.MAIN  api.lisp [See above]
@@ -2179,9 +2190,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%AD-PROMOTES-TO-DOUBLE-P TYPE-SPEC)  autodiff.lisp [See above]
 
 - (%193-ASSERT-MESSAGE ARGS)  macros.lisp
-
-- (%193-PAREN-READER STREAM CHAR)  reader.lisp
-- - (%193-LINE-OF OFFSET NEWLINES)  reader.lisp
 
 - (%195-VJP-ATOMIC-LOAD FORM CTX)  autodiff.lisp
 
@@ -2773,6 +2781,44 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (%228-VJP-SCAN-VEC FORM CTX)  autodiff.lisp
 - - (%228-NORMALIZE-SCAN-VEC-FORM EXPR)  analysis/ops.lisp [See above]
 - - (%228-FAIL CONTROL &REST ARGS)  analysis/ops.lisp [See above]
+
+- (%230-MACROEXPAND-HOOK EXPANDER FORM ENV)  reader.lisp
+- - (%230-PARAMETER-OF SYM)  reader.lisp
+- - (%230-PARAM-OF-TOKEN SYM)  reader.lisp
+- - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+
+- (%230-PAREN-READER STREAM CHAR)  reader.lisp
+- - (%230-CRISP-READING-P)  reader.lisp
+- - (%193-PAREN-READER STREAM CHAR)  reader.lisp
+- - - (%193-LINE-OF OFFSET NEWLINES)  reader.lisp
+- - (%230-DEF-PARAMETER-FORM-P FORM)  reader.lisp
+- - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+- - (%230-REGISTER FORM)  reader.lisp
+- - - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+- - - (%230-C-IDENTIFIER-P NAME)  reader.lisp
+- - - (%230-LITERAL OBJ)  reader.lisp
+- - - - (%TRY-PARSE-TYPED-LITERAL EXPR LOCATION)  analysis/core.lisp [See above]
+- - - (%230-PARSED-DEFINES)  reader.lisp [See above]
+- - - (%230-D-TOKEN NAME TYPE VALUE-STRING FLAG)  reader.lisp
+- - - - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+- - - - (%230-LITERAL OBJ)  reader.lisp [See above]
+- - - - (%230-A-TYPE TYPE)  reader.lisp
+- - - - (%230-INTEGER-RANGE TYPE)  reader.lisp
+- - - - (%230-SUFFIX TYPE)  reader.lisp
+- - (%230-SUBSTITUTE-LIST LIST)  reader.lisp
+- - - (%230-PARAMETER-OF SYM)  reader.lisp [See above]
+- - (%230-CHECK-REBINDING FORM)  reader.lisp
+- - - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+
+- (%230-SHARP-MINUS STREAM SUB-CHAR ARG)  reader.lisp
+- - (%230-CRISP-READING-P)  reader.lisp [See above]
+- - (%230-READ-CONDITIONAL STREAM SIGN)  reader.lisp
+- - - (%230-FEATURE-TRUE-P TEST SIGN)  reader.lisp
+- - - - (%230-FAIL FMT &REST ARGS)  reader.lisp [See above]
+
+- (%230-SHARP-PLUS STREAM SUB-CHAR ARG)  reader.lisp
+- - (%230-CRISP-READING-P)  reader.lisp [See above]
+- - (%230-READ-CONDITIONAL STREAM SIGN)  reader.lisp [See above]
 
 - (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
 - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp

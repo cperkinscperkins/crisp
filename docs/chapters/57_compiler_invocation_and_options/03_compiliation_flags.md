@@ -1,10 +1,12 @@
 # Compiliation Flags ✅
 
 
-#### `-D` 📝
+#### `-D` ✅
 
-Used to define parameter values ( see `def-parameter`)
-Example: `crisp.exe -DSTART_INDEX=20` 
+`-D<NAME>=<VALUE>`, without spaces, overrides the default of the `def-parameter` named NAME.  VALUE is a
+literal (a number, or `true` / `false`), read as the parameter's type; the suffix may be left off.  A
+`-D` for a name with no `def-parameter` is an error.  See `def-parameter`.
+Example: `crisp-compile -DSTART_INDEX=20`
 
 #### Math Flags `--math-precision` ✅
 

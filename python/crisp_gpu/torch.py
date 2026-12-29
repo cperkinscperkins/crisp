@@ -232,14 +232,16 @@ def load(module, device=None):
     return CudaModule(module, device)
 
 
-def compile(source, flags=(), device=None, name="kernel.crisp", libdevice="auto"):
+def compile(source, flags=(), device=None, name="kernel.crisp", libdevice="auto", defines=None):
     """crisp_gpu.compile to PTX for DEVICE's architecture (unless FLAGS give --ir-target-arch),
     loaded into PyTorch's CUDA context: returns a CudaModule.  Raises crisp_gpu.CompileError.
-    LIBDEVICE: see crisp_gpu.compile (on Colab, Triton's copy is found)."""
+    LIBDEVICE: see crisp_gpu.compile (on Colab, Triton's copy is found).  DEFINES: def-parameter
+    values, as crisp_gpu.compile takes them (endeavour 230)."""
     flags = list(flags)
     if not any(f.startswith("--ir-target-arch=") for f in flags):
         flags.append(f"--ir-target-arch={arch(device)}")
-    return load(_compile(source, target="ptx", flags=flags, name=name, libdevice=libdevice), device)
+    return load(_compile(source, target="ptx", flags=flags, name=name, libdevice=libdevice,
+                         defines=defines), device)
 
 
 def autograd_function(cmod, forward, outputs=None):

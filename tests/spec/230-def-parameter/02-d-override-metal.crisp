@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv -DSCALE=5 -DOFFSET=0.5]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-FLAGS: -DSCALE=5 -DOFFSET=0.5
+;; HOIST-EXPECT: BUFFER y: 0.5 5.5 10.5 15.5
+;;
+;; Endeavour 230 (TDD).  01's kernel, overridden with -D.  The plain compile uses the defaults (3.0, 1.0);
+;; the flagged compile and the hoisted kernel get -DSCALE=5 -DOFFSET=0.5, so y = 5 x + 0.5 = 0.5 5.5 10.5
+;; 15.5 on metal -- a hoist that silently kept the defaults would print 01's 1 4 7 10.
+;; -DSCALE=5 has no suffix and no decimal point: a -D value is read as its parameter's type (float), so an
+;; integer for a float parameter is fine (decision 3).
+
+(def-parameter SCALE  3.0)
+(def-parameter OFFSET 1.0)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel scale_offset_d (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (+ (* (~ x i) SCALE) OFFSET))))

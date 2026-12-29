@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "-DNOPE=3: there is no def-parameter named NOPE"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv -DNOPE=3
+;;
+;; Endeavour 230 (TDD).  A -D for a name with no def-parameter is an error (as the design doc always said), not silently
+;; ignored as the CLI does today.  Positive control: the same compile without -DNOPE.
+
+(def-parameter SCALE 3.0)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel d_undeclared (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) SCALE))))

@@ -629,7 +629,9 @@
 (defun compile-module (forms module builder di-builder di-compile-unit location-map)
   "Orchestrates the multi-pass compilation of a list of top-level forms.
    When --differentiate is enabled, pre-injects shadow def-struct forms for
-   AD support before any of the passes see the forms list."
+   AD support before any of the passes see the forms list.
+   Endeavour 230: the whole unit is read by now, so every -D must name a def-parameter."
+  (%230-check-defines-used)
   (log:debug "*crisp-types*: ~s~%*expression-analyzers*: ~s"
              (alexandria:hash-table-keys *crisp-types*)
              (alexandria:hash-table-keys *expression-analyzers*))

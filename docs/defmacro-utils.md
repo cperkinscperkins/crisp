@@ -45,3 +45,14 @@ This document lists the Common Lisp symbols that are explicitly exported to the 
 - `not`
 - `and`
 - `or`
+
+## Compile-time parameters (`def-parameter`) in a macro body
+A `def-parameter` name is replaced by its value as the source is read, so a macro's own logic sees a
+plain Lisp number: `` (if (> UNROLL 2) `(* ,e GAIN) `(+ ,e GAIN)) `` picks an expansion by `UNROLL`.
+- **Give a parameter used in macro logic an unsuffixed default** (`3`, `2.0`, not `3u` / `2.0d`): to Lisp a
+  suffixed token such as `3u` is a symbol, and the compiler refuses it with *a macro's own logic needs an
+  unsuffixed default*.
+- **Bool parameters** (`true` / `false`) cannot be tested by macro logic; put `#+NAME` / `#-NAME` around the
+  forms instead.
+- Inside the backquote any parameter may be used, suffixed or not; an unquoted `,GAIN` gives its value.
+- See writing-crisp.md §20 and the def-parameter section of ideal_001.md (Endeavour 230).

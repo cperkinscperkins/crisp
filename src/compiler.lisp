@@ -1869,8 +1869,10 @@ from a fixed !100."
    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).
    Endeavour 194: also forgets the function summaries (%194-clear-summaries).
    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.
-   Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex)."
+   Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex).
+   Endeavour 230: forgets the def-parameters (%230-reset-parameters); the -D flags are kept."
   (%194-clear-summaries)
+  (%230-reset-parameters)
   (let ((logging (and logging-output (not differentiate))))
     (setf *logging-output-enabled* logging
           *logging-size-bytes* (or logging-size (* 4 1024 1024))

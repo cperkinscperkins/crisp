@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "def-parameter SCALE: the default must be a literal"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 230 (TDD).  The default is a literal, not an expression (decisions 1 and 2).
+;; Positive control: (def-parameter SCALE 3.0).
+
+(def-parameter SCALE (+ 1.0 2.0))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel non_literal_default (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) SCALE))))

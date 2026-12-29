@@ -72,7 +72,7 @@ Struct Properties,70,not implemented
 `XXXX~` with index.,71,not implemented
 `XXXX~` without index,72,not implemented
 Automatic differentiation,73,implemented
-def-parameter,74,not implemented
+def-parameter,74,implemented
 Side Channel Storage Handles,75,implemented
 make-scratch-XXXX,76,implemented
 `sizeExpression`,77,implemented
@@ -438,7 +438,7 @@ Compiler Invocation and Options,424,implemented
 `--single-pass`,437,implemented
 `--log-level`,438,implemented
 Compiliation Flags,439,implemented
-`-D`,440,not implemented
+`-D`,440,implemented
 Math Flags `--math-precision`,441,implemented
 --denormal-handling=ftz|preserve,442,implemented
 Fast Compilation,443,implemented
@@ -454,4 +454,4 @@ max-pool,452,not implemented
 Average Pool,453,not implemented
 ReLU,454,not implemented
 Acknowledgements,455,implemented
-SUMMARY (Total: 455),Impl: 382 (84.0%),Not Impl: 63 (13.8%) | Part: 10 (2.2%)
+SUMMARY (Total: 455),Impl: 384 (84.4%),Not Impl: 61 (13.4%) | Part: 10 (2.2%)

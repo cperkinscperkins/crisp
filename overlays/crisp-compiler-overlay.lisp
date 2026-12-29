@@ -5,6 +5,18 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-28 -- endeavour 230 (def-parameter NAME DEFAULT, -DNAME=VALUE, #+ / #- on parameters,
+;;;; the macroexpand hook for parameters in macro logic, the .metacrisp :parameters record) folded into src/ by
+;;;; script (put_temp_files_here/230-fold/fold.py: LIVE copies by text; 54 forms, 49 live):
+;;;;   * new      -> src/reader.lisp: one 230 block after endeavour 193's (35 forms, then the four installs:
+;;;;                 `(`, #+, #-, *macroexpand-hook*); src/api.lisp: %230-api-parameters
+;;;;   * replaced -> initialize-compiler (compiler), compile-module (analysis/core), generate-metadata-for-file
+;;;;                 (metadata), %read-crisp-forms / %compile-files-single-pass / main (main),
+;;;;                 %api-parse-flags / %api-compile-in-dir (api)
+;;;;   * dropped  -> 2 dead copies (%230-d-token, %230-macroexpand-hook) and the hook's re-registration
+;;;;   Folded alongside: the spec-runner overlay (-D in spec directives -> tests/run-specs.lisp).
+;;;;   Patched directly during the endeavour: python/crisp_gpu/__init__.py, torch.py (defines=).
+;;;;
 ;;;; EMPTY as of 2026-12-28 -- endeavour 228 (scan-warp / scan-workgroup, scan-vec, reduce-segments with
 ;;;; :thread / :warp / :workgroup / :flat / :auto, offsets-from-flags, reduce-segments-by-flags) folded into
 ;;;; src/ by script (put_temp_files_here/228-fold/fold.py: LIVE copies by offset; 92 forms, 65 live, one

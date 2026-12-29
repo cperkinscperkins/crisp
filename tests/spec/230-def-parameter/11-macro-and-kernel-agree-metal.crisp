@@ -1,0 +1,37 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv -DTAPS=3]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-FLAGS: -DTAPS=3
+;; HOIST-EXPECT: BUFFER y: 309 318 315 312
+;;
+;; Endeavour 230 (TDD).  ONE parameter used in all three places, under a -D override, so all three must see
+;; the same value:
+;;   1. the macro's own logic: (> TAPS 2) picks how many neighbours the expansion sums;
+;;   2. the code the macro produces: the sum is scaled by (to-float TAPS);
+;;   3. the kernel itself: (* 100.0 (to-float TAPS)) is added.
+;; With -DTAPS=3 everywhere: 3 * (x[i] + x[i+1] + x[i+2], mod 4) + 300 = 309 318 315 312 for x = 0 1 2 3.
+;; Each place that kept the default 2 gives its own wrong answer:
+;;   the macro's logic -> 303 309 315 309     the expansion -> 306 312 310 308     the kernel -> 209 218 215 212
+;; (the plain compile, without -D, means 202 206 210 206).
+;; TAPS is an unsuffixed int on purpose: a macro's own logic needs one (see errors/11).
+
+(def-parameter TAPS 2)
+
+(defmacro sum-taps (v i)
+  (if (> TAPS 2)
+      `(* (to-float TAPS)
+          (+ (~ ,v ,i) (~ ,v (mod (+ ,i 1ul) 4ul)) (~ ,v (mod (+ ,i 2ul) 4ul))))
+      `(* (to-float TAPS)
+          (+ (~ ,v ,i) (~ ,v (mod (+ ,i 1ul) 4ul))))))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel macro_and_kernel_agree (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (+ (sum-taps x i)
+                     (* 100.0 (to-float TAPS))))))

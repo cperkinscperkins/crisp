@@ -1,0 +1,36 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 1101 1102 1103 1104
+;;
+;; Endeavour 230 (TDD).  The test after #+ / #- may combine parameters with and / or / not, and numeric
+;; zero of any type is false (decision 5).  Each term below is a distinct power of ten, so the result
+;; names exactly which ones were read:
+;;   #+(and a_on (not b_on))  1     read      (true and not false)
+;;   #+(or b_on zero_i)       10    skipped   (false or 0)
+;;   #-zero_f                 100   read      (0.0 is false, so #- reads it)
+;;   #+one_u                  1000  read      (1u is true)
+;;   #+(and a_on b_on)        10000 skipped
+;; y = x + 1101.
+
+(def-parameter a_on   true)
+(def-parameter b_on   false)
+(def-parameter zero_i 0)
+(def-parameter zero_f 0.0)
+(def-parameter one_u  1u)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel feature_and_or_not (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (+ (~ x i)
+                     #+(and a_on (not b_on)) 1.0
+                     #+(or b_on zero_i)      10.0
+                     #-zero_f                100.0
+                     #+one_u                 1000.0
+                     #+(and a_on b_on)       10000.0))))

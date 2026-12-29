@@ -1,5 +1,8 @@
 ;; overlays/spec-runner-overlay.lisp
 (in-package :crisp.spec-runner)
+;; EMPTY as of 2026-12-28 -- endeavour 230 (-D in spec directives) folded into tests/run-specs.lisp: parse-hoist-flags,
+;; compile-crisp-file-to-ir-string and the four run-spec-*binary replaced; %230-check-fail-defines added; the two
+;; capture wrappers merged (run-spec-file's let* binds *230-defines*; run-single-spec-pass wraps its body).
 ;; EMPTY as of 2026-12-28 -- endeavour 228's %vad-elem-bytes-of-type (32-bit integer vector inputs: CSR
 ;; offsets written as integers) replaced the copy in tests/run-specs.lisp.
 ;; EMPTY as of 2026-12-19 -- endeavour 225's %vad-compile-spv (a PTX compile that needs libdevice links it)
