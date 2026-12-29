@@ -88,6 +88,12 @@ if errorlevel 1 (
     echo [FAILED] Compile API suite failed.
     exit /b 1
 )
+echo --- crisp_gpu._dlpack: the DLPack reader (endeavour 232; no GPU needed) ---
+python tests\api\test_dlpack.py
+if errorlevel 1 (
+    echo [FAILED] DLPack reader suite failed.
+    exit /b 1
+)
 
 echo.
 echo =================================================

@@ -57,7 +57,7 @@ NEXT  (housekeeping-oct)
 - - [x] in-XXXX and out-XXXX 
 - - [x] Plan out SOA Vector and SOA Matrix
 - - [x] Plan out Segmented Reduction API
-- - [ ] Plan out DLPack interop ( API? )
+- - [x] Plan out DLPack interop ( API? )
 - - [x] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
 - - [x] complex
 - - - [x] complex of half and bfloat16?
@@ -67,7 +67,7 @@ NEXT  (housekeeping-oct)
 - - - [x] H100 speed and :batch.   New feature plus profiling.
 - - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
-- - [ ] DLPack support
+- - [x] DLPack support
 - - [x] def-parameter
 - - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
 - - [ ] type constraints

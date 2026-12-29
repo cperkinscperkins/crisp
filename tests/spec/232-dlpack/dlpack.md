@@ -252,3 +252,12 @@ pod spend for 232: about $0.82, most of it run 1 on the H100 fallback (the cheap
   per-kernel alignment figure, clusters / TMA from Python, a library hoist, the 1.3 C exchange API).
 - CI: step 13.5 runs `tests/api/test_dlpack.py`.  Its frameworks are optional; the hand-built capsules
   need none.
+
+## Finishing 232 (definition of done)
+
+- Compiler: untouched, so there is nothing to fold and the reference / call-graph / globals / specials
+  regenerators have nothing new to see.  No E2E or negative spec: the tests are Python
+  (`tests/api/test_dlpack.py` in CI and `tests/run-all-tests.bat`; `tests/api/test_dlpack_cuda.py` on pods).
+- The local-scratch launch bug is logged as BUG 218 (fixed) in plan/bugs.md.  0.5.0 on PyPI has it.
+- User-facing: `python/README-pypi.md` (the PyPI page) and `INSTALL.md` now mention `crisp_gpu.cuda`.
+- Open for Chris: decision 5 (16-byte base alignment); whether to publish a 0.5.1 wheel with the fix.
