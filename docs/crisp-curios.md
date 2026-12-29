@@ -220,3 +220,12 @@ on one side).  That is how the built-in `complex` gets its arithmetic, and how a
 `quaternion` gets it too.  Under `--differentiate` those functions (when they are templates) are inlined
 and the struct values split into one real per member before the backward walk.
 See tests/spec/224-complex/complex.md and ideal_001 "Complex Numbers".
+
+#   #+ / #- test def-parameters, and a parameter is substituted as it is READ (Endeavour 230)
+There is no `*features*`: `#+name` tests a `def-parameter` (settable with `-DNAME=VALUE`), false being `false`
+or numeric zero, and an unknown name is an ERROR, not silently false.  A parameter's name is replaced by its
+value token by the `(` reader itself (in place, so source lines survive), which is why it works in sizes,
+`dotimes` counts and macros, and why binding a parameter's name is refused at read time.  Its type is its
+default's literal form (`100ul`, `0.25d`, `true`).  In a defmacro's own Lisp logic a suffixed value is a
+symbol, not a number -- use an unsuffixed default there.  Implementation: src/reader.lisp (%230-paren-reader,
+%230-sharp-plus, %230-macroexpand-hook).  See tests/spec/230-def-parameter/def-parameter.md.

@@ -276,13 +276,36 @@ def _compile(target, flags, add_sources, libdevice="auto"):
         raise
 
 
-def compile(source, target="ptx", flags=(), name="kernel.crisp", libdevice="auto"):
+def _define_flags(defines):
+    """The -DNAME=VALUE flags for DEFINES, a dict of def-parameter name -> value (endeavour 230): a
+    bool is spelled true / false, an int or float as Python writes it, and a string is passed as is
+    (a suffixed Crisp literal such as '100ul').  The compiler checks the name and reads the value as
+    the parameter's type."""
+    out = []
+    for name, value in (defines or {}).items():
+        if isinstance(value, bool):
+            text = "true" if value else "false"
+        elif isinstance(value, (int, float)):
+            text = repr(value)
+        elif isinstance(value, str):
+            text = value
+        else:
+            raise TypeError(f"defines[{name!r}]: {value!r} is not a number, a bool or a literal string")
+        if any(c.isspace() for c in str(name) + text):
+            raise ValueError(f"defines[{name!r}]: {text!r} -- a -D name and value have no spaces")
+        out.append(f"-D{name}={text}")
+    return out
+
+
+def compile(source, target="ptx", flags=(), name="kernel.crisp", libdevice="auto", defines=None):
     """Compile Crisp SOURCE (a string, or a list of strings compiled together) for TARGET ('ptx' for
     NVIDIA, 'spv' for SPIR-V / Intel).  FLAGS are crisp-compile's flags, e.g. '--differentiate',
     '--hardware-profile=h100', '--ir-target-arch=sm_90a', '-DN=64', '--link-bitcode=lib.bc'.  NAME is
     the file name used in messages.  LIBDEVICE ('auto', a path, or None) is NVIDIA's libdevice.10.bc
-    for PTX transcendentals; 'auto' finds it (find_libdevice).  Returns a Module; raises
-    CompileError with the compiler's messages."""
+    for PTX transcendentals; 'auto' finds it (find_libdevice).  DEFINES sets def-parameters, as -D
+    does: defines={"N": 64, "USE_FAST": True}.  Returns a Module; raises CompileError with the
+    compiler's messages."""
+    flags = list(flags) + _define_flags(defines)
     sources = [source] if isinstance(source, str) else list(source)
 
     def add(lib, ctx):
@@ -294,8 +317,9 @@ def compile(source, target="ptx", flags=(), name="kernel.crisp", libdevice="auto
     return _compile(target, flags, add, libdevice)
 
 
-def compile_file(path, target="ptx", flags=(), libdevice="auto"):
+def compile_file(path, target="ptx", flags=(), libdevice="auto", defines=None):
     """Compile the .crisp file(s) at PATH (a path or a list of paths).  See compile()."""
+    flags = list(flags) + _define_flags(defines)
     paths = [path] if isinstance(path, (str, os.PathLike)) else list(path)
 
     def add(lib, ctx):

@@ -1,7 +1,7 @@
 # Compiliation Flags ✅
 
 
-#### `-D` 📝
+#### `-D` ✅
 
 `-D<NAME>=<VALUE>`, without spaces, overrides the default of the `def-parameter` named NAME.  VALUE is a
 literal (a number, or `true` / `false`), read as the parameter's type; the suffix may be left off.  A

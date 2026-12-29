@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 0.25 2.25 4.25 6.25
+;;
+;; Endeavour 230.  A parameter UNQUOTED in a backquote -- `(* ,e ,GAIN) -- the spelling a Lisp programmer
+;; reaches for.  The comma reader hides ,GAIN from the reader's substitution, so the macro's Lisp code
+;; evaluates the symbol GAIN; the compiler supplies the parameter's value there (before, "The variable
+;; GAIN is unbound").  BIAS is suffixed on purpose: unquoted, its token 0.25d lands in the expansion as
+;; the Crisp double literal it is -- only a suffixed value in the macro's own LOGIC is refused (errors/11).
+;; y = 2 x + 0.25 = 0.25 2.25 4.25 6.25.
+
+(def-parameter GAIN 2.0)
+(def-parameter BIAS 0.25d)
+
+(defmacro gain-and-bias (e)
+  `(+ (* ,e ,GAIN) (to-float ,BIAS)))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel unquoted_in_a_macro (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (gain-and-bias (~ x i)))))

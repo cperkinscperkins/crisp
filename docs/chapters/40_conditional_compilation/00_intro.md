@@ -1,4 +1,4 @@
-# Conditional Compilation 📝
+# Conditional Compilation ✅
 
 
 Crisp uses the `#+` and `#-` reader macros for conditional compilation.  Unlike Common Lisp, they are not

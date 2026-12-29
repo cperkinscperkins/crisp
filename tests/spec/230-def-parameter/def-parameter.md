@@ -298,3 +298,81 @@ nvcc); the H100 check comes with the implementation.
   Today: "The variable CRISP-LANGUAGE::|3U| is unbound".  Wanted: the parameter named and the fix,
   "a macro's own logic needs an unsuffixed default".  Implementation idea: catch the unbound-variable
   error from a macro expansion and check whether the unbound symbol is a parameter's suffixed value.
+
+## Implementation (2026-12-28, overlays)
+
+**Where it lives** (overlays/crisp-compiler-overlay.lisp; fold targets in the `;; src/...` comments):
+- **The reader (src/reader.lisp, new block).**
+  - The `(` reader (`%230-paren-reader`, wrapping endeavour 193's) registers a top-level def-parameter
+    and drops it.
+  - In every list it returns, parameter symbols are replaced IN PLACE by their value token, and a
+    binding / set! of a parameter's name is refused.
+  - `#+` / `#-` (`%230-sharp-plus` / `-minus`) test parameters.
+  - All of it acts only while `*package*` is `crisp-language` and nothing is `*read-suppress*`ed.
+    Every .crisp read site (the compiler's two, the spec runner's five, the API's) binds that
+    package, so ONE set of hooks covers them all.  Any other Lisp read, the compiler's own `#+sbcl`
+    included, goes to SBCL's readers.
+- **The macro hook.**  `*macroexpand-hook*` (`%230-macroexpand-hook`) does two things:
+  - a parameter NAME evaluated by a macro's own Lisp code (the unquoted `,GAIN`) gets its value token
+    through `use-value`;
+  - a suffixed token met there (`|3U|`) is reported as errors/11 wants.
+- **Resets.**  `initialize-compiler`, `%read-crisp-forms` and `%compile-files-single-pass` reset the
+  table.  crisp-compile reads its files once per target, so a second read must not see a duplicate.
+- **The -D check.**  `compile-module` (multi-pass) and the end of both single-pass loops (CLI and spec
+  runner) refuse a -D naming no def-parameter.
+- **The record.**  `generate-metadata-for-file` writes `(:parameters (:name :type :value :source) ...)`
+  (a bool as :true / :false).  `%api-compile-in-dir` binds the -D flags and returns `:parameters`
+  read back from the .metacrisp (a bool as T / NIL).
+- **-D in.**
+  - CLI: `main` sets `*230-defines*`.
+  - API: `%api-parse-flags` collects -D under :defines.
+  - Python: `defines=` on `compile`, `compile_file` and `torch.compile` (python/crisp_gpu, patched
+    directly).
+  - Spec runner (overlays/spec-runner-overlay.lisp):
+    - `run-single-spec-pass` binds a pass's TEST-WITH -D;
+    - `run-spec-file` binds an errors/ spec's CHECK-FAIL-FLAGS -D, because run-specs compiles errors/
+      in-process and without flags;
+    - `parse-hoist-flags` accepts -D;
+    - `compile-crisp-file-to-ir-string`'s single-pass loop checks -D names.
+
+**Decided while implementing (Chris to review):**
+- **An unquoted parameter in a backquote works:** `` `(* ,e ,GAIN) `` gets GAIN's literal (spec 12).
+  The comma reader hides ,GAIN from substitution, so without this it was "The variable GAIN is
+  unbound": the spelling a Lisp programmer reaches for first.
+- **A bool parameter in a macro's own logic is refused, with a pointer to #+ / #-.**  TRUE / FALSE are
+  not Lisp values.
+- **bfloat16 (`1.0bf`) is accepted as a parameter type,** since it has a literal suffix.
+
+**Bugs met on the way:**
+- `crisp.compiler` shadows FLOAT, so `(float x 1.0)` became `cl:float`.
+- The first `run-single-spec-pass` wrapper bound -D to NIL on flagless passes, hiding an errors/
+  spec's CHECK-FAIL-FLAGS -D.
+- `*macroexpand-hook*` holds the function OBJECT, so redefining the hook needed a re-registration.
+
+**Verified:**
+- 230: 22/22 in the default run, under `--differentiate` and under `--single-pass`.  The BMG metal
+  buffers are all as specified; 01's VERIFY-AUTODIFF gives analytical 3.0 against numerical 3.0003.
+- Negative suite 585/585, the 11 new errors/ included (binary path).
+- Unit: run-ci 398/0; the spec unit tests pass, 10-metacrisp-records-parameters included.
+- **Inert elsewhere:**
+  - an IR corpus of every non-error spec (2753 jobs, 228's corpus script) is byte-identical to the
+    final 228 corpus, once the corpus directory's own name is normalised in the .metacrisp paths;
+  - the 20 extra jobs are 230's.
+- The writing-crisp.md §20 examples compile for SPIR-V and PTX as written.
+- Not run here: Python end to end (the package needs a built wheel's `_capi`; its -D strings go
+  through the compile API that spec 10 checks).
+
+## H100 (2026-12-28)
+
+Pod wymvtjep1ojc82, H100 80GB HBM3, about 3 minutes (about $0.20), confirmed terminated, none left on the
+account.
+- **CUDA metal:** all 11 positive specs' buffers are as specified, the same as the BMG.
+- **The 3 failures were the runner, not the feature.**  run-on-pod runs `--use-binary`, and every
+  binary compile path in tests/run-specs.lisp (run-spec-binary / -spirv- / -ptx- / -llvmir-binary)
+  builds its own argument list, so the CHECK-FAIL-FLAGS -D never reached the binary.  errors/01-03
+  compiled with no -D and passed instead of failing.
+- **Fixed in overlays/spec-runner-overlay.lisp:** all four now prepend the bound
+  `crisp.compiler::*230-defines*`.  Locally `--use-binary` is 22/22.  No re-rental: the fix is host-side
+  argument passing, and the metal results stand.
+
+The design doc's def-parameter, Conditional Compilation and -D sections are now ✅ (status 84.4%).

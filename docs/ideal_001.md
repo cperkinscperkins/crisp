@@ -2398,7 +2398,7 @@ A soa-vector is differentiable. Its gradient is a soa-vector over the struct's s
 
 
 
-### def-parameter 📝
+### def-parameter ✅
 
 `def-parameter` names a compile-time constant whose value can be overridden when the compiler is
 invoked, with the `-D` flag, much like a C/C++ macro given with `-D`.
@@ -2421,7 +2421,7 @@ invoked, with the `-D` flag, much like a C/C++ macro given with `-D`.
 - **In a macro's own logic, give the parameter an unsuffixed default.**  A `defmacro` body is Common
   Lisp, and to Common Lisp `3u` or `100ul` is a symbol, not a number (the compiler says so if you try), so `(> UNROLL 2)` works for
   `(def-parameter UNROLL 3)` but not for `(def-parameter UNROLL 3u)`.  Inside the backquoted code a
-  macro produces, any parameter is fine.
+  macro produces, any parameter is fine, and unquoted (`` `(* ,e ,GAIN) ``) it gives the parameter's literal.
 - **`def-parameter` is a top-level form, and comes before its first use.**  A parameter is visible to
   every later form, and to later files of the same compile.  Defining the same name twice is an error.
 - The value each parameter was compiled with, and whether it came from `-D`, is recorded in the
@@ -9847,7 +9847,7 @@ die report, if there is one.
 
 
 
-## Conditional Compilation 📝
+## Conditional Compilation ✅
 
 Crisp uses the `#+` and `#-` reader macros for conditional compilation.  Unlike Common Lisp, they are not
 keyed off `*features*` (which is not supported) but off parameters, defined with `def-parameter` and
@@ -12701,7 +12701,7 @@ The log4cl verbosity of the compiler.
 
 ### Compiliation Flags ✅
 
-#### `-D` 📝
+#### `-D` ✅
 
 `-D<NAME>=<VALUE>`, without spaces, overrides the default of the `def-parameter` named NAME.  VALUE is a
 literal (a number, or `true` / `false`), read as the parameter's type; the suffix may be left off.  A
