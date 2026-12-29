@@ -533,6 +533,8 @@
               ;; Endeavor 130 Phase 5: carry the ACTIVE hardware profile (only the
               ;; selected one) into the metacrisp for the hoist / runtime compilation.
               (%hp-serialize-active-profile stream)
+              ;; Endeavour 230: the value each def-parameter was compiled with.
+              (%230-serialize-parameters stream)
               (serialize-kernels stream (list effective-k)
                                  :source src-path
                                  :output-targets output-targets)))

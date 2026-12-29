@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-28T09:01:56.970353Z
+Generated on 2026-12-29T06:43:56.326291Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -1779,7 +1779,7 @@ Generated on 2026-12-28T09:01:56.970353Z
 ### DEFUN `COMPILE-MODULE`
 - **Args**: `(FORMS MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)`
 
-  > Orchestrates the multi-pass compilation of a list of top-level forms.  >    When --differentiate is enabled, pre-injects shadow def-struct forms for  >    AD support before any of the passes see the forms list.
+  > Orchestrates the multi-pass compilation of a list of top-level forms.  >    When --differentiate is enabled, pre-injects shadow def-struct forms for  >    AD support before any of the passes see the forms list.  >    Endeavour 230: the whole unit is read by now, so every -D must name a def-parameter.
 
 
 ---
@@ -5020,7 +5020,7 @@ Generated on 2026-12-28T09:01:56.970353Z
 ### DEFUN `%API-PARSE-FLAGS`
 - **Args**: `(FLAGS)`
 
-  > FLAGS (a list of strings, as crisp-compile takes them) as a settings plist.  >    Returns (values SETTINGS NIL) or (values NIL MESSAGE) -- MESSAGE names the offending flag.  >    Unknown flags are REJECTED (the CLI ignores them; an API caller deserves to hear about a typo).  >    --link-bitcode=PATH (repeatable) collects under :link-bitcode, in order; PATH must be absolute,  >    because the compiler runs in its own directory, not the caller's.
+  > FLAGS (a list of strings, as crisp-compile takes them) as a settings plist.  >    Returns (values SETTINGS NIL) or (values NIL MESSAGE) -- MESSAGE names the offending flag.  >    Unknown flags are REJECTED (the CLI ignores them; an API caller deserves to hear about a typo).  >    --link-bitcode=PATH (repeatable) collects under :link-bitcode, in order; PATH must be absolute,  >    because the compiler runs in its own directory, not the caller's.  >    Endeavour 230: -DNAME=VALUE (repeatable) collects under :defines, in order; the compiler checks  >    the name and value.
 
 
 ---
@@ -5227,7 +5227,14 @@ Generated on 2026-12-28T09:01:56.970353Z
 ### DEFUN `%API-COMPILE-IN-DIR`
 - **Args**: `(FILES NAMES SETTINGS BACKEND)`
 
-  > Compiles FILES (the temp copies of the sources) for BACKEND with SETTINGS.  Returns the result  >    plist.  Mirrors compile-files for ONE target, with metadata always on and every failure caught.
+  > Compiles FILES (the temp copies of the sources) for BACKEND with SETTINGS.  Returns the result  >    plist.  Mirrors compile-files for ONE target, with metadata always on and every failure caught.  >    Endeavour 230: binds the -D flags (settings :defines) for the compile, and the module carries  >    :parameters, read back from the .metacrisp.
+
+
+---
+### DEFUN `%230-API-PARAMETERS`
+- **Args**: `(META-PATHS)`
+
+  > Endeavour 230.  The (:parameters ...) section of the first .metacrisp in META-PATHS that has one, as  >    the compile API reports it: ((:name STR :type KW :value V :source :default|:flag) ...), a bool's  >    value T / NIL (the .metacrisp writes :true / :false).
 
 
 ---
@@ -10559,7 +10566,7 @@ Generated on 2026-12-28T09:01:56.970353Z
               (DENORMAL-HANDLING PRESERVE) (HARDWARE-PROFILE NIL)
               (LOGGING-OUTPUT NIL) (LOGGING-SIZE NIL))`
 
-  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).  >    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.  >    Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex).
+  > Initializes the compiler state.  >    Extended to clear *grid-functions* for def-grid-function support.  >    Endeavour 193: LOGGING-OUTPUT (--logging-output) implies RUNTIME-CHECKS; under DIFFERENTIATE the  >    log is off (the gradient kernels are compiled without it) but RUNTIME-CHECKS is honoured.  >    LOGGING-SIZE is the log's size in bytes (--logging-size, default 4M).  >    Endeavour 194: also forgets the function summaries (%194-clear-summaries).  >    Endeavour 220: registers the built-in in-/out- storage-handle aliases, which the reset cleared.  >    Endeavour 224: registers the built-in complex templates (%224-register-builtin-complex).  >    Endeavour 230: forgets the def-parameters (%230-reset-parameters); the -D flags are kept.
 
 
 ---
@@ -14013,14 +14020,14 @@ Generated on 2026-12-28T09:01:56.970353Z
 ### DEFUN `%READ-CRISP-FORMS`
 - **Args**: `(FILES)`
 
-  > Every top-level form of FILES, in order, read in :crisp-language.  >    Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.
+  > Every top-level form of FILES, in order, read in :crisp-language.  >    Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.  >    Endeavour 230: a fresh parameter table per read (crisp-compile reads once per target).
 
 
 ---
 ### DEFUN `%COMPILE-FILES-SINGLE-PASS`
 - **Args**: `(FILES MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT)`
 
-  > --single-pass: compile each file's forms as they are read, with one shared toplevel index so that  >    location indices are unique across the entire compilation unit.  >    Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.
+  > --single-pass: compile each file's forms as they are read, with one shared toplevel index so that  >    location indices are unique across the entire compilation unit.  >    Endeavour 193: records each list's file and line (*193-form-sites*) for the die report.  >    Endeavour 230: a fresh parameter table per read; after the last form, every -D must name a  >    def-parameter (compile-module checks it on the multi-pass path).
 
 
 ---
@@ -14062,7 +14069,7 @@ Generated on 2026-12-28T09:01:56.970353Z
 ---
 ### DEFUN `MAIN`
 
-  > Main entry point for the crisp-compile executable.  `crisp-compile --serve` runs the compile  >    server instead (endeavour 190; serve-main, in src/api.lisp).
+  > Main entry point for the crisp-compile executable.  `crisp-compile --serve` runs the compile  >    server instead (endeavour 190; serve-main, in src/api.lisp).  >    Endeavour 230: the -DNAME=VALUE flags go to crisp.compiler::*230-defines*.
 
 
 ---
@@ -17156,6 +17163,236 @@ Generated on 2026-12-28T09:01:56.970353Z
 - **Args**: `((PATH) &BODY BODY)`
 
   > Endeavour 193.  Runs BODY with *193-read-file* bound for the .crisp file at PATH.
+
+
+---
+### DEFVAR `*230-PARAMETERS*`
+
+  > Endeavour 230.  The def-parameters of the compile unit being read: NAME (upcased string) ->  >    plist (:name NAME :type CRISP-TYPE :token TOKEN :value VALUE :source :default|:flag).  TOKEN is  >    the Crisp literal put in place of the name (3.0, 7, |100UL|, TRUE); VALUE is its Lisp value  >    (a number, or T / NIL for a bool).
+
+
+---
+### DEFVAR `*230-DEFINES*`
+
+  > Endeavour 230.  The -D flags of this compile, as given ("-DSCALE=5" ...).  Set by the CLI (main),  >    bound by the compile API and the spec runner.  Parsed and checked by %230-parsed-defines.
+
+
+---
+### DEFVAR `*230-SUBSTITUTED*`
+
+  > Endeavour 230.  Each cons whose CAR the reader replaced by a parameter's value -> the parameter's  >    name, so a binding position that held a parameter name can be refused by name (decision 6).
+
+
+---
+### DEFVAR `*230-LIST-DEPTH*`
+
+  > Endeavour 230.  How many `(` readers are active: 0 when the list being read is a top-level form.
+
+
+---
+### DEFVAR `*230-NO-SUBSTITUTE*`
+
+  > Endeavour 230.  True while reading a #+ / #- test or a -D value: no substitution there.
+
+
+---
+### DEFVAR `*230-IN-CONDITIONAL*`
+
+  > Endeavour 230.  True while READ takes the form after a #+ / #- whose test held.
+
+
+---
+### DEFVAR `*230-REGISTERED-MARKER*`
+
+  > Endeavour 230.  What the `(` reader returns for a def-parameter read under #+ / #- (a reader macro  >    returning no values there would make READ take the NEXT form as the conditional's).
+
+
+---
+### DEFUN `%230-FAIL`
+- **Args**: `(FMT &REST ARGS)`
+
+  > Endeavour 230.  Signal a crisp-compiler-error whose message is FMT applied to ARGS.
+
+
+---
+### DEFUN `%230-RESET-PARAMETERS`
+
+  > Endeavour 230.  Forget the def-parameters (initialize-compiler, and each read of a compile unit --  >    crisp-compile reads its files once per target).  The -D flags (*230-defines*) are kept.
+
+
+---
+### DEFUN `%230-CRISP-READING-P`
+
+  > Endeavour 230.  True while .crisp source is being read for real (not skipped by *read-suppress*).
+
+
+---
+### DEFUN `%230-PARSED-DEFINES`
+
+  > Endeavour 230.  *230-defines* as a list of (NAME VALUE-STRING FLAG): NAME upcased.  A flag that is  >    not -DNAME=VALUE, or a name given twice, is a compile error.
+
+
+---
+### DEFPARAMETER `*230-PARAMETER-TYPES*`
+
+  > Endeavour 230.  The types a def-parameter can have: the scalar types with a literal form.
+
+
+---
+### DEFUN `%230-INTEGER-RANGE`
+- **Args**: `(TYPE)`
+
+  > Endeavour 230.  (values LOW HIGH) of integer TYPE, or NIL when TYPE is not an integer type.
+
+
+---
+### DEFUN `%230-SUFFIX`
+- **Args**: `(TYPE)`
+
+  > Endeavour 230.  The literal suffix of TYPE ("" for int and float).
+
+
+---
+### DEFUN `%230-A-TYPE`
+- **Args**: `(TYPE)`
+
+  > Endeavour 230.  TYPE with its article, for messages: "an int", "a ulong".
+
+
+---
+### DEFUN `%230-LITERAL`
+- **Args**: `(OBJ)`
+
+  > Endeavour 230.  If OBJ is a Crisp literal -- an integer (int), a float (float), a suffixed literal  >    (100ul, 0.25d, 0.5h ...) or true / false -- (values CRISP-TYPE LISP-VALUE), else NIL.  A bool's  >    value is T / NIL.
+
+
+---
+### DEFUN `%230-D-TOKEN`
+- **Args**: `(NAME TYPE VALUE-STRING FLAG)`
+
+  > Endeavour 230 (decision 3).  The token and value -D gives parameter NAME of TYPE: VALUE-STRING read  >    as TYPE.  The suffix may be left off; the value must fit TYPE; a suffix, if given, must match.  >    Returns (values TOKEN VALUE).
+
+
+---
+### DEFUN `%230-C-IDENTIFIER-P`
+- **Args**: `(NAME)`
+
+  > Endeavour 230 (decision 7).  True when string NAME follows the C identifier rules.
+
+
+---
+### DEFUN `%230-REGISTER`
+- **Args**: `(FORM)`
+
+  > Endeavour 230.  Register the top-level (def-parameter NAME DEFAULT), with a -D override if one was  >    given.  Every rule of decisions 2 and 7 is checked here, as the form is read.
+
+
+---
+### DEFUN `%230-DEF-PARAMETER-FORM-P`
+- **Args**: `(FORM)`
+
+  > Endeavour 230.  True when FORM is (def-parameter ...).
+
+
+---
+### DEFUN `%230-PARAMETER-OF`
+- **Args**: `(SYM)`
+
+  > Endeavour 230.  The record of the parameter named by symbol SYM, or NIL.
+
+
+---
+### DEFUN `%230-SUBSTITUTE-LIST`
+- **Args**: `(LIST)`
+
+  > Endeavour 230.  Replace, IN PLACE, every element of LIST that names a parameter by the parameter's  >    token (inner lists were handled when they were read).  Records each replaced cons.
+
+
+---
+### DEFPARAMETER `*230-LOOP-FORMS*`
+
+  > Endeavour 230.  The forms whose second element is (VAR ...): a parameter may not be VAR.
+
+
+---
+### DEFUN `%230-CHECK-REBINDING`
+- **Args**: `(FORM)`
+
+  > Endeavour 230 (decision 6).  Refuse FORM when it binds or sets a parameter's name: a let binding,  >    a loop variable, a function or kernel name or parameter, or set!'s place.
+
+
+---
+### DEFUN `%230-PAREN-READER`
+- **Args**: `(STREAM CHAR)`
+
+  > Endeavour 230.  The `(` reader: endeavour 193's (source lines), then, while .crisp source is read,  >    a top-level def-parameter is registered and dropped, and parameter names are replaced by their  >    values in the list read.
+
+
+---
+### DEFUN `%230-FEATURE-TRUE-P`
+- **Args**: `(TEST SIGN)`
+
+  > Endeavour 230 (decision 5).  The truth of the #+ / #- TEST: a parameter name (false is false and  >    numeric zero), or (not e) / (and e ...) / (or e ...).  SIGN is #\+ or #\- (for messages).
+
+
+---
+### DEFUN `%230-READ-CONDITIONAL`
+- **Args**: `(STREAM SIGN)`
+
+  > Endeavour 230.  Read #+ / #- (SIGN #\+ / #\-) in .crisp source: the test, then the next form,  >    which is returned when the test agrees with SIGN and skipped otherwise.
+
+
+---
+### DEFVAR `*230-CL-SHARP-PLUS*`
+
+  > Endeavour 230.  SBCL's own #+, used for everything that is not .crisp source.
+
+
+---
+### DEFVAR `*230-CL-SHARP-MINUS*`
+
+  > Endeavour 230.  SBCL's own #-, used for everything that is not .crisp source.
+
+
+---
+### DEFUN `%230-SHARP-PLUS`
+- **Args**: `(STREAM SUB-CHAR ARG)`
+
+  > Endeavour 230.  #+ : on parameters in .crisp source, SBCL's otherwise.
+
+
+---
+### DEFUN `%230-SHARP-MINUS`
+- **Args**: `(STREAM SUB-CHAR ARG)`
+
+  > Endeavour 230.  #- : on parameters in .crisp source, SBCL's otherwise.
+
+
+---
+### DEFUN `%230-CHECK-DEFINES-USED`
+
+  > Endeavour 230.  After the whole compile unit is read: every -D must name a def-parameter.
+
+
+---
+### DEFUN `%230-PARAM-OF-TOKEN`
+- **Args**: `(SYM)`
+
+  > Endeavour 230.  The record of the parameter whose value token is the symbol SYM, or NIL.
+
+
+---
+### DEFUN `%230-MACROEXPAND-HOOK`
+- **Args**: `(EXPANDER FORM ENV)`
+
+  > Endeavour 230.  *macroexpand-hook*, while a compile unit has def-parameters:  >    * a parameter NAME evaluated by a defmacro's own Lisp code -- the unquoted ,GAIN of a backquote,  >      which the comma reader hides from substitution -- takes the parameter's value token (USE-VALUE);  >    * a suffixed value token (|3U| is a symbol to Lisp, so an unbound variable there) gets an error  >      naming the parameter and the fix, not SBCL's "The variable |3U| is unbound".
+
+
+---
+### DEFUN `%230-SERIALIZE-PARAMETERS`
+- **Args**: `(STREAM)`
+
+  > Endeavour 230.  The .metacrisp (:parameters ...) section: each parameter's name, type, value (a bool  >    as :true / :false) and source (:default or :flag).  Nothing when there are none.
 
 
 ---

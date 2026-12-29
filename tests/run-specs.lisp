@@ -154,7 +154,7 @@
                  (list (uiop:native-namestring file))))
 
     (multiple-value-bind (output error-output exit-code)
-        (uiop:run-program (cons (uiop:native-namestring bin) args)
+        (uiop:run-program (cons (uiop:native-namestring bin) (append crisp.compiler::*230-defines* args))
           :output :string
           :error-output :string
           :ignore-error-status t)
@@ -467,8 +467,27 @@
                    (uiop:string-prefix-p base (pathname-name f)))
           (ignore-errors (delete-file f)))))))
 
+(defun %230-check-fail-defines (file)
+  "Endeavour 230.  The -DNAME=VALUE flags of FILE's ;; CHECK-FAIL-FLAGS: line (first 12 lines), so the
+   in-process run of an errors/ spec compiles with the -D its failure depends on, as run-error-specs'
+   binary run does."
+  (with-open-file (s file :direction :input :if-does-not-exist nil)
+    (when s
+      (loop repeat 12
+            for line = (read-line s nil nil) while line
+            for pos = (search ";; CHECK-FAIL-FLAGS:" line)
+            when pos
+              return (remove-if-not (lambda (f) (alexandria:starts-with-subseq "-D" f))
+                                    (uiop:split-string (string-trim '(#\Space #\Tab #\Return)
+                                                                    (subseq line (+ pos (length ";; CHECK-FAIL-FLAGS:"))))
+                                                       :separator '(#\Space #\Tab)))))))
+
 (defun run-spec-file (file)
-  (let* ((directives (extract-test-directives file))
+  "Runs every pass FILE's directives ask for and reports the result; true when all passed.
+   Endeavour 230: an errors/ spec whose CHECK-FAIL-FLAGS carry -DNAME=VALUE compiles with them
+   (crisp.compiler::*230-defines*, from %230-check-fail-defines); none for any other spec."
+  (let* ((crisp.compiler::*230-defines* (%230-check-fail-defines file))
+         (directives (extract-test-directives file))
          (is-adv (search "adversarial" (namestring file)))
          (needs-diff (loop for d in directives thereis (or (search "differentiate" d :test #'char-equal)
                                                            (search "autodiff" d :test #'char-equal))))
@@ -1114,74 +1133,80 @@
 (defun run-single-spec-pass (file flags &optional validator)
   "Execute a single pass of a spec file with specific flags active.
    Extended: --runtime-checks routes to run-spec-runtime-checks-pass;
-   --*-math-precision=KEY routes to run-spec-precision-pass."
-  ;; NEW: --runtime-checks is handled as a dedicated path — compile with
-  ;; runtime assertions enabled and call the validator with the IR string.
-  (when (member "--runtime-checks" flags :test #'string=)
-    (format t "(RT-Checks)... ")
-    (return-from run-single-spec-pass
-      (run-spec-runtime-checks-pass file validator)))
+   --*-math-precision=KEY routes to run-spec-precision-pass.
+   Endeavour 230: FLAGS' -DNAME=VALUE bind crisp.compiler::*230-defines* for the pass."
+  ;; Endeavour 230: a pass whose FLAGS carry -DNAME=VALUE compiles with exactly those; any other pass
+  ;; keeps the binding it was called under (none, or an errors/ spec's CHECK-FAIL-FLAGS -D).
+  (let ((crisp.compiler::*230-defines*
+          (or (remove-if-not (lambda (f) (and (stringp f) (alexandria:starts-with-subseq "-D" f))) flags)
+              crisp.compiler::*230-defines*)))
+    ;; NEW: --runtime-checks is handled as a dedicated path — compile with
+    ;; runtime assertions enabled and call the validator with the IR string.
+    (when (member "--runtime-checks" flags :test #'string=)
+      (format t "(RT-Checks)... ")
+      (return-from run-single-spec-pass
+        (run-spec-runtime-checks-pass file validator)))
 
-  ;; Endeavor 126: precision runs — compile and hand the IR to a precision validator.
-  (when (some (lambda (f) (or (search "--force-math-precision=" f)
-                              (search "--math-precision=" f)
-                              (search "--denormal-handling=" f)))
-              flags)
-    (format t "(Precision)... ")
-    (return-from run-single-spec-pass
-      (run-spec-precision-pass file flags validator)))
+    ;; Endeavor 126: precision runs — compile and hand the IR to a precision validator.
+    (when (some (lambda (f) (or (search "--force-math-precision=" f)
+                                (search "--math-precision=" f)
+                                (search "--denormal-handling=" f)))
+                flags)
+      (format t "(Precision)... ")
+      (return-from run-single-spec-pass
+        (run-spec-precision-pass file flags validator)))
 
-  ;; Original dispatch (unchanged from base run-specs.lisp):
-  (let ((*use-binary*         (or *use-binary*         (member "--use-binary"    flags :test #'string=)))
-        (*compile-single-pass* (or *compile-single-pass* (member "--single-pass"  flags :test #'string=)))
-        (*compile-debug*       (or *compile-debug*       (member "--debug"        flags :test #'string=)))
-        (*compile-differentiate* (or *compile-differentiate* (member "--differentiate" flags :test #'string=)))
-        ;; Endeavour 155: honor --hardware-profile=<NAME> in TEST-WITH flags.  Without this the
-        ;; flag is SILENTLY DROPPED, and a spec that names a profile compiles without one -- which
-        ;; fails with "load-tile into a register-tile requires a hardware profile" while the same
-        ;; command line succeeds by hand.  This is the THIRD instance of the class: endeavour 137
-        ;; added --ir-target-arch here for the same reason, and 152 found run-spec-ptx-binary
-        ;; forwarding exactly one flag and dropping the rest.  Flags in a TEST-WITH list are a
-        ;; promise; anything not forwarded should be refused, not ignored.
-        (*compile-hardware-profile*
-          (let ((hf (find-if (lambda (f) (and (stringp f) (search "--hardware-profile=" f))) flags)))
-            (if hf (subseq hf (length "--hardware-profile=")) *compile-hardware-profile*)))
-        ;; Endeavor 137: honor --ir-target-arch=<ID> in TEST-WITH flags so the in-process
-        ;; PTX/SPV compile gates + compute-capability match the CLI (else :block gates on sm_80).
-        (crisp.compiler::*ir-target-arch*
-          (let ((af (find-if (lambda (f) (and (stringp f) (search "--ir-target-arch=" f))) flags)))
-            (if af
-                (intern (string-upcase (subseq af (length "--ir-target-arch="))) :keyword)
-                crisp.compiler::*ir-target-arch*)))
-        (emit-metadata (member "--metadata" flags :test #'string=))
-        (ir-target (cond
-                     ((member "--ir-target=spv"    flags :test #'string=) :spirv)
-                     ((member "--ir-target=ptx"    flags :test #'string=) :ptx)
-                     ((member "--ir-target=llvmir" flags :test #'string=) :llvmir)
-                     ((member "--metadata"         flags :test #'string=) :spirv)
-                     (t nil))))
+    ;; Original dispatch (unchanged from base run-specs.lisp):
+    (let ((*use-binary*         (or *use-binary*         (member "--use-binary"    flags :test #'string=)))
+          (*compile-single-pass* (or *compile-single-pass* (member "--single-pass"  flags :test #'string=)))
+          (*compile-debug*       (or *compile-debug*       (member "--debug"        flags :test #'string=)))
+          (*compile-differentiate* (or *compile-differentiate* (member "--differentiate" flags :test #'string=)))
+          ;; Endeavour 155: honor --hardware-profile=<NAME> in TEST-WITH flags.  Without this the
+          ;; flag is SILENTLY DROPPED, and a spec that names a profile compiles without one -- which
+          ;; fails with "load-tile into a register-tile requires a hardware profile" while the same
+          ;; command line succeeds by hand.  This is the THIRD instance of the class: endeavour 137
+          ;; added --ir-target-arch here for the same reason, and 152 found run-spec-ptx-binary
+          ;; forwarding exactly one flag and dropping the rest.  Flags in a TEST-WITH list are a
+          ;; promise; anything not forwarded should be refused, not ignored.
+          (*compile-hardware-profile*
+            (let ((hf (find-if (lambda (f) (and (stringp f) (search "--hardware-profile=" f))) flags)))
+              (if hf (subseq hf (length "--hardware-profile=")) *compile-hardware-profile*)))
+          ;; Endeavor 137: honor --ir-target-arch=<ID> in TEST-WITH flags so the in-process
+          ;; PTX/SPV compile gates + compute-capability match the CLI (else :block gates on sm_80).
+          (crisp.compiler::*ir-target-arch*
+            (let ((af (find-if (lambda (f) (and (stringp f) (search "--ir-target-arch=" f))) flags)))
+              (if af
+                  (intern (string-upcase (subseq af (length "--ir-target-arch="))) :keyword)
+                  crisp.compiler::*ir-target-arch*)))
+          (emit-metadata (member "--metadata" flags :test #'string=))
+          (ir-target (cond
+                       ((member "--ir-target=spv"    flags :test #'string=) :spirv)
+                       ((member "--ir-target=ptx"    flags :test #'string=) :ptx)
+                       ((member "--ir-target=llvmir" flags :test #'string=) :llvmir)
+                       ((member "--metadata"         flags :test #'string=) :spirv)
+                       (t nil))))
 
-    ;; Endeavor 144: skip a SPIR-V pass when this machine cannot do one — either because
-    ;; SKIP_SPIRV_TESTS says so, or because the translator is not actually invocable (a
-    ;; CUDA-only box: bin/ is gitignored, so llvm-spirv is simply absent).  Detection keeps
-    ;; the three SPIR-V entry points (here, COMPILE-WITH, EXPECT-STDERR) consistent.
-    (when (and (eq ir-target :spirv)
-               (or (and (uiop:getenv "SKIP_SPIRV_TESTS") t)
-                   (not (spirv-toolchain-available-p))))
-      (format t "SKIP (no SPIR-V toolchain on this machine)~%")
-      (return-from run-single-spec-pass t))
+      ;; Endeavor 144: skip a SPIR-V pass when this machine cannot do one — either because
+      ;; SKIP_SPIRV_TESTS says so, or because the translator is not actually invocable (a
+      ;; CUDA-only box: bin/ is gitignored, so llvm-spirv is simply absent).  Detection keeps
+      ;; the three SPIR-V entry points (here, COMPILE-WITH, EXPECT-STDERR) consistent.
+      (when (and (eq ir-target :spirv)
+                 (or (and (uiop:getenv "SKIP_SPIRV_TESTS") t)
+                     (not (spirv-toolchain-available-p))))
+        (format t "SKIP (no SPIR-V toolchain on this machine)~%")
+        (return-from run-single-spec-pass t))
 
-    (if *use-binary*
-        (cond
-          ((eq ir-target :spirv)  (run-spec-spirv-binary file :emit-metadata emit-metadata :validator validator))
-          ((eq ir-target :ptx)    (run-spec-ptx-binary file :validator validator :flags flags))
-          ((eq ir-target :llvmir) (run-spec-llvmir-binary file :validator validator))
-          (t (run-spec-binary file)))
-        (cond
-          ((eq ir-target :spirv)  (run-spec-spirv-in-process file :emit-metadata emit-metadata :validator validator))
-          ((eq ir-target :ptx)    (run-spec-ptx-in-process file :emit-metadata emit-metadata :validator validator))
-          ((eq ir-target :llvmir) (run-spec-llvmir-in-process file :validator validator))
-          (t (run-spec-lisp-loader file))))))
+      (if *use-binary*
+          (cond
+            ((eq ir-target :spirv)  (run-spec-spirv-binary file :emit-metadata emit-metadata :validator validator))
+            ((eq ir-target :ptx)    (run-spec-ptx-binary file :validator validator :flags flags))
+            ((eq ir-target :llvmir) (run-spec-llvmir-binary file :validator validator))
+            (t (run-spec-binary file)))
+          (cond
+            ((eq ir-target :spirv)  (run-spec-spirv-in-process file :emit-metadata emit-metadata :validator validator))
+            ((eq ir-target :ptx)    (run-spec-ptx-in-process file :emit-metadata emit-metadata :validator validator))
+            ((eq ir-target :llvmir) (run-spec-llvmir-in-process file :validator validator))
+            (t (run-spec-lisp-loader file)))))))
 
 
 (defun compile-crisp-file-to-ir-string (filepath)
@@ -1214,7 +1239,10 @@
                     (loop for form in forms do
                       (crisp.compiler:compile-toplevel-form
                        form (list toplevel-index) module builder nil nil nil)
-                      (incf toplevel-index)))
+                      (incf toplevel-index))
+                    ;; Endeavour 230: the unit is read; every -D must name a def-parameter
+                    ;; (compile-module checks it on the multi-pass path).
+                    (crisp.compiler::%230-check-defines-used))
                   (crisp.compiler:compile-module forms module builder nil nil nil))
               (let ((ir-ptr (crisp.llvm-bindings:llvm-print-module-to-string module)))
                 (unwind-protect (cffi:foreign-string-to-lisp ir-ptr)
@@ -2694,7 +2722,7 @@
       (push (format nil "--hardware-profile=~a" *compile-hardware-profile*) args))
 
     (multiple-value-bind (output error-output exit-code)
-        (uiop:run-program (cons (uiop:native-namestring bin) args)
+        (uiop:run-program (cons (uiop:native-namestring bin) (append crisp.compiler::*230-defines* args))
           :output :string
           :error-output :string
           :ignore-error-status t)
@@ -2883,7 +2911,7 @@
       (push "--metadata" args))
 
     (multiple-value-bind (output error-output exit-code)
-        (uiop:run-program (cons (uiop:native-namestring bin) args)
+        (uiop:run-program (cons (uiop:native-namestring bin) (append crisp.compiler::*230-defines* args))
           :output :string
           :error-output :string
           :ignore-error-status t)
@@ -2986,7 +3014,7 @@
     (when *compile-single-pass* (push "--single-pass" args))
 
     (multiple-value-bind (output error-output exit-code)
-        (uiop:run-program (cons (uiop:native-namestring bin) args)
+        (uiop:run-program (cons (uiop:native-namestring bin) (append crisp.compiler::*230-defines* args))
           :output :string
           :error-output :string
           :ignore-error-status t)
@@ -3373,7 +3401,8 @@
 
 (defun parse-hoist-flags (directive-lines)
   "Parse HOIST-FLAGS: <flag> <flag> ... (Endeavour 193).  Returns the flags as a list of strings
-   (each must start with --), forwarded verbatim to the hoist compile.  Several lines append."
+   (each must start with --, or be an endeavour 230 -DNAME=VALUE), forwarded verbatim to the hoist
+   compile.  Several lines append."
   (let ((flags '()))
     (dolist (line directive-lines (nreverse flags))
       (let ((trimmed (string-left-trim ";; " line)))
@@ -3381,8 +3410,9 @@
           (dolist (f (uiop:split-string (string-trim '(#\Space #\Tab #\Return #\Newline) (subseq trimmed 12))
                                         :separator '(#\Space #\Tab)))
             (when (plusp (length f))
-              (unless (alexandria:starts-with-subseq "--" f)
-                (error "HOIST-FLAGS: ~s is not a --flag" f))
+              (unless (or (alexandria:starts-with-subseq "--" f)
+                          (alexandria:starts-with-subseq "-D" f))
+                (error "HOIST-FLAGS: ~s is not a --flag or a -DNAME=VALUE" f))
               (push f flags))))))))
 
 (defun parse-hoist-expect (directive-lines)

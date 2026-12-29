@@ -59,7 +59,9 @@
    Returns (values SETTINGS NIL) or (values NIL MESSAGE) -- MESSAGE names the offending flag.
    Unknown flags are REJECTED (the CLI ignores them; an API caller deserves to hear about a typo).
    --link-bitcode=PATH (repeatable) collects under :link-bitcode, in order; PATH must be absolute,
-   because the compiler runs in its own directory, not the caller's."
+   because the compiler runs in its own directory, not the caller's.
+   Endeavour 230: -DNAME=VALUE (repeatable) collects under :defines, in order; the compiler checks
+   the name and value."
   (let ((settings (list :math-precision :ieee :force-math-precision nil :denormal-handling :preserve)))
     (dolist (flag flags)
       (let ((rejected (find-if (lambda (r) (alexandria:starts-with-subseq (car r) flag))
@@ -71,6 +73,8 @@
           (rejected
            (return-from %api-parse-flags
              (values nil (format nil "flag ~a is not accepted: ~a" flag (cdr rejected)))))
+          ((alexandria:starts-with-subseq "-D" flag)
+           (setf (getf settings :defines) (append (getf settings :defines) (list flag))))
           ((alexandria:starts-with-subseq "--link-bitcode=" flag)
            (let* ((path (subseq flag (length "--link-bitcode=")))
                   (p (and (plusp (length path)) (uiop:parse-native-namestring path))))
@@ -563,7 +567,9 @@
 
 (defun %api-compile-in-dir (files names settings backend)
   "Compiles FILES (the temp copies of the sources) for BACKEND with SETTINGS.  Returns the result
-   plist.  Mirrors compile-files for ONE target, with metadata always on and every failure caught."
+   plist.  Mirrors compile-files for ONE target, with metadata always on and every failure caught.
+   Endeavour 230: binds the -D flags (settings :defines) for the compile, and the module carries
+   :parameters, read back from the .metacrisp."
   (let* ((primary (car (last files)))
          (filepath (truename primary))
          (primary-name (%api-virtual-name primary names))
@@ -571,6 +577,7 @@
          (crisp.compiler:*target-backend* backend)
          (crisp.compiler::*emit-metadata* t)
          (captured-forms nil)
+         (crisp.compiler::*230-defines* (getf settings :defines))
          (output nil))
     (crisp.compiler:initialize-compiler :log-level :off
                                         :runtime-checks (getf settings :runtime-checks)
@@ -643,7 +650,25 @@
                    (mapcar (lambda (k) (getf k :name)) kernels))
         (list :status :ok
               :diagnostics nil
-              :modules (list (list :binary (%api-read-octets out-path) :kernels kernels)))))))
+              :modules (list (list :binary (%api-read-octets out-path) :kernels kernels
+                                   :parameters (%230-api-parameters meta-paths))))))))
+
+(defun %230-api-parameters (meta-paths)
+  "Endeavour 230.  The (:parameters ...) section of the first .metacrisp in META-PATHS that has one, as
+   the compile API reports it: ((:name STR :type KW :value V :source :default|:flag) ...), a bool's
+   value T / NIL (the .metacrisp writes :true / :false)."
+  (dolist (p meta-paths nil)
+    (when (probe-file p)
+      (let ((sec (find-if (lambda (f) (and (consp f) (eq (car f) :parameters)))
+                          (%api-read-metacrisp p))))
+        (when sec
+          (return (mapcar (lambda (e)
+                            (let ((e (copy-list e)))
+                              (case (getf e :value)
+                                (:true (setf (getf e :value) t))
+                                (:false (setf (getf e :value) nil)))
+                              e))
+                          (rest sec))))))))
 
 (defun compile-sources (sources &key (target "spv") flags)
   "The compile API's Lisp core (endeavour 190).  Compiles SOURCES -- a list of (TEXT . VIRTUAL-NAME),

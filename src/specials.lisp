@@ -87,6 +87,17 @@
           *228-SCAN-VEC-PER-LANE*
           *228-SEGMENT-AUTO-THRESHOLDS*
           *228-SEGMENT-ITEMS-PER-LANE*
+          *230-CL-SHARP-MINUS*
+          *230-CL-SHARP-PLUS*
+          *230-DEFINES*
+          *230-IN-CONDITIONAL*
+          *230-LIST-DEPTH*
+          *230-LOOP-FORMS*
+          *230-NO-SUBSTITUTE*
+          *230-PARAMETER-TYPES*
+          *230-PARAMETERS*
+          *230-REGISTERED-MARKER*
+          *230-SUBSTITUTED*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*
