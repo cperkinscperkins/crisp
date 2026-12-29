@@ -285,3 +285,16 @@ nvcc); the H100 check comes with the implementation.
 - **errors/03 spells its expression `-DSCALE=(+1.0)`**, because the runner splits flags on spaces.
 - **Runner work:** HOIST-FLAGS must accept `-D` (today it rejects anything not starting `--`).  Whether
   TEST-WITH / CHECK-FAIL-FLAGS forward `-D` untouched is still to be checked.
+
+## Two more specs (2026-12-28, agreed with Chris)
+
+- **"Use an unsuffixed default in a macro's own logic" is a documented rule** (design doc, def-parameter;
+  writing-crisp.md when 230 lands).
+- **11-macro-and-kernel-agree-metal**: one parameter (TAPS) in the macro's logic, in its expansion and
+  directly in the kernel, under -DTAPS=3.  Each place that kept the default gives a distinct wrong answer
+  (listed in the spec).  Positive control: the hand expansion gives 309 318 315 312 on the BMG and
+  passes --differentiate.
+- **errors/11-suffixed-parameter-in-macro-logic**: `(def-parameter UNROLL 3u)` used in `(> UNROLL 2)`.
+  Today: "The variable CRISP-LANGUAGE::|3U| is unbound".  Wanted: the parameter named and the fix,
+  "a macro's own logic needs an unsuffixed default".  Implementation idea: catch the unbound-variable
+  error from a macro expansion and check whether the unbound symbol is a parameter's suffixed value.

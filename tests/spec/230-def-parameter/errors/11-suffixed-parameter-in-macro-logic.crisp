@@ -1,0 +1,26 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "a macro's own logic needs an unsuffixed default"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 230 (TDD).  A defmacro body is Common Lisp, and to Common Lisp the suffixed literal 3u is a
+;; symbol, not a number: evaluated in (> UNROLL 2) it is an unbound variable.  Today that surfaces as
+;; "The variable CRISP-LANGUAGE::|3U| is unbound" (checked 2026-12-28), which names neither the parameter
+;; nor the fix.  The compiler can see the symbol came from a parameter, and says so instead, e.g.
+;;   "UNROLL is 3u; a macro's own logic needs an unsuffixed default, such as (def-parameter UNROLL 3)".
+;; Positive control: (def-parameter UNROLL 3) -- spec 05.
+
+(def-parameter UNROLL 3u)
+
+(defmacro pick-by-unroll (e)
+  (if (> UNROLL 2)
+      `(* ,e 2.0)
+      `(+ ,e 2.0)))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel suffixed_in_macro (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (pick-by-unroll (~ x i)))))

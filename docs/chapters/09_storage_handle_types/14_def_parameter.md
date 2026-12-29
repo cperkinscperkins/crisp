@@ -19,6 +19,10 @@ invoked, with the `-D` flag, much like a C/C++ macro given with `-D`.
   `make-scratch-vector`, a `dotimes` count), and in `defmacro`, both in the code a macro produces and in
   the macro's own logic.  It cannot be `set!` or rebound (by a `let`, a function parameter or a `dotimes`
   variable): that is a compile error.
+- **In a macro's own logic, give the parameter an unsuffixed default.**  A `defmacro` body is Common
+  Lisp, and to Common Lisp `3u` or `100ul` is a symbol, not a number (the compiler says so if you try), so `(> UNROLL 2)` works for
+  `(def-parameter UNROLL 3)` but not for `(def-parameter UNROLL 3u)`.  Inside the backquoted code a
+  macro produces, any parameter is fine.
 - **`def-parameter` is a top-level form, and comes before its first use.**  A parameter is visible to
   every later form, and to later files of the same compile.  Defining the same name twice is an error.
 - The value each parameter was compiled with, and whether it came from `-D`, is recorded in the
