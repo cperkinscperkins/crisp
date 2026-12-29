@@ -376,3 +376,51 @@ account.
   argument passing, and the metal results stand.
 
 The design doc's def-parameter, Conditional Compilation and -D sections are now ✅ (status 84.4%).
+
+## Fold (2026-12-28/29)
+
+Both overlays are folded into src/ by script (put_temp_files_here/230-fold/: diffcheck.py, fold.py,
+empty_overlays.py) and are EMPTY again.
+- **src/reader.lisp:** one 230 block after endeavour 193's: the specials, the helpers, the `(`, #+ and #-
+  readers, the macroexpand hook, then the four installs (one setf of the hook).  src/reader.lisp loads
+  late (after codegen), and every hook is gated on reading .crisp source, so the compiler's own files
+  read as before.
+- **Replaced in place:** initialize-compiler, compile-module, generate-metadata-for-file,
+  %read-crisp-forms, %compile-files-single-pass, main, %api-parse-flags, %api-compile-in-dir.  New:
+  %230-api-parameters (src/api.lisp).  Each whole-function overlay copy was diffed against src first:
+  only the 230 lines differed.
+- **tests/run-specs.lisp:** parse-hoist-flags, compile-crisp-file-to-ir-string and the four
+  run-spec-*binary replaced; %230-check-fail-defines added; both capture wrappers merged (run-spec-file's
+  let* binds *230-defines* first; run-single-spec-pass's body sits in the -D let).
+- **src/specials.lisp** regenerated (+11 proclamations); reference.md, call_graph.md and the globals
+  matrices regenerated; defmacro-utils.md gained a "Compile-time parameters in a macro body" section.
+
+### A latent bug the fold exposed: clrhash of a weak table
+
+The first post-fold 230 run failed errors/06 with "Corrupt NEXT-chain in #<GENERAL-HASH-TABLE :TEST EQ
+:WEAKNESS :KEY>" and then hung on errors/07 (80 minutes, no output).  The CI run of the overlay version
+(logs_141779310490, the "hung" Code Coverage step) shows the same: the corruption on 01-default-value-metal,
+then silence from 02:40 until the job was cancelled at 08:09.  So it predates the fold; GC timing decides
+whether a run sees it.
+- **Cause:** `*230-substituted*` was weak (:weakness :key) and cleared with clrhash at every compile unit.
+- **Proof** (put_temp_files_here/230-fold/stress.lisp, the 22 specs read 300 times with forced GCs):
+  - weak + clrhash: 18 of 300 corrupt;
+  - weak, but a fresh table per reset: 0;
+  - plain table + clrhash: 0.
+  The other five weak tables in src are never clrhash'd.
+- **Fix:** a plain EQ table.  It is cleared per compile unit anyway, so the weakness bought nothing.
+
+### Verified on the folded, fixed build
+
+- Build rc 0, the same 2 pre-existing style warnings.
+- Stress: 0 corrupt in 300.
+- IR corpus: 2775 jobs byte-identical to the last overlay build.  The first post-fold compare had one
+  llvm "Access is denied" temp-file flake, identical when re-run alone; the re-run after the fix had none.
+- Unit 398/0, negative 585/585.
+- 230: 22/22 in the default run, under --differentiate, --single-pass and --use-binary.
+  193-logging-output 29/29 (the other HOIST-FLAGS user), 001-def-function 19/19.
+- Not re-run: metal (the fold changes no emitted code, as the corpus shows) and the hoist corpus (src/hoist
+  is untouched).
+
+**Suggestion, not done:** a `timeout-minutes:` on ci.yml's coverage step, so a hang costs minutes rather
+than the 6-hour job limit.
