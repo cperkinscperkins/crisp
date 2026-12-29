@@ -1014,6 +1014,13 @@ coordination with the hoisting code.
 
 
 
+#### `target-has` in `#+` / `#-`
+
+Once `target-has` exists, it is the natural test for conditional compilation:
+`#+(target-has :fp64)` beside the parameter tests of endeavour 230 (see Conditional Compilation).
+Before 230 the form was a reader error ("unknown operator in feature expression"), and the design
+doc's example of it is now written with a `def-parameter` instead.
+
 #### `get-struct-members` ⚠️
 
 `(get-struct-members 'point) => '(x y)`
@@ -1898,3 +1905,11 @@ not joined with any other, regardless of any `def-orchestration`.
 It is an error to use both these flags together.
 
 Also note that the metadata and hoisting output is always output per-orchestration. They are uneffected by either flag. 
+
+
+### `def-parameter` without a default 📝
+
+Endeavour 230 requires every `def-parameter` to have a literal default, whose literal form is the
+parameter's type.  A "required" parameter, one the compile must be given with `-D`, would need its type
+spelled out instead, perhaps `(def-parameter N :required ulong)`, and an error naming the missing `-D`.
+A sentinel default covers most uses until then.

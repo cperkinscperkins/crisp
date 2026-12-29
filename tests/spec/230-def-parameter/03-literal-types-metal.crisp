@@ -1,0 +1,33 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 0.75 2.75 4.75 6.75
+;;
+;; Endeavour 230 (TDD).  A parameter's type is its default's literal type (decision 2): an int, a ulong, a
+;; double, a half and a bool, each used where only that type is accepted -- Crisp has no silent conversion
+;; between integer types or between int and float, so a parameter typed wrongly fails to compile here.
+;;   j = i * STRIDE                      ulong * ulong
+;;   v = (to-float K) * x[j]             int -> float, explicitly
+;;   w = (to-double v) + BIAS            double + double
+;;   y[j] = (to-float (if ADD_BIAS w ..)) + (to-float HALF_STEP)
+;; = 2 x + 0.25 + 0.5, so 0.75 2.75 4.75 6.75 for x = 0 1 2 3.
+
+(def-parameter K         2)
+(def-parameter STRIDE    1ul)
+(def-parameter BIAS      0.25d)
+(def-parameter HALF_STEP 0.5h)
+(def-parameter ADD_BIAS  true)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel literal_types (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((j (* (get-global-id 0) STRIDE))
+        (v (* (to-float K) (~ x j)))
+        (w (+ (to-double v) BIAS)))
+    (set! (~ y j) (+ (to-float (if ADD_BIAS w (to-double v)))
+                     (to-float HALF_STEP)))))

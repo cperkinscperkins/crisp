@@ -253,7 +253,7 @@
 - [Logging Utilities ⚠️](39_logging_and_debugging/06_logging_utilities.md)
 - [The Log ✅](39_logging_and_debugging/07_the_log.md)
 
-## Conditional Compilation ✅
+## Conditional Compilation 📝
 - [defmacro ✅](40_conditional_compilation/01_defmacro.md)
 
 ## Assist defmacro Development 📝

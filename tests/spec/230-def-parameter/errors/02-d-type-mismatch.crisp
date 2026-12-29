@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "-DCOUNT=35.5: COUNT is an int parameter"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv -DCOUNT=35.5
+;;
+;; Endeavour 230 (TDD).  A -D value is read as its parameter's type and must fit it (decision 3): 35.5 is not an int.
+;; Positive control: -DCOUNT=35.
+
+(def-parameter COUNT 2)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel d_type_mismatch (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) (to-float COUNT)))))

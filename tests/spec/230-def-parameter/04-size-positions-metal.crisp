@@ -1,0 +1,32 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 3 6 5 4
+;;
+;; Endeavour 230 (TDD).  Parameters where Crisp wants a compile-time number: the global and local sizes,
+;; a make-scratch-vector size and a dotimes count.  Crisp has no unbounded loop, so a dotimes count fixed
+;; at compile time is THE way to tune a loop from the command line.
+;; Each thread sums TAPS = 3 neighbours, wrapping at THREADS = 4: y[i] = x[i] + x[i+1] + x[i+2] (mod 4).
+;; For x = 0 1 2 3 that is 3 6 5 4.  The sum goes through workgroup scratch of THREADS floats; each thread
+;; reads back only its own slot, so the kernel stays an honest per-thread map for --differentiate.
+
+(def-parameter THREADS 4)
+(def-parameter TAPS    3)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel size_positions (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to THREADS)
+           (local-size  :set-to THREADS))
+  (let ((i   (get-local-linear-id))
+        (n   (to-ulong THREADS))
+        (buf (make-scratch-vector float THREADS))
+        (acc 0.0))
+    (dotimes (k TAPS)
+      (set! acc (+ acc (~ x (mod (+ i (to-ulong k)) n)))))
+    (set! (~ buf i) acc)
+    (sync-workgroup)
+    (set! (~ y i) (~ buf i))))

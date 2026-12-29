@@ -1,0 +1,31 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 0 2 4 6
+;;
+;; Endeavour 230 (TDD).  Parameters in a defmacro, both ways:
+;;   - in the macro's own compile-time logic: (if (> UNROLL 2) ...) picks the expansion;
+;;   - in the code the macro produces: GAIN appears inside the backquote.
+;; UNROLL = 3, so the macro expands to (* e GAIN) and y = 2 x = 0 2 4 6.  Had UNROLL not reached the
+;; macro's logic the other branch, (+ e GAIN), would give 2 3 4 5.
+;; UNROLL is an unsuffixed int on purpose: a suffixed literal such as 3u is not a number to the macro's
+;; Lisp logic (see the decision log).
+
+(def-parameter UNROLL 3)
+(def-parameter GAIN   2.0)
+
+(defmacro apply-gain (e)
+  (if (> UNROLL 2)
+      `(* ,e GAIN)
+      `(+ ,e GAIN)))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel in_a_macro (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (apply-gain (~ x i)))))

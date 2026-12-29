@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv -DFine=TRUE]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-FLAGS: -DFine=TRUE
+;; HOIST-EXPECT: BUFFER y: 100 100.5 101 101.5
+;;
+;; Endeavour 230 (TDD).  07's kernel with -D flipping its #+ / #-: the flag must reach the READER, since
+;; #+ decides what is read at all.  With fine true, step is 0.5 and the term 100.0: y = 0.5 x + 100 =
+;; 100 100.5 101 101.5 (07, with the default false, gives 1 3 5 7).
+;; The flag is spelled -DFine=TRUE on purpose: names and true / false are case-insensitive, like every
+;; Crisp symbol (decision 4).
+
+(def-parameter fine false)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel feature_d_override (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0))
+        #+fine (step 0.5)
+        #-fine (step 2.0))
+    (set! (~ y i) (+ (* (~ x i) step)
+                     #+fine 100.0
+                     #-fine 1.0))))

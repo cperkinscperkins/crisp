@@ -56,7 +56,7 @@ NEXT  (housekeeping-oct)
 - - - [x] Proably accept `nil` at runtime as `false`, because macros produce it.
 - - [x] in-XXXX and out-XXXX 
 - - [x] Plan out SOA Vector and SOA Matrix
-- - [ ] Plan out Segmented Reduction API
+- - [x] Plan out Segmented Reduction API
 - - [ ] Plan out DLPack interop ( API? )
 - - [x] SOA Vector / Matrix <-- do this BEFORE complex. We might want to use them to represent banks of complexes
 - - [x] complex

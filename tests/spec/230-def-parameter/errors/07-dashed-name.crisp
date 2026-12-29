@@ -1,0 +1,17 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "MAX-INDEX: a def-parameter name follows the C identifier rules"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv
+;;
+;; Endeavour 230 (TDD).  Parameter names follow the C identifier rules (decision 7): letters, digits and underscores.
+;; Positive control: MAX_INDEX.
+
+(def-parameter max-index 4.0)
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel dashed_name (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (* (~ x i) max-index))))

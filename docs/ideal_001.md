@@ -2400,42 +2400,56 @@ A soa-vector is differentiable. Its gradient is a soa-vector over the struct's s
 
 ### def-parameter 📝
 
-`def-parameter` is used to define the type and possible default value for parameters that might 
-come in from the compiler when it is invoked.   
-`(def-parameter <parameter-name> &optional <default-value> <type>)`
+`def-parameter` names a compile-time constant whose value can be overridden when the compiler is
+invoked, with the `-D` flag, much like a C/C++ macro given with `-D`.
 
-Like in C++, the `-D` flag is used to specify a parameter and is followed by the parameter name, equal sign and a value without spaces.
-e.g. `-DMAX_INDEX=40` 
+`(def-parameter <name> <default-value>)`
 
-Paramter names should follow the C standard identifying rules. (ie use underscores, not dashes). 
-But remember that Crisp names are not case-sensitive. 
+- **The default is required, and it is a literal.**  Its literal form is the parameter's type: `100ul` is
+  a `ulong`, `41.1` a `float`, `0.0d` a `double`, `7` an `int`, `true` a `bool`.  The suffixes are
+  `u` `l` `ul` `s` `us` `c` `uc` on integers, `f` `d` `h` on floats.  No expressions: `(def-parameter X (+ 1 2))` is an error.  Struct types such
+  as `complex`, and the quantized / block-scaled storage types (fp4, fp8, q4 ...), are not parameter
+  types.
+- **Names follow the C identifier rules**: letters, digits and underscores, not starting with a digit,
+  and no dashes (`MAX_INDEX`, not `max-index`).  Like every Crisp name they are not case-sensitive, so
+  `max_index` is the same parameter.
+- **A parameter is a value, not a variable.**  Wherever its name appears after the `def-parameter`, its
+  value is put in its place: in expressions, in declarations and sizes (`global-size`, `local-size`,
+  `make-scratch-vector`, a `dotimes` count), and in `defmacro`, both in the code a macro produces and in
+  the macro's own logic.  It cannot be `set!` or rebound (by a `let`, a function parameter or a `dotimes`
+  variable): that is a compile error.
+- **`def-parameter` is a top-level form, and comes before its first use.**  A parameter is visible to
+  every later form, and to later files of the same compile.  Defining the same name twice is an error.
+- The value each parameter was compiled with, and whether it came from `-D`, is recorded in the
+  `.metacrisp` file.
 
-Use of the `-D` flag for a name that does NOT have matching `def-parameter` defined results in a compilation error.
-
+**The `-D` flag** is followed by the parameter name, an equal sign and a value, without spaces:
+`-DMAX_INDEX=40`.
+- The value is a literal: a number, or `true` / `false`.  Expressions are not accepted.
+- It is read as the parameter's type, so the suffix may be left off: `-DMAX_INDEX=35` for a `100ul`
+  parameter is `35ul`.  It must fit that type: `-1` for a `ulong`, or `35.5` for any integer type, is an
+  error; an integer for a `float` parameter is fine.  A suffix, if given, must match the parameter's type.
+- A `-D` for a name with no matching `def-parameter`, or the same name given twice, is a compile error.
 
 ```
 ;; in the .crisp file
-(def-parameter MAX_INDEX 100 ulong) ;; 100 is default value, used when not provided by the compiler invocation.
+(def-parameter MAX_INDEX 100ul)   ;; a ulong, 100 unless the compiler invocation says otherwise
+(def-parameter START_LOC 41.1)    ;; a float
+(def-parameter USE_FAST  false)   ;; a bool, for #+ / #- (see Conditional Compilation)
 
-(def-parameter START_LOC 41.1)
-(declaim (type START_LOC float))
-
+(def-kernel walk (xs &out ys)
+  (declare #'(in-vec out-vec => nil)
+           (global-size :set-to MAX_INDEX))
+  ...)
 
 
 # the compiler invocation
-crisp.exe -DMAX_INDEX=35  my_kernels.crisp
+crisp-compile -DMAX_INDEX=35 -DUSE_FAST=true  my_kernels.crisp
 ```
 
-<!-- NOTE: should def-parameter support type inference?   Why not?
-    
-    NOTE: what about + on both sides?  Plus sign can be interpreted differently by shells, so best to avoid it 
-          appearing on any command line.  We could auto add it?  (def-parameter +X+ ..)  / crisp -DX=4
-          Meh, seems brittle and weird. 
+From Python, `crisp_gpu.compile(source, defines={"MAX_INDEX": 35})`, or the same `-D` strings in `flags=`.
 
-    NOTE: be sure these can be used in macros.
-
-    NOTE: probably should record the values in the .metacrisp file
--->
+A `def-parameter` with no default, one that must be given with `-D`, is a [future direction](future-directions.md).
 
 
 
@@ -9829,24 +9843,29 @@ die report, if there is one.
 
 
 
-## Conditional Compilation ✅
+## Conditional Compilation 📝
 
-Crisp uses the `#+` and `#-` reader macros to do conditional compilation. Unlike Common Lisp, 
-these are not keyed off of `*features*` (which is not supported) but intead the parameters,
-which can be set via `def-parameter` or the `-D` compiler flag.
+Crisp uses the `#+` and `#-` reader macros for conditional compilation.  Unlike Common Lisp, they are not
+keyed off `*features*` (which is not supported) but off parameters, defined with `def-parameter` and
+set with the `-D` compiler flag.
 
-The #+ reader macro inspects the parameter that follows it. If that parameter's value is not nil, 
-the subsequent S-expression is read and included in the compilation. 
-If the parameter's value is nil, the reader skips the next S-expression entirely.
-C/C++ programmers can consider it like `#if` that doesn't require an `#endif`
+`#+` tests the parameter that follows it.  If its value is true, the next form is read and compiled.  If
+it is false, the reader skips the next form entirely.  C/C++ programmers can think of it as an `#if` that
+applies to exactly one form, so it needs no `#endif`.  `#-` is the reverse of `#+`.
 
-`#-` is the reverse of `#+`
+- **False** is `false` and numeric zero of any type (`0`, `0u`, `0.0` ...).  Every other value is true.
+- The test is a parameter name, or a combination of them with `(not e)`, `(and e ...)` and `(or e ...)`:
+  `#+(and use_fast (not debug_build))`.
+- **An unknown name is an error.**  In Common Lisp a misspelt feature is silently false; in Crisp it names
+  the misspelling.
+- The `def-parameter` must come before the `#+` that tests it.
+- `#+` and `#-` work wherever a form is read: around a top-level form, a `let` binding, an argument.
 
 Example.
 ```
-(def-parameter full_ride T)
-(def-parameter sleigh_ride nil)
-(def-parameter over_ride 0)
+(def-parameter full_ride   true)
+(def-parameter sleigh_ride false)
+(def-parameter over_ride   0)
 
 #+full_ride
 (def-type A ...)
@@ -9857,31 +9876,34 @@ Example.
 #+over_ride
 (def-type C ...)
 ```
-In the above example, `A` would be defined because `full_ride` was `T`.
-But `B` would NOT be defined, because `sleigh_ride` was `nil`
-And `C` would also NOT be defined, because  `0` puns as false.
+In the above example, `A` is defined because `full_ride` is `true`.
+But `B` is NOT defined, because `sleigh_ride` is `false`.
+And `C` is also NOT defined, because `0` is false.
 
-And, the following compilation line would reverse those completely:
+And the following compilation line reverses those completely:
 ```
-crisp.exe -Dfull_ride=nil -Dsleigh_ride=T -Dover_ride=1  ... etc
+crisp-compile -Dfull_ride=false -Dsleigh_ride=true -Dover_ride=1  ... etc
 ```
 
 
 #### another example
 
 ```
+(def-parameter high_precision false)
+
 ;; -- calculate --
 (def-function calculate (x)
-  (declare #(float => float))
-  (let (#+(target-has :fp64)
+  (declare #'(float => float))
+  (let (#+high_precision
         (precision   (get-high-precision-v))
 
-        #-(target-has :fp64)
+        #-high_precision
         (precision   (get-low-precision-v)))
       ...))
 
 ```
-See below for `target-has`.
+Choosing code by what the target supports (`#+(target-has :fp64)`) is a
+[future direction](future-directions.md#target-has--device-has).
 
 ### defmacro ✅
 
@@ -12677,8 +12699,10 @@ The log4cl verbosity of the compiler.
 
 #### `-D` 📝
 
-Used to define parameter values ( see `def-parameter`)
-Example: `crisp.exe -DSTART_INDEX=20` 
+`-D<NAME>=<VALUE>`, without spaces, overrides the default of the `def-parameter` named NAME.  VALUE is a
+literal (a number, or `true` / `false`), read as the parameter's type; the suffix may be left off.  A
+`-D` for a name with no `def-parameter` is an error.  See `def-parameter`.
+Example: `crisp-compile -DSTART_INDEX=20`
 
 #### Math Flags `--math-precision` ✅
 

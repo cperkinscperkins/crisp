@@ -1,0 +1,32 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER y: 0 1 4 9
+;;
+;; Endeavour 230 (TDD).  #+ / #- around top-level forms.  use_square is true, so the #+ definition of
+;; shape (v * v) is read and the #- one (v + 100) is skipped: y = x^2 = 0 1 4 9.  Were both read, the
+;; second def-function shape would be a duplicate definition; were the wrong one read, y would be
+;; 100 101 102 103.
+
+(def-parameter use_square true)
+
+#+use_square
+(def-function shape (v)
+  (declare #'(float => float))
+  (* v v))
+
+#-use_square
+(def-function shape (v)
+  (declare #'(float => float))
+  (+ v 100.0))
+
+(def-type f-vec (vector float :address-space :global :align :compact))
+
+(def-kernel feature_top_level (x &out y)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (let ((i (get-global-id 0)))
+    (set! (~ y i) (shape (~ x i)))))

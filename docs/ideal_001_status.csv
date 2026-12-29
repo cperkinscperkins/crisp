@@ -356,7 +356,7 @@ Runtime Logging,354,implemented
 `r-t-output`,355,implemented
 Logging Utilities,356,partially implemented
 The Log,357,implemented
-Conditional Compilation,358,implemented
+Conditional Compilation,358,not implemented
 defmacro,359,implemented
 Assist defmacro Development,360,not implemented
 `is-logging?`,361,implemented
@@ -454,4 +454,4 @@ max-pool,452,not implemented
 Average Pool,453,not implemented
 ReLU,454,not implemented
 Acknowledgements,455,implemented
-SUMMARY (Total: 455),Impl: 382 (84.0%),Not Impl: 63 (13.8%) | Part: 10 (2.2%)
+SUMMARY (Total: 455),Impl: 381 (83.7%),Not Impl: 64 (14.1%) | Part: 10 (2.2%)
