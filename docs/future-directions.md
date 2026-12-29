@@ -1913,3 +1913,22 @@ Endeavour 230 requires every `def-parameter` to have a literal default, whose li
 parameter's type.  A "required" parameter, one the compile must be given with `-D`, would need its type
 spelled out instead, perhaps `(def-parameter N :required ulong)`, and an error naming the missing `-D`.
 A sentinel default covers most uses until then.
+
+### DLPack beyond CUDA arrays 📝
+
+Endeavour 232 (`crisp_gpu.cuda`) launches Crisp kernels on any framework's CUDA arrays.  Next:
+- **Intel GPUs (`kDLOneAPI`).**  A Python Level Zero launcher, sharing the producer's Level Zero / SYCL
+  context: a oneAPI USM pointer is valid only in the context that made it.
+- **JAX inside `jax.jit`.**  A JAX FFI custom call (`jax.ffi`), the way Triton and Pallas kernels sit in
+  jitted programs.  DLPack works only eagerly.
+- **More element types.**  complex64 / complex128 (Crisp's `{re, im}` complex should match DLPack's
+  layout), bool, and the float8 / float6 / float4 codes where they agree with Crisp's microfloats.  The
+  compile API reports those tensors as `aggregate` or not at all today; it would need to name them.
+- **A per-kernel alignment figure.**  Today every tensor must start 16-byte aligned, the most any
+  generated code assumes.  A kernel with no vector accesses needs only element alignment; the compile
+  API could report what each kernel assumed.
+- **Clusters and TMA from Python.**  Thread-block-cluster kernels and kernels that need a host-built
+  `CUtensorMap` are refused by the Python launcher (as before 232).
+- **A "library" hoist:** a C entry point per kernel taking `DLTensor*`, for C++ hosts.
+- **The DLPack 1.3 C exchange API** (`__dlpack_c_exchange_api__`): a faster path for consumers than the
+  per-call PyCapsule.

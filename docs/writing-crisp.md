@@ -1123,3 +1123,62 @@ counts, scale factors, and which variant of a kernel to build.
 - **Inside the backquoted code it produces**, any parameter works.
 - **Unquoted**, `` `(* ,e ,GAIN) `` gives the expansion GAIN's literal (a `0.25d` arrives as the double
   literal).
+
+## 21. Running kernels from Python: `crisp_gpu.cuda` and DLPack
+
+`pip install crisp-gpu` gives the compiler and a launcher.  `crisp_gpu.cuda` runs a kernel on the
+CUDA arrays you already have, from any framework that speaks DLPack (PyTorch, CuPy, JAX and others).
+Nothing is copied.
+
+```python
+import cupy as cp, crisp_gpu.cuda as cc
+
+mod = cc.compile(open("square_scale.crisp").read())     # PTX for this GPU, loaded
+x = cp.linspace(-2, 2, 1000, dtype=cp.float32)
+w = cp.random.rand(1000, dtype=cp.float32)
+y = cp.empty_like(x)
+mod.launch("square_scale", x=x, w=w, y=y)                # arguments by parameter name
+```
+
+**Arguments go by parameter name.**  Arrays go to tensor parameters and numbers to scalars.  The grid
+comes from the kernel's own `global-size` / `local-size`.  The compiler's hidden scratch is allocated
+for you.
+
+**What an array must be:**
+- on the GPU (a CPU array is refused);
+- of the parameter's element type and rank;
+- dense and row-major for a `:compact` / `:compact-offset` parameter (`.contiguous()` in PyTorch,
+  `cp.ascontiguousarray` in CuPy).  Declare the type `:strided` to accept any view as it is;
+- 16-byte aligned at its start.  A slice that skips elements, such as `x[1:]`, is refused: pass a copy;
+- writable, if the kernel writes it.
+
+Each refusal names the parameter and the fix.
+
+**JAX arrays are read-only**, so a JAX array cannot be an `&out`.  Let Crisp own the output and hand
+it to JAX:
+
+```python
+import jax.numpy as jnp
+y = cc.empty((1000,), "float")                          # Crisp-owned; "float", "int", "half", ...
+mod.launch("square_scale", x=jx, w=jw, y=y)
+jy = jnp.from_dlpack(y)                                 # no copy; JAX waits for the kernel
+```
+
+This works eagerly, not inside `jax.jit`: traced arrays have no device pointer yet.
+
+**Streams.**  `launch(..., stream=s)` takes a PyTorch or CuPy stream, or a raw `CUstream` handle.
+Each array's producer makes its pending writes visible to that stream first.  The arrays must stay
+alive until the kernel has finished, as with any asynchronous launch.
+
+**PyTorch extras.**  `crisp_gpu.torch` is the same launcher, defaulting to PyTorch's current stream.
+`autograd_function` turns a kernel compiled with `--differentiate` into a function whose backward pass
+is the generated gradient kernel:
+
+```python
+import torch, crisp_gpu.torch as ct
+mod = ct.compile(src, flags=["--differentiate"])
+f = ct.autograd_function(mod, "square_scale")
+y = f(x, w); y.sum().backward()                          # x.grad, w.grad from square_scale_grad
+```
+
+CUDA only for now: Intel GPUs from Python are a future direction.

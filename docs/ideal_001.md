@@ -31,7 +31,7 @@ Crisp code is often portable, but portability for its own sake is not a primary 
 
 - **Precision and Numerics as a First-Class Axis.**  Numerical precision is a scoped language construct, not a global switch: `with-precision` carves `ieee` or `fast` regions lexically, `--denormal-handling` selects flush-to-zero versus preserve, and all of it composes cleanly with auto-differentiation. Quantized integers and low-precision "microfloat" blocks are first-class, nominal, overflow-safe types: integer MMA through the specialized AI hardware (wgmma / tcgen05/ XMX), block-scaled fp4 and fp8 formats, and straight-through gradients for training. (`with-precision` ✅ / quantized & microfloat ✅ / native block-scaled MMA  ✅ (Blackwell))
 
-- **Broad Reach.**  One source compiles to both Intel (SPIR-V / Level Zero) and NVIDIA (PTX / CUDA). A foreign-function interface lets you call C — and *differentiate across it* via a supplied vector-Jacobian product. The compiler doesn't stop at the kernel, either: it can emit the host-side `main()` (C++) that allocates, binds arguments, and launches. And it all compiles fast enough that the compile time itself is a measured advantage over the C++ toolchains it competes with. On the Python side of things, the `crisp_gpu` Python wheel compiles a kernel and launches it directly on the tensors you already have. Any DLPack producer works (PyTorch, JAX, CuPy, NumPy), with zero copies and no generated host code.  (✅ implemented / DLPack ⚠️)
+- **Broad Reach.**  One source compiles to both Intel (SPIR-V / Level Zero) and NVIDIA (PTX / CUDA). A foreign-function interface lets you call C — and *differentiate across it* via a supplied vector-Jacobian product. The compiler doesn't stop at the kernel, either: it can emit the host-side `main()` (C++) that allocates, binds arguments, and launches. And it all compiles fast enough that the compile time itself is a measured advantage over the C++ toolchains it competes with. On the Python side of things, the `crisp_gpu` Python wheel compiles a kernel and launches it directly on the tensors you already have. Any DLPack producer's CUDA arrays work (PyTorch, CuPy, JAX, ...), with zero copies and no generated host code.  (✅)
 
 
 
@@ -12919,6 +12919,40 @@ source and the compile flags as strings, compiles them at run time through this 
 every argument slot from the API's answers instead of indices baked in at hoist time.  It is the
 test that the API is enough to launch a kernel (the spec runner's `--hoist-kernel=source` option
 runs every L0 hoist spec that way, against the same expectations).  L0 only, for now.
+
+### From Python: `crisp_gpu` and DLPack ✅
+
+The `crisp_gpu` wheel drives this API.  `crisp_gpu.cuda` loads a module's PTX into the device's primary
+CUDA context (the one PyTorch, CuPy and JAX use) and launches kernels on any framework's arrays through
+**DLPack**: no copies, and no framework is imported.
+
+```python
+import crisp_gpu.cuda as cc
+mod = cc.compile(src)                          # PTX for this GPU, loaded
+mod.launch("square_scale", x=x, w=w, y=y)      # PyTorch / CuPy / JAX / ... CUDA arrays, by parameter name
+y = cc.empty((n,), "float")                    # an array Crisp owns, for frameworks whose arrays are immutable
+mod.launch("square_scale", x=jx, w=jw, y=y)
+jy = jax.numpy.from_dlpack(y)                  # no copy
+```
+
+- **Each array is checked against the parameter the API describes**, and refused by name:
+  - its device (CUDA);
+  - its element type, rank and layout (`:compact` / `:compact-offset` need dense row-major data;
+    `:strided` takes a view's strides as they are);
+  - a **16-byte aligned** start: generated code assumes up to 16 (4-float loads, 2-double stores), so
+    a slice such as `x[1:]` is refused rather than faulting;
+  - writability: a read-only array, such as every JAX array, cannot be an `&out`.
+- **Arguments are placed by role** (`crisp_param_slot`); the grid comes from the launch object.
+- **The compiler's implicit scratch is handled here.**  Global scratch comes from CUDA's stream-ordered
+  allocator.  Workgroup-local scratch is placed in the dynamic shared block at its offset.
+- **Streams.**  A launch runs on the stream given (an int handle, or a PyTorch / CuPy stream), and each
+  array's producer is asked to make its pending writes visible to that stream first.
+- **Crisp-owned arrays.**  `cc.empty` / `cc.zeros` give `Buffer`s that export DLPack themselves.  A
+  consumer waits for the last kernel that wrote one.
+- **`crisp_gpu.torch`** is the same launcher with PyTorch's current stream and allocator, plus
+  `autograd_function`: forward and gradient both run as Crisp kernels.
+- CUDA only for now.  Intel (oneAPI DLPack arrays), JAX inside `jax.jit`, and complex / bool /
+  microfloat element types are future directions.
 
 ## APPENDIX #1 - Summary: set / get vars, storage handles, and structs 
 

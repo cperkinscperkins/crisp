@@ -182,6 +182,8 @@ jobs:
           echo "--- Compile API: bin/libcrisp.so (built by step 6) driven through ctypes ---"
           ls -l bin/libcrisp.so
           python3 tests/api/test_crisp_api.py
+          echo "--- crisp_gpu._dlpack: the DLPack reader (endeavour 232; no GPU, frameworks optional) ---"
+          python3 tests/api/test_dlpack.py
 
       - name: 14. Run Code Coverage Orchestrator
         # Normally under 10 minutes (it reached the last spec directory 6 minutes in on 2026-12-29).
