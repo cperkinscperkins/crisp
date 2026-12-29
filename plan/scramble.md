@@ -68,7 +68,7 @@ NEXT  (housekeeping-oct)
 - - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
 - - [ ] DLPack support
-- - [ ] def-parameter
+- - [x] def-parameter
 - - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
 - - [ ] type constraints
 - - [x] when-thread-is variants .. need to standardize putting x y z ID in a list or not.  Decide, update implmenetation (maybe) and doc.  Plus implement outstanding ones (not many).
