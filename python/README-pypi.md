@@ -40,6 +40,21 @@ w = torch.randn(1 << 20, device="cuda", requires_grad=True)
 f(x, w).sum().backward()    # x.grad and w.grad computed by Crisp's gradient kernel
 ```
 
+`crisp_gpu.cuda` runs a kernel on the CUDA arrays of any DLPack framework (PyTorch, CuPy, JAX, ...),
+with no copies.  Arguments go by parameter name; the grid and the compiler's scratch are handled for you:
+
+```python
+import cupy as cp, crisp_gpu.cuda as cc
+mod = cc.compile(src)                                  # PTX for this GPU, loaded
+x = cp.linspace(-2, 2, 1000, dtype=cp.float32)
+w = cp.random.rand(1000, dtype=cp.float32)
+y = cp.empty_like(x)
+mod.launch("square_scale", x=x, w=w, y=y)
+```
+
+JAX arrays are read-only: pass `y = cc.empty((1000,), "float")` as the output and read it back with
+`jnp.from_dlpack(y)`.
+
 Kernels that call `exp`, `log`, `tanh` and the other transcendentals need NVIDIA's `libdevice.10.bc`
 on the PTX target.  `crisp_gpu` finds it by itself in the CUDA toolkit (`CUDA_HOME`, `/usr/local/cuda`)
 or in Triton's copy; set `CRISP_LIBDEVICE=/path/to/libdevice.10.bc` to point at another.

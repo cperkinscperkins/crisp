@@ -78,6 +78,7 @@ differentiates your kernels for you, and compiles fast enough to do it at runtim
 <span class="chip">complex numbers & FFT</span>
 <span class="chip">type templating</span>
 <span class="chip">tensor cores: `mma.sync` `wgmma` `tcgen05` XMX</span>
+<span class="chip">DLPack</span>
 
 </div>
 

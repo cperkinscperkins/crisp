@@ -449,9 +449,10 @@ What a caller can ask,447,implemented
 Flags,448,implemented
 How it runs,449,implemented
 Dogfood: `--hoist-kernel=source`,450,implemented
-dot product and matmul,451,not implemented
-max-pool,452,not implemented
-Average Pool,453,not implemented
-ReLU,454,not implemented
-Acknowledgements,455,implemented
-SUMMARY (Total: 455),Impl: 384 (84.4%),Not Impl: 61 (13.4%) | Part: 10 (2.2%)
+From Python: `crisp_gpu` and DLPack,451,implemented
+dot product and matmul,452,not implemented
+max-pool,453,not implemented
+Average Pool,454,not implemented
+ReLU,455,not implemented
+Acknowledgements,456,implemented
+SUMMARY (Total: 456),Impl: 385 (84.4%),Not Impl: 61 (13.4%) | Part: 10 (2.2%)

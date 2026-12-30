@@ -24,6 +24,8 @@ pip install crisp-gpu[torch]     # the same, plus PyTorch, for crisp_gpu.torch
 This installs:
 - **The `crisp_gpu` Python package.** It compiles a kernel held in a string at run time, to PTX or SPIR-V
   (`crisp_gpu.compile(...)`), and reports its kernels and parameters.
+- **`crisp_gpu.cuda`.** It launches kernels on the CUDA arrays of any DLPack framework (PyTorch, CuPy,
+  JAX, ...) with no copies.  See docs/writing-crisp.md section 21.
 - **`crisp_gpu.torch`.** It compiles for the GPU you have, launches kernels on CUDA tensors, and turns a
   `--differentiate` module into a `torch.autograd` function.
 - **The `crisp-compile` command.** It takes the same flags as the binary release described below.

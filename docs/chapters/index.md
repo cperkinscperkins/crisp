@@ -359,6 +359,7 @@
 - [Flags ✅](59_c_api_for_runtime_compilation/03_flags.md)
 - [How it runs ✅](59_c_api_for_runtime_compilation/04_how_it_runs.md)
 - [Dogfood: `--hoist-kernel=source` ✅](59_c_api_for_runtime_compilation/05_dogfood_hoist_kernelsource.md)
+- [From Python: `crisp_gpu` and DLPack ✅](59_c_api_for_runtime_compilation/06_from_python_crisp_gpu_and_dlpack.md)
 
 ## APPENDIX #1 - Summary: set / get vars, storage handles, and structs
 

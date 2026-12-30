@@ -7,6 +7,9 @@ jobs:
   build-and-test:
     name: Build and Test (SBCL, LLVM 21)
     runs-on: ubuntu-latest
+    # Backstop: a normal run takes ~35 minutes.  Without a limit a hang runs to GitHub's 6-hour cap
+    # (2026-12-29: the endeavour 230 weak-table hang sat in step 14 from 02:40 until 08:09).
+    timeout-minutes: 90
 
     steps:
       - name: 1. Check out code
@@ -179,8 +182,12 @@ jobs:
           echo "--- Compile API: bin/libcrisp.so (built by step 6) driven through ctypes ---"
           ls -l bin/libcrisp.so
           python3 tests/api/test_crisp_api.py
+          echo "--- crisp_gpu._dlpack: the DLPack reader (endeavour 232; no GPU, frameworks optional) ---"
+          python3 tests/api/test_dlpack.py
 
       - name: 14. Run Code Coverage Orchestrator
+        # Normally under 10 minutes (it reached the last spec directory 6 minutes in on 2026-12-29).
+        timeout-minutes: 30
         env:
           CRISP_USE_SYSTEM_TOOLS: true
         run: |

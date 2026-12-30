@@ -5827,3 +5827,15 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Repro: put_temp_files_here/228/slpprobe/ (seg_flat.crisp, p_*.spv per pipeline -- runnable as is --
         and the fixture plan); the static-walk source is put_temp_files_here/228/patch/flat-walk-static.lisp,
         compiled with CRISP_228_PER_LANE=8.
+
+[x] 218 FIXED (232, 2026-12-29; python/crisp_gpu, no compiler change) -- PYTHON LAUNCH OF A KERNEL WITH WORKGROUP-LOCAL
+        SCRATCH (scan-vec, any :local implicit scratch) FAULTS WITH AN ILLEGAL MEMORY ACCESS.
+        crisp_gpu/torch.py gave every implicit scratch param a freshly allocated DEVICE pointer.  On PTX a
+        workgroup-local scratch's POINTER slot takes an OFFSET into the dynamic shared block
+        (crisp_launch_param_shared_offset), not an address, so the kernel indexed shared memory with a
+        global pointer.  The C hoist always did this right; no Python test had ever launched such a kernel.
+        Present in the released 0.5.0 wheel (pod run 2 A/B: 0.5.0 faults the same way).
+        FIX: crisp_gpu/cuda.py CudaModule.launch -- if crisp_launch_param_shared_offset(L,p) is not
+        CRISP_NO_SHARED_OFFSET, put the offset in the pointer slot; else allocate.  torch.py now inherits it.
+        Verified: tests/api/test_dlpack_cuda.py scan_vec_inclusive cases on L4 + RTX A4000 (pod runs 3, 4),
+        compute-sanitizer 0 errors.  Evidence: tests/spec/232-dlpack/dlpack.md "Pod run 2".
