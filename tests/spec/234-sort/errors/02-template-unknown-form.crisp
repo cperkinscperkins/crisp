@@ -1,0 +1,16 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "with-template-type cannot template a def-setter form"
+;;
+;; Endeavour 234, step 1 (BUG 168).  A form with-template-type cannot template used to vanish without a
+;; word (that is how a templated def-grid-function went missing).  Now it is an error naming it.
+
+(def-type i-vec (vector int :address-space :global :align :compact))
+
+(with-template-type (T)
+  (def-setter ~ (c v)
+    (declare #'((cell T) T => nil))
+    (set! (~ref~ c) v)))
+
+(def-kernel uses_nothing (&out res)
+  (declare #'(&out i-vec => nil))
+  (set! (~ res 0) 1))

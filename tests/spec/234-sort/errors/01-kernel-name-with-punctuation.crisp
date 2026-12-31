@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "which a kernel name cannot have: the host looks kernels up by name"
+;;
+;; Endeavour 234, step 0 (BUG 171).  A kernel's name is host-visible (.metacrisp, hoisters, C API,
+;; crisp_gpu), so it is not escaped like a function's: punctuation other than - and _ is refused.
+
+(def-type i-vec (vector int :address-space :global :align :compact))
+
+(def-kernel ready? (&out res)
+  (declare #'(&out i-vec => nil))
+  (set! (~ res 0) 1))

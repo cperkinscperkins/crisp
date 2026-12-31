@@ -170,9 +170,9 @@
 
 ## Gather / Scatter 📝
 
-## Sorting 📝
-- [Bitonic Sort 📝](28_sorting/01_bitonic_sort.md)
-- [Radix Sort 📝](28_sorting/02_radix_sort.md)
+## Sorting ✅
+- [`sort-workgroup!` ✅](28_sorting/01_sort_workgroup.md)
+- [Sorting a whole vector ✅](28_sorting/02_sorting_a_whole_vector.md)
 
 ## Atomics ⚠️
 - [Atomic Operations ✅](29_atomics/01_atomic_operations.md)

@@ -4829,7 +4829,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         is more than one.  Repro: put_temp_files_here/tmpl-kernel-probe/C-two-params.crisp (control:
         C2-two-params-fn.crisp).
 
-[ ] 168 gen- ON A def-grid-function IS NOT IMPLEMENTED, AND TEMPLATED GRID FUNCTIONS DO NOT WORK AT ALL.
+[/] 168 HALF FIXED (234, overlay, pending fold; 2026-12-30: templated grid functions instantiate lazily; gen- with a kernel name still missing) -- gen- ON A def-grid-function IS NOT IMPLEMENTED, AND TEMPLATED GRID FUNCTIONS DO NOT WORK AT ALL.
         Found 2026-11-19 (template audit).  ideal_001 "kernels from `def-grid-function`" (marked ⚠️)
         promises: gen- on ANY grid function, templated or not, specializes it, and with a trailing name
         string also emits it as a standalone kernel.  None of it exists:
@@ -4888,7 +4888,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         Repro: put_temp_files_here/size-expr-probe/typo.crisp, global-grid-size.crisp, and the
         local-* / global-* matrix in the same directory.
 
-[ ] 171 PTX: A FUNCTION OR KERNEL NAME WITH LISP PUNCTUATION (? ! * % < + ...) CRASHES llc -- OPAQUE ERROR.
+[/] 171 FIXED (234, overlay, pending fold; 2026-12-30) -- PTX: A FUNCTION OR KERNEL NAME WITH LISP PUNCTUATION (? ! * % < + ...) CRASHES llc -- OPAQUE ERROR.
         Found 2026-11-28 (audit of ideal_001 "First Order Functions"):
             (def-function is-even? (x) (declare #'(int => int)) ...)
         --ir-target=ptx: llc dies with "LLVM ERROR: Symbol name with unsupported characters"
@@ -5839,3 +5839,50 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         CRISP_NO_SHARED_OFFSET, put the offset in the pointer slot; else allocate.  torch.py now inherits it.
         Verified: tests/api/test_dlpack_cuda.py scan_vec_inclusive cases on L4 + RTX A4000 (pod runs 3, 4),
         compute-sanitizer 0 errors.  Evidence: tests/spec/232-dlpack/dlpack.md "Pod run 2".
+
+[ ] 219 THE HOISTERS BUILD C IDENTIFIERS FROM IMPLICIT SCRATCH NAMES, WHICH CARRY LISP PUNCTUATION.
+        Found 2026-12-30 (234).  A function named with a ! (or ?, *) that allocates scratch gets an implicit
+        argument WCNT_FROM_SORT-WORKGROUP!_3; hoist-l0 / hoist-cuda substitute only - for _ and emit
+        `uint64_t wcnt_from_sort_workgroup!_3_byte_size`: the host .cpp does not compile.  BUG 171's device-side
+        rule (%171-llvm-symbol-name) does not reach the ~25 hand-copied (substitute #\_ #\- ..) sites in
+        src/hoist-l0/main.lisp and src/hoist-cuda/main.lisp.
+        WORKAROUND: keep scratch out of a punctuated function (the sort prelude allocates in sort-radix).
+        FIX: one C-identifier helper in src/hoist/codegen-base.lisp used by both hoisters.
+
+[/] 220 FIXED (234, overlay, pending fold) -- A TEMPLATE COULD NOT INFER T FROM A (vector T :address-space A ..) ARGUMENT.
+        The signature was matched as written against the argument's canonical (tensor ELEM 1 A ..); that failed,
+        and ensure-template-instantiation's fallback then used the ARGUMENT TYPES as the type parameters
+        (T = the whole tensor type), which died in validation: "Template argument mismatch for N. Expected type
+        INTEGER, got 1 (SYMBOL)".  FIX: %soa-canonical-template-sig matches such a signature canonically.
+        The FALLBACK itself (argument types taken as type parameters when inference fails) is still there and
+        turns any inference miss into a confusing error -- worth its own look.
+
+[/] 221 FIXED (234, overlay, pending fold) -- A FUNCTION WITH A FUNCTION PARAMETER AND AN INLINE STORAGE SPEC HAD NO CALLABLE OVERLOAD.
+        #'((vector float :address-space :local :align :compact) #'(float float => bool) => uint): "No matching
+        function overload found for 'PICK'".  Such a function becomes an implicit template whose signature holds the
+        MANGLED parameter type (TENSOR_FLOAT_1_LOCAL_COMPACT_LAST), which no argument matched; an alias (sf) worked.
+        FIX: a mangled TENSOR_ symbol in a template signature is matched as its unmangled list.
+        Repro: put_temp_files_here/234/proto/hof4.crisp (control hof5.crisp).
+
+[/] 222 FIXED (234, overlay, pending fold) -- SCRATCH INSIDE A TEMPLATED FUNCTION: "Missing implicit argument".
+        Pass 1 scanned only the module's own def-functions, never a template's body, so its make-scratch-* or
+        implicit-scratch form (scan-workgroup ..) registered no implicit argument.  FIX: Pass 1 scans every template
+        the call graph reaches and records its scratch counter range per template; Pass 2 compiles each instance
+        with the counter rebound to it (tests/spec/234-sort/sort.md, step 1).  Under --single-pass the carrier
+        look-ahead (scan-for-carriers) scans callee templates first, with the same ranges.
+
+[/] 223 FIXED (234, overlay, pending fold) -- AN IMPLICIT TEMPLATE (A FUNCTION WITH A FUNCTION PARAMETER) DROPPED ITS DECLARATIONS.
+        detect-and-register-implicit-template rebuilt the def-function with only its signature, so a grid function
+        with a function parameter lost (grid-function): "SYNC-WORKGROUP is only valid inside a kernel".
+
+[/] 224 FIXED (234, overlay, pending fold) -- --differentiate AND THE WORKGROUP SORT: A BROKEN _grad MODULE, AND TWO SILENTLY WRONG GRADIENTS.
+        (a) A _GRAD companion was attempted for the sort's grid functions, failed half-built and left a function
+            with no terminator: llvm-as refused the _grad module even when the sorting kernel was forward-only.
+        (b) A differentiated kernel sorting FLOATS: the backward walk passed over the sort -- silently wrong
+            gradient (BUG 073's shape).  Now refused, naming the gap.
+        (c) Sorting INTEGER keys, then reading them: the primal replay did not re-run the sort and the backward
+            read them unsorted -- analytical 61 against 2.0 (234/30).  The sort is now a replay filler, as fft!.
+
+[x] 225 FIXED (234, src/hoist/codegen-base.lisp) -- A STRUCT MEMBER OF TYPE uint WAS EMITTED AS C `uint` IN THE HOST CODE.
+        %hoist-scalar-member-cpp-type spelled a member by its Crisp name: uint (not a C++ type -- the L0 host .cpp did
+        not compile), long (32 bits on Windows), bool (a 4-byte int at the ABI).  Now crisp-type-to-cpp-type's spelling.

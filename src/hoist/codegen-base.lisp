@@ -380,11 +380,13 @@
 
 (defun %hoist-scalar-member-cpp-type (member-type)
   "Endeavour 225 (BUG 192): the C++ type of a SCALAR struct member whose type is a symbol.  A 16-bit
-   float is uint16_t (the Crisp names half / bfloat16 are not C++ types); anything else keeps the
-   spelling the struct emitters always used (its name, hyphens to underscores)."
+   float is uint16_t (the Crisp names half / bfloat16 are not C++ types).
+   Endeavour 234: anything else is crisp-type-to-cpp-type's spelling -- uint was written `uint`, which
+   is no C++ type (the L0 host did not compile a struct with a uint member), long `long` (32 bits on
+   Windows), bool `bool` (a 4-byte int at the ABI).  A struct name keeps its spelling (the fallback)."
   (if (%hoist-16bit-float-codec member-type)
       "uint16_t"
-      (substitute #\_ #\- (string-downcase (symbol-name member-type)))))
+      (crisp-type-to-cpp-type member-type)))
 
 (defun %hoist-member-print-expr (member-type expr)
   "Endeavour 225 (BUG 192): the C++ expression operator<< prints for EXPR, a member (or array

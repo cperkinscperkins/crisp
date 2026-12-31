@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; FAIL-WITH[--differentiate]: "sort-workgroup! has no gradient yet"
+;; CHECK-FAIL: "sort-workgroup! has no gradient yet"
+;; CHECK-FAIL-FLAGS: --hardware-profile=bmg --ir-target=spv --differentiate
+;;
+;; Endeavour 234, step 4.  A differentiated kernel that sorts FLOATS is refused: the sort moves values
+;; between threads through shared memory, which the backward pass cannot follow (BUG 073), and no VJP is
+;; registered.  Before 234 the walk passed over it and the gradient was silently wrong.  The positive
+;; control is 30-diff-sort-integer-keys (integer keys are fine), and the same kernel with
+;; (declare forward-only) compiles.
+
+(def-type vec-t (vector float :address-space :global :align :compact))
+(def-type sf    (vector float :address-space :local  :align :compact))
+
+(def-kernel diff_sort_values (x &out y)
+  (declare #'(vec-t &out vec-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((i    (get-local-linear-id))
+        (keys (make-scratch-vector sf 64))
+        (temp (make-scratch-vector sf 64)))
+    (set! (~ keys i) (~ x i))
+    (sync-workgroup)
+    (sort-workgroup! keys temp)
+    (set! (~ y i) (* (~ keys i) 2.0))))

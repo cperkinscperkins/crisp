@@ -1,0 +1,32 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 10 1 2 3
+;; SKIP-WITH[--differentiate]: "integer results; no differentiable value"
+;;
+;; Endeavour 234, step 0 (BUG 171).  Function names with Lisp punctuation -- even?, reset!, f*x, %f --
+;; crashed llc on PTX ("Symbol name with unsupported characters").  Each character outside [a-z0-9_$]
+;; is now written _X<hex> in the LLVM name, so even? and a plain even are two functions: res[0] is
+;; 1 + 2 + 3 + 4 = 10 only if each call reached its own definition.
+
+(def-type i-vec (vector int :address-space :global :align :compact))
+
+(def-function even? (x) (declare #'(int => int)) (return (if (= (rem x 2) 0) 1 0)))
+(def-function even  (x) (declare #'(int => int)) (return 2))
+(def-function f*x   (x) (declare #'(int => int)) (return (* x 1)))
+(def-function %four (x) (declare #'(int => int)) (return (+ x 4)))
+(def-function bump! (x) (declare #'(int => int)) (return (- x 1)))
+
+(def-grid-function tally! (&out res)
+  (declare #'(&out i-vec => nil))
+  (when (= (get-global-id 0) 0ul)
+    (set! (~ res 0) (+ (even? 4) (even 9) (f*x 3) (%four (bump! 1))))))
+
+(def-kernel punctuated_names (&out res)
+  (declare #'(&out i-vec => nil)
+           (global-size :set-to 1)
+           (local-size  :set-to 1))
+  (tally! res))

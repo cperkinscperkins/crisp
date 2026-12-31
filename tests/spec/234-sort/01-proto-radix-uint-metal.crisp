@@ -1,0 +1,124 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer sort checked in the kernel; no differentiable value"
+;;
+;; 234 prototype 1: a workgroup radix sort of a shared uint vector, NOT templated (BUG 168 open).
+;; 4-bit digits, 8 passes ping-ponging KEYS -> TEMP -> KEYS.  Per pass: count each (digit, warp) with
+;; warp ballots, exclusive-scan the counts in (digit, warp) order, then rank again and scatter.
+;; Warp w owns positions [w R ws, (w+1) R ws), round-major (round j, lane L: w R ws + j ws + L), so the
+;; scatter is stable.  Positions past the length act as digit 15 and are never written.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type s-vec (vector uint :address-space :local  :align :compact))
+
+;; The lanes of this warp whose digit equals mine (D in 0..15), as a ballot mask.
+(def-function digit-peers (d full)
+  (declare #'(uint uint => uint))
+  (let ((peers full))
+    (dotimes (b 4u)
+      (declare (unroll t))
+      (let ((bit (logand (shift-right d b) 1u))
+            (v   (warp-ballot (= bit 1u))))
+        (set! peers (logand peers (lognot (logxor v (- 0u bit)))))))
+    (return peers)))
+
+;; One pass: SRC sorted stably by the 4-bit digit at SHIFT into DST.  WCNT: 16 x warps counters.
+(def-grid-function radix-pass-u (src dst wcnt shift)
+  (declare #'(s-vec s-vec s-vec uint => nil))
+  (let ((n     (to-uint (length~ src)))
+        (tid   (to-uint (get-local-linear-id)))
+        (nt    (to-uint (get-local-linear-size)))
+        (ws    (warp-size))
+        (nw    (/ nt ws))
+        (lane  (warp-lane))
+        (wid   (warp-id))
+        (rounds (to-warp-uniform (/ (+ n (- nt 1u)) nt)))
+        (pbase (* wid (* rounds ws)))
+        (lt    (- (shift-left 1u lane) 1u))
+        (full  (shift-right (lognot 0u) (- 32u ws))))
+    (when (< tid (* 16u nw))
+      (set! (~ wcnt tid) 0u))
+    (sync-workgroup)
+    ;; count
+    (dotimes (j rounds)
+      (let ((p     (+ pbase (* j ws) lane))
+            (d     (if (< p n) (logand (shift-right (~ src p) shift) 15u) 15u))
+            (peers (digit-peers d full))
+            (below (popcount (logand peers lt)))
+            (slot  (+ (* d nw) wid))
+            (c     (~ wcnt slot)))
+        (sync-warp)
+        (when (= below 0u)
+          (set! (~ wcnt slot) (+ c (popcount peers))))
+        (sync-warp)))
+    (sync-workgroup)
+    ;; (digit, warp) order: exclusive scan of the counters
+    (let ((v (if (< tid (* 16u nw)) (~ wcnt tid) 0u)))
+      (scan-workgroup #'+ v 0u :exclusive)
+      (when (< tid (* 16u nw))
+        (set! (~ wcnt tid) v)))
+    (sync-workgroup)
+    ;; rank again and scatter
+    (dotimes (j rounds)
+      (let ((p     (+ pbase (* j ws) lane))
+            (k     (if (< p n) (~ src p) 0u))
+            (d     (if (< p n) (logand (shift-right k shift) 15u) 15u))
+            (peers (digit-peers d full))
+            (below (popcount (logand peers lt)))
+            (slot  (+ (* d nw) wid))
+            (c     (~ wcnt slot)))
+        (when (< p n)
+          (set! (~ dst (+ c below)) k))
+        (sync-warp)
+        (when (= below 0u)
+          (set! (~ wcnt slot) (+ c (popcount peers))))
+        (sync-warp)))
+    (sync-workgroup)))
+
+(def-grid-function sort-workgroup-u! (keys temp wcnt)
+  (declare #'(s-vec s-vec s-vec => nil))
+  (dotimes (i 4u)
+    (radix-pass-u keys temp wcnt (* i 8u))
+    (radix-pass-u temp keys wcnt (+ (* i 8u) 4u))))
+
+;; a scrambled uint from I
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-kernel sort_wg_u (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((tid  (to-uint (get-local-linear-id)))
+        (keys (make-scratch-vector s-vec 2048))
+        (temp (make-scratch-vector s-vec 2048))
+        (wcnt (make-scratch-vector s-vec 1024))
+        (g    (to-uint (get-workgroup-id 0))))
+    (dotimes (j 8u)
+      (let ((p (+ (* j 256u) tid)))
+        (set! (~ keys p) (mix (+ p (* g 2048u))))))
+    (sync-workgroup)
+    (sort-workgroup-u! keys temp wcnt)
+    ;; ordered?
+    (dotimes (j 8u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p 2047u)
+          (when (> (~ keys p) (~ keys (+ p 1u)))
+            (atomic-inc! (~ res 0ul))))))
+    ;; same multiset (xor + sum of the keys, before and after)
+    (let ((xa 0u) (xb 0u) (sa 0u) (sb 0u))
+      (dotimes (j 8u)
+        (let ((p (+ (* j 256u) tid)))
+          (set! xa (+ xa (mix (mix (+ p (* g 2048u))))))
+          (set! sa (+ sa (mix (+ p (* g 2048u)))))
+          (set! xb (+ xb (mix (~ keys p))))
+          (set! sb (+ sb (~ keys p)))))
+      (atomic-add! (~ res 2ul) (- xa xb))
+      (atomic-add! (~ res 3ul) (- sa sb)))
+    (atomic-inc! (~ res 1ul))))
