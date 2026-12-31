@@ -17,8 +17,10 @@ Done:
   onesweep) vs CUB SortKeys and torch.sort; BMG workgroup level.  One optimisation found and adopted (C8).
 - Docs: ideal_001 *Sorting* chapter rewritten (quotes the prelude; ✅), chapters regenerated, writing-crisp §22,
   bugs.md, the old 📝 forms removed from the keyword index.
+Done the next day (2026-12-31, with Chris): the BMG ablation and BUG 120 (C11); C9 `crisp_gpu.torch.sort`; C10; the
+PTX divmod A/B (C12).  Two H100 sessions, ~5 pod-minutes (3.5 + 1.7), ~$0.40, both confirmed terminated; the first lost its C9 phase to BUG 226.
 Not done:
-- `crisp_gpu.sort(tensor)` (C9) -- the next step.  CUB on narrow data with begin/end bits (C10).
+- BUG 227 (crisp_gpu launch overhead) makes `crisp_gpu.torch.sort` slow (9.2 ms at 2^24, kernels 0.65 ms); BUG 226.
 - The fold (overlay -> src; map below), then reference.md / call-graph / globals / specials regenerated.
 - The full E2E suite: run by CI.  Locally, on the final build: unit (all pass), negative 588/588, and 28 related
   dirs (007-234: templates, AD, reductions, scans, complex / FFT, def-parameter) in normal mode, all passing;
@@ -216,7 +218,7 @@ All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0`
   - `generate-backward-walk` -> call `%234-check-sorts-for-backward` first;
   - `scan-for-carriers` -> in single-pass mode, call `%234-sp-prescan-templates` on the body's callees first.
 - **BUG 120 (2026-12-31, follow-up)** -> `src/codegen.lisp`: `%185-helper-call` and `%185-divmod-helper` replaced
-  (the last block of the compiler overlay).  -> `tests/run-specs.lisp`: `%120-dontinline-crisp-helpers`,
+  (the last two blocks of the compiler overlay; `%185-divmod-helper` has TWO copies there -- fold the LAST, C12).  -> `tests/run-specs.lisp`: `%120-dontinline-crisp-helpers`,
   `%120-check-helpers-inlinable`, `validate-spv-200-helpers-inlinable`, `validate-spv-211-helpers-inlinable`
   (end of `overlays/spec-runner-overlay.lisp`); delete the two old `validate-spv-*-helpers-noinline`.
 - **Cosmetic at fold:** `%171-check-kernel-name`'s message ends in `.`, and the printer adds another (`..`).
@@ -236,10 +238,20 @@ All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0`
 - C6. BUG 219 (hoister punctuation) logged, not fixed; the prelude does not hit it.
 - C7. The sort is refused in a differentiated kernel unless its keys are integers.
 - C8. Radix step 1 counts by shared atomics, not ballots (22-31% faster on the BMG).
-- C9. Not done tonight: `crisp_gpu.sort(tensor)`.  The contest kernels launch one workgroup per tile from a host
-  loop; `crisp_gpu.cuda.launch` needs a declared launch geometry, so the upsweep / downsweep / scans must first
-  stride over tiles with a fixed grid (as `wg_sort.crisp` does).  A port plus a pod run; next step.
-- C10. Not done: CUB with `begin_bit` / `end_bit` on the narrow data (D6).  The narrow columns of the report say so.
+- C9. (2026-12-31) `crisp_gpu.torch.sort(x, out=None)`: `python/crisp_gpu/_sort.py` + `python/crisp_gpu/sort_radix.crisp`
+  (shipped in the wheel: `scripts/build-wheel.sh` now copies `*.crisp`).  The kernels are the ballot rung's, derived by
+  script (`put_temp_files_here/234/c9/derive.py`): each kernel body became a per-tile grid function; new kernels with a
+  DECLARED grid (`:set-to`) stride over tiles / chunks; KIND (def-parameter) = float / int / uint keys; the small uint
+  vectors are int vectors at the boundary (viewed as uint inside), and int32 / uint32 data is passed as a float32 view,
+  so no PyTorch needs torch.uint32 except to sort one.  1-D only, keys only, ascending; compiled on first use per
+  (device, dtype).  Verified: BMG 63/63 (all pass counts 0-4, through the L0 fixture, `bmg_check.py`); H100 84/84 plus
+  strided / offset / out= views.  sort_minmax's `:strided` grid could not be launched from Python (BUG 226): it got a
+  fixed grid too.  SLOW from Python: BUG 227 (launcher overhead).
+- C10. (2026-12-31) CUB with `end_bit` on the narrow data: unchanged (end_bit = 26, still 4 passes of 8 bits); Crisp's
+  range reduction gets 24 bits.  The report's narrow columns now have CUB numbers: Crisp 1.12x behind there.
+- C12. (2026-12-31) PTX divmod: the 185 integer-division specs (hoisted for CUDA) pass on the H100 with the helper
+  inlined, and a floor / round micro-benchmark ran 887 -> 713 us.  `%185-divmod-helper` is now inlinable on every
+  backend (a second overlay copy; fold only the last).
 - C11. (2026-12-31, with Chris) The BMG ablation (`put_temp_files_here/234/ablate/FINDINGS.md`) found that moving the keys
   through shared memory is only 4-9% of the sort, so a register-held tile was NOT pursued.  Instead it found the BUG 120
   noinline helpers (IGC stack calls).  They were lifted on SPIR-V after the BUG 120 probes and 20 metal dirs

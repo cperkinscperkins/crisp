@@ -9,6 +9,11 @@
 // Device wide (the whole array):
 //   device_radix_u32      cub::DeviceRadixSort::SortKeys<uint>
 //   device_radix_f32      cub::DeviceRadixSort::SortKeys<float>
+//   device_radix_f32_narrow       the same on the ladder's NARROW data (6252 + h * 10003: floats that differ
+//                                 only in their low 24 bits), all 32 bits
+//   device_radix_f32_narrow_bits  the same, with end_bit = the highest bit where any two keys differ, + 1
+//                                 (C10: CUB told what Crisp's range reduction finds by itself; CUB's
+//                                 end_bit applies to its order-preserving key bits, like Crisp's keys)
 // Keys are the same hash the Python side uses (hbits), so every contender sorts the same data.  Each
 // result is checked: every tile (or the whole array) ascending, and the key sum unchanged.
 // Timing: cudaEvents around the call, median of ITERS after 3 warmups; temporary storage allocated first.
@@ -97,11 +102,12 @@ static void run_segmented(const unsigned* din, unsigned* dout, size_t n, int til
 }
 
 template <class K>
-static void run_device(const char* name, const K* din, K* dout, size_t n, int iters) {
+static void run_device(const char* name, const K* din, K* dout, size_t n, int iters,
+                       int begin_bit = 0, int end_bit = (int)sizeof(K) * 8) {
     size_t tb = 0; void* tmp = nullptr;
-    cub::DeviceRadixSort::SortKeys(tmp, tb, din, dout, (int)n);
+    cub::DeviceRadixSort::SortKeys(tmp, tb, din, dout, (int)n, begin_bit, end_bit);
     CK(cudaMalloc(&tmp, tb));
-    double us = timeit([&] { cub::DeviceRadixSort::SortKeys(tmp, tb, din, dout, (int)n); }, iters);
+    double us = timeit([&] { cub::DeviceRadixSort::SortKeys(tmp, tb, din, dout, (int)n, begin_bit, end_bit); }, iters);
     std::vector<K> h(n); CK(cudaMemcpy(h.data(), dout, n * sizeof(K), cudaMemcpyDeviceToHost));
     bool ok = std::is_sorted(h.begin(), h.end());
     emit(name, 0, n, us, ok);
@@ -127,5 +133,20 @@ int main(int argc, char** argv) {
     float *fin, *fout; CK(cudaMalloc(&fin, n * 4)); CK(cudaMalloc(&fout, n * 4));
     CK(cudaMemcpy(fin, f.data(), n * 4, cudaMemcpyHostToDevice));
     run_device<float>("device_radix_f32", fin, fout, n, iters);
+    // C10: the ladder's narrow data, without and with end_bit
+    unsigned diff = 0, k0 = 0;               // OR over (key ^ key0) of the order-preserving keys
+    for (size_t i = 0; i < n; i++) {
+        f[i] = (float)(6252.0 + (double)hbits(i, 3) / 4294967296.0 * 10003.0);
+        unsigned bits; memcpy(&bits, &f[i], 4);
+        unsigned k = (bits >> 31) ? ~bits : (bits ^ 0x80000000u);
+        if (i == 0) k0 = k;
+        diff |= k ^ k0;
+    }
+    int end_bit = 0;
+    while (end_bit < 32 && (diff >> end_bit)) end_bit++;
+    CK(cudaMemcpy(fin, f.data(), n * 4, cudaMemcpyHostToDevice));
+    run_device<float>("device_radix_f32_narrow", fin, fout, n, iters);
+    fprintf(stderr, "narrow end_bit = %d\n", end_bit);
+    run_device<float>("device_radix_f32_narrow_bits", fin, fout, n, iters, 0, end_bit);
     return 0;
 }

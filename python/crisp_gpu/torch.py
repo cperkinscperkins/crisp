@@ -5,6 +5,7 @@
     mod.launch("square_scale", x=x, w=w, y=y)              # by parameter name
     f = ct.autograd_function(mod, "square_scale")           # forward AND gradient are Crisp kernels
     y = f(x, w); y.sum().backward()
+    y = ct.sort(x)                                          # Crisp's device-wide radix sort (1-D)
 
 Built on crisp_gpu.cuda (endeavour 232): a tensor is read through DLPack like any framework's array,
 checked against the parameter the compile API describes, and placed by ROLE (crisp_param_slot); the
@@ -12,7 +13,8 @@ grid comes from the compile API's launch object, and a gradient kernel is wired 
 pairing.  This layer adds what is PyTorch's: its current stream as the default stream, its allocator
 for the compiler's implicit scratch, and autograd_function.  Supported parameters: tensors (any
 element type the API reports), scalars, and implicit scratch.  Thread-block clusters (sm_90 DSMEM
-kernels) are not launched from here yet.
+kernels) are not launched from here yet.  sort (crisp_gpu/_sort.py, endeavour 234) is a ready-made
+Crisp module: sort_radix.crisp, compiled on first use.
 """
 import torch
 
@@ -141,3 +143,6 @@ def autograd_function(cmod, forward, outputs=None):
     apply.__name__ = fk.name
     apply.__doc__ = f"Crisp kernel {fk.name} ({', '.join(p.name for p in ins)}) with gradient {gk.name}."
     return apply
+
+
+from ._sort import sort  # noqa: E402,F401  (crisp_gpu.torch.sort; endeavour 234, C9)

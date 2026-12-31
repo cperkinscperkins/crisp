@@ -1,13 +1,15 @@
 """Sort benchmark runner, on the CUDA machine (endeavour 234).  Built by build.py; needs PyTorch + nvcc.
 
-    python run_pod.py [--log2n 24] [--iters 20] [--ladder-log2n 24,27] [--skip specs,wg,ladder]
+    python run_pod.py [--log2n 24] [--iters 20] [--ladder-log2n 24,27] [--skip specs,wg,ladder,c9] [--only c9]
 
 Phases (each result line goes to results.jsonl; a compact summary is printed at the end):
   specs   endeavour 234's metal specs as CUDA host programs: nvcc, run, check every HOIST-EXPECT line
   wg      many independent sorts of TILE keys: Crisp sort-workgroup! (radix, uint; bitonic, float) against CUB
           BlockRadixSort and DeviceSegmentedSort (sort_cub) and torch rows sort
   ladder  device-wide sorts of float32: bitonic, v1c, v1i (ranked), warp-ballot radix, onesweep (Crisp) against
-          torch.sort and CUB DeviceRadixSort::SortKeys<float>
+          torch.sort and CUB DeviceRadixSort::SortKeys<float> (on the narrow data also with end_bit: C10)
+  c9      crisp_gpu.torch.sort (the installed crisp-gpu wheel): correctness over dtypes, lengths and data, then
+          its time against torch.sort.  Run it in its own process (--only c9): it compiles through the wheel.
 Every Crisp output is checked (bit for bit against torch.sort) before its time is kept.
 """
 import argparse, ctypes as C, json, re, statistics, subprocess, sys, types
@@ -186,6 +188,84 @@ def phase_ladder(log2ns, iters):
                           "ok": False, "why": repr(e)[:300]})
 
 
+# ----------------------------------------------------------------------------------------------- c9
+
+def c9_data(dt, n, how, g):
+    """N keys of dtype DT: 'full' range, 'narrow' (fewer radix passes) or all 'equal'."""
+    if how == "equal":
+        return torch.full((n,), 7, dtype=torch.int32, device="cuda").to(dt) if dt != getattr(torch, "uint32", None) \
+            else torch.full((n,), 7, dtype=torch.int32, device="cuda").view(dt)
+    if dt == torch.float32:
+        if how == "narrow":
+            return 6252.0 + torch.randint(0, 10000, (n,), device="cuda", generator=g).to(torch.float32)
+        return torch.randn(n, device="cuda", generator=g) * 1000.0
+    lo, hi = (-2 ** 31, 2 ** 31) if how == "full" else (-500, 500)
+    v = torch.randint(lo, hi, (n,), device="cuda", dtype=torch.int64, generator=g)
+    if dt == torch.int32:
+        return v.to(torch.int32)
+    v = v + 2 ** 31 if how == "full" else v + 1500          # uint32: [0, 2^32) or [1000, 2000)
+    return torch.where(v >= 2 ** 31, v - 2 ** 32, v).to(torch.int32).view(dt)
+
+
+def c9_ref(x):
+    """torch's sort of X, as something comparable with torch.equal (uint32 via int64)."""
+    if x.dtype == getattr(torch, "uint32", None):
+        return torch.sort(x.view(torch.int32).to(torch.int64) & 0xFFFFFFFF).values
+    return torch.sort(x).values
+
+
+def c9_cmp(y, x):
+    if x.dtype == getattr(torch, "uint32", None):
+        y = y.view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+    return bool(torch.equal(y, c9_ref(x)))
+
+
+def phase_c9(iters):
+    import crisp_gpu, crisp_gpu.torch as ct
+    emit({"phase": "c9-env", "crisp_gpu": getattr(crisp_gpu, "__version__", "?"),
+          "uint32": hasattr(torch, "uint32")})
+    g = torch.Generator(device="cuda").manual_seed(234)
+    dts = [torch.float32, torch.int32] + ([torch.uint32] if hasattr(torch, "uint32") else [])
+    for dt in dts:
+        for n in (0, 1, 5, 100, 4096, 4097, 12345, 1048613, 1 << 24):
+            for how in ("full", "narrow", "equal"):
+                try:
+                    x = c9_data(dt, n, how, g)
+                    ok = c9_cmp(ct.sort(x), x)
+                    emit({"phase": "c9", "dtype": str(dt), "n": n, "data": how, "ok": ok})
+                except Exception as e:
+                    emit({"phase": "c9", "dtype": str(dt), "n": n, "data": how, "ok": False, "why": repr(e)[:300]})
+    # views: a strided input, an input at a 4-byte offset (not 16-byte aligned: copied), out=
+    try:
+        base = torch.randn(200003, device="cuda", generator=g)
+        emit({"phase": "c9", "case": "strided x[::2]", "ok": c9_cmp(ct.sort(base[::2]), base[::2].contiguous())})
+        emit({"phase": "c9", "case": "offset x[1:]", "ok": c9_cmp(ct.sort(base[1:]), base[1:].contiguous())})
+        out = torch.empty_like(base)
+        r = ct.sort(base, out=out)
+        emit({"phase": "c9", "case": "out=", "ok": r is out and c9_cmp(out, base)})
+    except Exception as e:
+        emit({"phase": "c9", "case": "views", "ok": False, "why": repr(e)[:300]})
+    # time: crisp_gpu.torch.sort (all host work included: launch setup, the one sync) against torch.sort
+    for ln in LADDER_LOG2N:
+        n = 1 << ln
+        h = hbits(n, 3).to(torch.float64) / 2 ** 32
+        cases = {("float32", "uniform"): uniform_f32(n), ("float32", "narrow"): (6252.0 + h * 10003.0).to(torch.float32)}
+        if ln == 24:
+            cases[("int32", "full")] = c9_data(torch.int32, n, "full", g)
+            if hasattr(torch, "uint32"):
+                cases[("uint32", "full")] = c9_data(torch.uint32, n, "full", g)
+        for (dname, data), x in cases.items():
+            out = torch.empty_like(x)
+            ok = c9_cmp(ct.sort(x, out=out), x)
+            us = timeit(lambda: ct.sort(x, out=out), iters) if ok else None
+            emit({"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": dname, "data": data, "n": n,
+                  "us": us, "gkeys": n / us / 1000 if us else None, "ok": ok})
+            if x.dtype != getattr(torch, "uint32", None):
+                us = timeit(lambda: torch.sort(x), iters)
+                emit({"phase": "c9-time", "contender": "torch.sort", "dtype": dname, "data": data, "n": n,
+                      "us": us, "gkeys": n / us / 1000, "ok": True})
+
+
 LADDER_LOG2N = [24, 27]
 
 
@@ -196,9 +276,12 @@ def main():
     ap.add_argument("--iters", type=int, default=20)
     ap.add_argument("--ladder-log2n", default="24,27")
     ap.add_argument("--skip", default="")
+    ap.add_argument("--only", default="", help="run only these phases (comma list)")
     a = ap.parse_args()
     LADDER_LOG2N = [int(x) for x in a.ladder_log2n.split(",")]
     skip = set(a.skip.split(","))
+    if a.only:
+        skip = {"specs", "wg", "ladder", "c9"} - set(a.only.split(","))
     torch.empty(1, device="cuda")
     lib = C.CDLL("libcuda.so.1")
     emit({"phase": "env", "gpu": torch.cuda.get_device_name(), "torch": torch.__version__,
@@ -209,6 +292,8 @@ def main():
         phase_wg(a.log2n, a.iters)
     if "ladder" not in skip:
         phase_ladder(LADDER_LOG2N, max(5, a.iters // 2))
+    if "c9" not in skip:
+        phase_c9(max(5, a.iters // 2))
 
 
 if __name__ == "__main__":

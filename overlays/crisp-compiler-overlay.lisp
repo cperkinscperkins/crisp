@@ -1354,3 +1354,48 @@
             (llvm-dispose-builder tmp))
           fn))))
 
+
+
+;;;; BUG 120 follow-up (2026-12-31, H100 A/B): %185-divmod-helper inlinable on PTX too.  REPLACES the copy above
+;;;; (the last copy is live; fold only this one).
+;; src/codegen.lisp
+(defun %185-divmod-helper (module mode type-name two-values-p)
+  "The internal helper function computing integer division MODE on TYPE-NAME, returning the
+   quotient, or {quotient, remainder} when TWO-VALUES-P.  Created on first use in MODULE:
+   internal linkage, SPIR_FUNC on SPIR-V, inlinable on every backend.  Its body is %185-int-divmod.
+   BUG 120 (2026-12-31): no longer noinline on SPIR-V -- the BMG miscompile it worked around does not
+   reproduce on Intel driver 32.0.101.9261, and as a stack call it cost every BMG integer division.
+   Nor on PTX (same day, H100 A/B): the 185 integer-division specs pass inlined, and a floor / round
+   division micro-benchmark ran 887 -> 713 us (-20%)."
+  (let* ((name (format nil "__crisp_idiv_~(~a~)_~(~a~)~:[~;_qr~]" mode type-name two-values-p))
+         (existing (crisp.llvm-bindings::llvm-get-named-function module name)))
+    (if (not (cffi:null-pointer-p existing))
+        existing
+        (let* ((ity (crisp-type-to-llvm-type type-name module))
+               (ret-type (if two-values-p (get-llvm-return-type module (list type-name type-name)) ity))
+               (fn (cffi:with-foreign-objects ((ptypes :pointer 2))
+                     (setf (cffi:mem-aref ptypes :pointer 0) ity
+                           (cffi:mem-aref ptypes :pointer 1) ity)
+                     (crisp.llvm-bindings::llvm-add-function
+                      module name (crisp.llvm-bindings::llvm-function-type ret-type ptypes 2 nil))))
+               (tmp (llvm-create-builder)))
+          (log:debug "%185-divmod-helper: creating ~a (inlinable, backend ~a)" name *target-backend*)
+          (crisp.llvm-bindings::llvm-set-linkage fn 8)                 ; LLVMInternalLinkage
+          (when (eq *target-backend* :spirv)
+            (llvm-set-function-call-conv fn 75))                      ; SPIR_FUNC
+          (unwind-protect
+               (progn
+                 (llvm-position-builder-at-end tmp (llvm-append-basic-block fn "entry"))
+                 (multiple-value-bind (q r)
+                     (%185-int-divmod tmp module mode
+                                      (crisp.llvm-bindings::llvm-get-param fn 0)
+                                      (crisp.llvm-bindings::llvm-get-param fn 1)
+                                      type-name)
+                   (llvm-build-ret tmp (if two-values-p
+                                           (let ((agg (llvm-get-undef ret-type)))
+                                             (setf agg (llvm-build-insert-value tmp agg q 0 "idivmod_q"))
+                                             (llvm-build-insert-value tmp agg r 1 "idivmod_r"))
+                                           q))))
+            (llvm-dispose-builder tmp))
+          fn))))
+

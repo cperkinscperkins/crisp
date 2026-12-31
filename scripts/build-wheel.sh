@@ -51,6 +51,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -e VERSION="$VERSION" -e PLAT="$PLAT" -v "${S
   S=/tmp/stage; P=$S/crisp_gpu; B=$P/bin
   rm -rf $S; mkdir -p $B
   cp python/crisp_gpu/*.py $P/
+  cp python/crisp_gpu/*.crisp $P/          # Crisp sources the package compiles at run time (sort_radix.crisp)
   # the wheel version (0.5.0rc1 for a TestPyPI candidate) becomes crisp_gpu.__version__
   # (no apostrophes in this script: it is one single-quoted bash -c argument)
   sed -i "s/^__version__ = .*/__version__ = \"$VERSION\"/" $P/__init__.py

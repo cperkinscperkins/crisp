@@ -1181,6 +1181,14 @@ f = ct.autograd_function(mod, "square_scale")
 y = f(x, w); y.sum().backward()                          # x.grad, w.grad from square_scale_grad
 ```
 
+`ct.sort(x, out=None)` sorts a 1-D float32 / int32 / uint32 CUDA tensor ascending (keys only) with Crisp's
+device-wide radix sort (`crisp_gpu/sort_radix.crisp`, compiled on first use).  It is correct but, today, slow
+from Python: about 0.5 ms of host time a launch (BUG 227), so 9 ms at 2^24 keys where the kernels take 0.65 ms.
+
+Two launcher limits: a kernel whose grid is `(global-size :derive-from X :strategy :strided)` cannot be
+launched from Python yet (BUG 226) -- give it `:set-to` and loop over the work; and every launch costs host
+time (BUG 227), so many small launches are slow.
+
 CUDA only for now: Intel GPUs from Python are a future direction.
 
 ---

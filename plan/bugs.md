@@ -4102,7 +4102,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
 
 [/] 120 FIXED BY THE DRIVER (234 follow-up, 2026-12-31; overlay, pending fold) -- BMG: FOUR INLINE INTEGER floor / round DIVISIONS IN ONE KERNEL RUN AND STORE NOTHING.
         FIX 2026-12-31: the workaround is lifted on SPIR-V.  %185-helper-call is noinline on NO backend now, and
-        %185-divmod-helper is noinline on PTX only (src/codegen.lisp, via the overlay).  Evidence, Arc B580 on Intel
+        %185-divmod-helper (at first noinline on PTX only; see below) neither (src/codegen.lisp, via the overlay).  Evidence, Arc B580 on Intel
         driver 32.0.101.9261 (dated 2026-11-26): with a twin compiler that inlines both helpers (0 calls in the
         ocloc ISA), all three failure modes pass on metal: 05c floor/round, 17c popcount lane 0, and 16-ash
         zeModuleCreate.  The 185 specs + probes run 34/35, the same as the shipped compiler; the one failure is
@@ -4113,7 +4113,8 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         workgroup radix sort ran 20-39% slower for it (put_temp_files_here/234/ablate/FINDINGS.md).
         CAUSE OF THE ORIGINAL FAILURE: still unknown -- the old driver cannot be re-tested, and Crisp has changed
         since 2026-10.  A driver older than 32.0.101.9261 may still hit it (INSTALL.md / writing-crisp.md say so).
-        PTX divmod noinline: left as is; to be measured on the next H100 run.
+        PTX divmod noinline: LIFTED too (same day, H100): the 185 integer-division specs pass inlined and a floor /
+        round micro-benchmark ran 887 -> 713 us.  %185-divmod-helper is inlinable on every backend (234 sort.md C12).
         ORIGINAL REPORT:
 
         FOUND 2026-10-12 (endeavour 185 P0).  Kernel with four (let ((q r (round (+ z 5) (+ z 2)))) ...) stores
@@ -5902,3 +5903,29 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
 [x] 225 FIXED (234, src/hoist/codegen-base.lisp) -- A STRUCT MEMBER OF TYPE uint WAS EMITTED AS C `uint` IN THE HOST CODE.
         %hoist-scalar-member-cpp-type spelled a member by its Crisp name: uint (not a C++ type -- the L0 host .cpp did
         not compile), long (32 bits on Windows), bool (a 4-byte int at the ABI).  Now crisp-type-to-cpp-type's spelling.
+
+[ ] 226 crisp_gpu CANNOT LAUNCH A KERNEL WHOSE GRID IS (global-size :derive-from X :strategy :strided).
+        FOUND 2026-12-31 (234, C9, H100 pod): crisp_gpu.cuda.CudaModule.launch -> crisp_launch_compute fails with
+        ":strategy :strided sizes the grid by occupancy: set how many groups can be resident
+        (crisp_launch_set_resident_groups)".  The launcher never calls crisp_launch_set_resident_groups, so every
+        :strided kernel -- the guide's most common spelling -- is unlaunchable from Python (PyTorch, CuPy, JAX alike).
+        No Python test had one (232's kernels use :set-to).
+        WORKAROUND: a fixed (global-size :set-to N) and a loop over the work (python/crisp_gpu/sort_radix.crisp).
+        LIKELY FIX (hypothesis): before crisp_launch_compute, query occupancy for the function
+        (cuOccupancyMaxActiveBlocksPerMultiprocessor with the launch's local size and shared bytes) x the SM count,
+        and pass it to crisp_launch_set_resident_groups -- what the CUDA hoist's launcher does.  Positive control:
+        put_temp_files_here/234/c9/launch_check.py (GPU-free) fails on a :strided kernel today.
+
+[ ] 227 crisp_gpu.cuda.launch COSTS ABOUT 0.5 ms OF HOST TIME PER LAUNCH.
+        FOUND 2026-12-31 (234, C9, H100 pod): crisp_gpu.torch.sort (about 17 launches) takes 9220 us at 2^24 keys;
+        the same kernels from the GPU MODE module (one cached argument array per launch) take 654 us.  At 2^27:
+        10169 against 4315 us.  Not the GPU work: the module's kernels are the shipped sort's, launched lean.
+        MEASURED (Docker, no GPU, put_temp_files_here/234/c9/capi_timing.py): the C API calls a launch makes are
+        about 185 us for a 78-slot kernel (slot sizes / types 98 us, crisp_param_slot 68 us, the launch object 19 us)
+        -- about 1 us a call, so NOT an IPC round trip.  The rest (an estimated 300 us a launch) is unmeasured:
+        suspects the DLPack import of every tensor on every launch (torch __dlpack__ with a stream: an event and a
+        wait each time), struct packing, ctypes buffers.
+        LIKELY FIX (hypothesis): cache per kernel what does not change between launches (slot sizes / types,
+        param -> slot map, the launch object for the same extents), and read a tensor's pointer without a full
+        DLPack exchange when the same tensor was checked before.  Measure first: a per-step profile on a pod.
+

@@ -6,7 +6,9 @@
 > [results/h100-2026-12-31-atomic-count/](sort/results/h100-2026-12-31-atomic-count/results.jsonl) (the shipped
 > prelude: radix counting by atomics), [results/bmg-2026-12-31/](sort/results/bmg-2026-12-31/results.jsonl) and
 > [results/bmg-2026-12-31-ballot-count/](sort/results/bmg-2026-12-31-ballot-count/results.jsonl); after the
-> BUG 120 fix (SPIR-V helpers inlined, same day): [results/bmg-2026-12-31-bug120/](sort/results/bmg-2026-12-31-bug120/results.jsonl).
+> BUG 120 fix (SPIR-V helpers inlined, same day): [results/bmg-2026-12-31-bug120/](sort/results/bmg-2026-12-31-bug120/results.jsonl);
+> C9 / C10 (H100, same day): [results/h100-2026-12-31-c9/](sort/results/h100-2026-12-31-c9/results.jsonl) (every phase
+> re-run: the workgroup and ladder numbers match the table within 1-2%) and its `results-crisp_gpu-sort.jsonl`.
 
 Two levels, as in the design doc's *Sorting* chapter:
 - **Workgroup level.**  Many independent sorts of TILE keys, one tile per workgroup at a time: the case
@@ -63,7 +65,9 @@ floats in [6252, 16255) -- the GPU MODE distribution, where the range reduction 
 | 4. **warp-ballot ranking** (today's `sort_radix.crisp`) | **648 (25.9)** | **507 (33.1)** | **4292 (31.3)** | **3228 (41.6)** |
 | onesweep: decoupled look-back (NVIDIA only) | 1085 (15.5) | 826 (20.3) | 7314 (18.4) | 5529 (24.3) |
 | torch.sort (values + indices) | 1255 (13.4) | 1169 (14.4) | 9298 (14.4) | 8643 (15.5) |
-| CUB DeviceRadixSort::SortKeys<float> | **474 (35.4)** | not run | **3120 (43.0)** | not run |
+| CUB DeviceRadixSort::SortKeys<float> | **474 (35.4)** | 441 (38.0) | **3120 (43.0)** | 2871 (46.7) |
+| CUB, narrow data with `end_bit` = 26 (C10) | — | 441 (38.0) | — | 2870 (46.8) |
+| **`crisp_gpu.torch.sort`** (rung 4's kernels from Python, C9) | 9220 (1.8) | 7107 (2.4) | 10169 (13.2) | 8024 (16.7) |
 
 - **The ladder climbs 10x**, bitonic to ballot ranking, and every radix rung beats the last by 7–14%.  The
   rungs are what the contest taught, in order: digits wide enough for few passes, then the data layout of
@@ -71,8 +75,16 @@ floats in [6252, 16255) -- the GPU MODE distribution, where the range reduction 
 - **Crisp is 1.37x behind CUB** on the full 32-bit range (648 vs 474 at 2^24, 4292 vs 3120 at 2^27), and
   **2x ahead of torch.sort** at every size (torch.sort also returns indices, so it is not a keys-only sort).
 - **Narrow data:** the range reduction (a min/max pass, then only the passes the range needs) brings Crisp
-  to 3228 at 2^27 -- level with CUB's FULL-range time.  CUB was not given `begin_bit` / `end_bit` for this
-  data, so the narrow columns have no fair CUB number yet (D6 asked for it; follow-up).
+  to 3228 at 2^27, against CUB's 2871: **1.12x behind**, where on uniform data it is 1.37x.
+- **C10, CUB with `end_bit`:** no change (441 / 2870).  On this data the keys differ up to bit 25 (the float
+  exponent changes between 6252 and 16255), so `end_bit` is 26 and CUB's 8-bit digits still take 4 passes.
+  Crisp subtracts kmin first, so its keys span 24 bits: 3 passes.  A bit mask cannot express what a range
+  reduction finds; the narrow columns are fair as they stand.
+- **C9, `crisp_gpu.torch.sort`** (the wheel, `python/crisp_gpu/sort_radix.crisp`: rung 4's kernels with declared
+  grids, float32 / int32 / uint32) is correct on every case tried -- 84 of 84, lengths 0 to 2^24 -- but its
+  **host overhead is about 0.5 ms a launch** (`crisp_gpu.cuda.launch`, BUG 227): 9220 us at 2^24 where the same
+  kernels launched lean take 654.  At 2^27 the GPU work hides some of it (10169, still behind torch.sort's 9232).
+  The kernels are not the problem; the launcher is.
 - **Onesweep is SLOWER than reduce-then-scan here** (1085 vs 648).  It was written for the contest and never
   tuned; its single launch per pass does not pay for its per-thread look-back.  It also needs forward
   progress that Intel does not promise (BUG 147).  The portable reduce-then-scan is the one to ship (D1).
