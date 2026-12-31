@@ -194,6 +194,17 @@ exp/wg_atomic.crisp`): 22-31% faster at every tile size, outputs bit-exact; with
 
 ## Fold map (overlay -> src, at endeavour end)
 
+**FOLDED 2026-12-31** by script (`put_temp_files_here/234-fold/fold.py`; overlays emptied with an EMPTY entry).
+52 forms, 46 live: 26 copied by text, the nine capture wrappers MERGED into their src definitions (no -base
+functions; `%pre-register-hof-templates` keeps the overlay's behaviour exactly -- the scan is appended inside it,
+so it also runs where compile-toplevel-form calls it under --differentiate), `*234-sp-scanned*` and 6 dead copies
+dropped; `%soa-canonical-template-sig` renamed `%canonical-template-sig`.  Placed by load order, not by the comments
+below: `*234-template-scratch-range*` + `%234-callable-template-body-p` in environment.lisp (its single-pass scan
+loads first), `*234-form-template*` and `*234-no-gradient-functions*` in analysis/core.lisp.  The `..` of the 171
+and two 168 messages fixed (the condition report adds the period).  Proof: IR corpus 2786 jobs + hoist corpus 377
+byte-identical to the last overlay build; again (2786) after gen-specials proclaimed the 5 new specials.
+The plan below is kept as the record.
+
 All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0` header; each form says its file.
 - **New** -> `src/mangling.lisp`: `%171-llvm-symbol-name`.  `src/codegen.lisp`: `%171-check-kernel-name`.
   `src/templates.lisp`: `%168-head-name`, `*168-templatable-heads*`, `%168-grid-function-as-def-function`,

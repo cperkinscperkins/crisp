@@ -14,6 +14,7 @@
 (in-package :crisp.compiler)
 
 (declaim (special
+          *168-TEMPLATABLE-HEADS*
           *173-SUBGROUP-PINNED*
           *176-DEPENDENT-FORMS*
           *176-GENERIC-SCRATCH-RANGE*
@@ -98,6 +99,10 @@
           *230-PARAMETERS*
           *230-REGISTERED-MARKER*
           *230-SUBSTITUTED*
+          *234-FORM-TEMPLATE*
+          *234-NO-GRADIENT-FUNCTIONS*
+          *234-SORT-PRELUDE-FORMS*
+          *234-TEMPLATE-SCRATCH-RANGE*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*

@@ -188,9 +188,8 @@
    named VARIANT-NAME with PARAM-TYPES: lower-cased, types appended with mangle-type-spec, and
    - and ~ replaced by _.  Kept in step with that function by hand -- if the two ever disagree, the
    memo below simply misses and the variant is generated again, which then collides loudly."
-  (substitute #\_ #\~ (substitute #\_ #\- (string-downcase
-                                            (format nil "~a~{_~a~}" variant-name
-                                                    (mapcar #'mangle-type-spec param-types))))))
+  (%171-llvm-symbol-name (format nil "~a~{_~a~}" variant-name
+                                 (mapcar #'mangle-type-spec param-types))))
 
 (defun %lazy-variant-already-generated (variant-name param-types &optional (llvm-param-types param-types))
   "BUG 090 (a).  The registered signature of VARIANT-NAME with (explicit) PARAM-TYPES if, and only if,
@@ -473,6 +472,60 @@
             (setf (parameter-def-uniformity p) :uniform)))))
     env))               
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 234 -- templates' scratch: Pass 1 scans each reachable template's body (%234-scan-reachable-templates,
+;;;; analysis/core); single-pass scans a body's callee templates before its carrier look-ahead (here)
+;;;; See tests/spec/234-sort/sort.md.
+;;;; ----------------------------------------------------------------------
+
+(defvar *234-template-scratch-range* (make-hash-table :test 'eq)
+  "Endeavour 234.  TEMPLATE-DATA -> (START . COUNT): the scratch counter before Pass 1 scanned that
+   template's body, and how far the scan advanced it.  Cleared per module by %234-scan-reachable-templates.")
+
+(defun %234-callable-template-body-p (body)
+  "T when template BODY is a (def-function NAME PARAMS ...) -- a callable template whose body Pass 1 can
+   scan (def-grid-function bodies are def-functions too, BUG 168)."
+  (and (consp body) (symbolp (first body)) (string-equal (symbol-name (first body)) "DEF-FUNCTION")))
+
+(defun %234-sp-template-scanned-p (name)
+  "Endeavour 234.  T when template NAME already has implicit arguments registered in this module (it was
+   scanned, or a callee's were copied into it).  A template with no scratch anywhere below it never gets an
+   entry and is simply scanned again -- harmless: its scan registers nothing and moves no counter."
+  (nth-value 1 (gethash name *implicit-arg-map*)))
+
+(defun %234-peek-callees (name forms)
+  "Endeavour 234.  The callees of FORMS, scanned under NAME without moving the scratch counter and without
+   registering anything: the scan runs against a copy of *implicit-arg-map*, which is dropped."
+  (let ((*compiler-context* (make-compiler-context))
+        (*implicit-arg-map* (alexandria:copy-hash-table *implicit-arg-map*)))
+    (setf (compiler-context-scanning-function-name *compiler-context*) name)
+    (with-peek-scratch-counter
+      (nth-value 1 (shallow-analyze-body forms)))))
+
+(defun %234-sp-prescan-templates (callees)
+  "Endeavour 234, single-pass.  Scans every callable template among CALLEES (and, first, the templates
+   THEY call) once per module: records its scratch counter range and copies its callees' implicit
+   arguments into its own entry of *implicit-arg-map*, so a carrier's look-ahead sees them."
+  (dolist (c callees)
+    (when (and (symbolp c) (gethash c *template-registry*) (not (%234-sp-template-scanned-p c)))
+      (dolist (tmpl (reverse (gethash c *template-registry*)))
+        (let ((body (template-data-body tmpl)))
+          (when (%234-callable-template-body-p body)
+            (%234-sp-prescan-templates (%234-peek-callees c (cdddr body)))
+            (let ((*compiler-context* (make-compiler-context))
+                  (before *scratch-cell-counter*))
+              (setf (compiler-context-scanning-function-name *compiler-context*) c)
+              (let ((sub (nth-value 1 (shallow-analyze-body (cdddr body)))))
+                (setf (gethash tmpl *234-template-scratch-range*)
+                      (cons before (- *scratch-cell-counter* before)))
+                (dolist (s sub)
+                  (let ((imps (gethash s *implicit-arg-map*)))
+                    (when imps
+                      (setf (gethash c *implicit-arg-map*)
+                            (union (gethash c *implicit-arg-map*) imps :test #'equal)))))
+                (log:debug "234: single-pass scan of template ~a: scratch ~d..~d, implicit ~s"
+                           c before *scratch-cell-counter* (mapcar #'car (gethash c *implicit-arg-map*)))))))))))
+
 (defun scan-for-carriers (name body)
   "Performs a single-pass look-ahead to detect if the function is a carrier.
 
@@ -480,7 +533,12 @@
    1. Early originator detection - finds make-scratch-cell BEFORE env is built
    2. Upward carrier propagation - copies implicit args from callees to callers
 
-   In multi-pass mode, this analysis is handled by analyze-signatures-pass."
+   In multi-pass mode, this analysis is handled by analyze-signatures-pass.
+   Endeavour 234: in single-pass mode, BODY's callee templates are scanned first (%234-sp-prescan-templates),
+   so their scratch reaches this function's implicit arguments."
+  ;; Endeavour 234: the callee templates first, so their scratch reaches this function's implicit arguments
+  (when (single-pass-mode-p)
+    (%234-sp-prescan-templates (%234-peek-callees name body)))
   (when (single-pass-mode-p)
         (with-peek-scratch-counter
          (let ((*scanning-function-name* name)
@@ -516,7 +574,11 @@
    type is NOT a mangled/instantiated concrete struct (i.e. its name contains
    an underscore AND has a registered struct definition).  Bare base names such
    as PANTS and SHIRT have no underscore and remain eligible as implicit
-   template parameters even though they are in *crisp-structs*."
+   template parameters even though they are in *crisp-structs*.
+
+   Endeavour 234: the registered def-function keeps the function's other DECLARATIONS (it used to keep
+   only the new signature), so a grid function with a function parameter -- the bitonic sort -- is still
+   a grid function when it is instantiated."
   (when (or (find 'crisp-system-generated body
                   :key (lambda (x) (if (listp x) (car x) x)) :test #'eq)
             (find 'crisp-system-generated declarations
@@ -569,7 +631,13 @@
                    (append (mapcar #'parameter-def-type new-env) '(=>) return-type))
                  ;; Reconstruct the def-function form for the template registry
                  (new-def-form
-                   `(def-function ,name ,params (declare (function ,signature-list)) ,@body)))
+                   `(def-function ,name ,params
+                      (declare (function ,signature-list)
+                               ;; 234: keep every OTHER declaration -- (grid-function) above all, or
+                               ;; an instantiated grid function loses its dispatch context
+                               ,@(remove-if (lambda (d) (and (consp d) (eq (car d) 'function)))
+                                            declarations))
+                      ,@body)))
 
             (log:info "Registering implicit template ~a with params ~a" name template-params)
             (register-template name template-params nil new-def-form signature-list)

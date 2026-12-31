@@ -1873,28 +1873,44 @@ runs infer-param-uniformity once the call graph is complete."
 
   
   
+(defvar *234-form-template* (make-hash-table :test 'eq :weakness :key)
+  "Endeavour 234.  An instantiated top-level form (the fresh cons instantiate-template made) -> the
+   TEMPLATE-DATA it came from, so Pass 2 can replay that template's scratch counter range.  Weak, and
+   never cleared (see the clrhash-of-a-weak-table note in MEMORY: SBCL 2.5.11 corrupts it).")
+
 (defun compile-toplevel-form (form location module builder di-builder di-compile-unit location-map)
   "Analyzes and compiles a single top-level form (used in Pass 2 and single-pass mode).
 When *differentiate-p* is T, also calls %pre-register-hof-templates after each form
 so that with-template-type HOF definitions are available before kernel backward walks
-in single-pass mode."
-  (log:debug "Compiling top-level form at ~a: ~s" location form)
+in single-pass mode.
+Endeavour 234: a form instantiated from a template whose body Pass 1 scanned is compiled with
+*scratch-cell-counter* rebound to that template's recorded start, so its scratch rebuilds the implicit
+names Pass 1 registered -- for every instantiation alike, and without moving the caller's counter."
+  (let* ((tmpl (and (consp form) (gethash form *234-form-template*)))
+         (range (and tmpl (gethash tmpl *234-template-scratch-range*))))
+    (flet ((%234-compile ()
+        (log:debug "Compiling top-level form at ~a: ~s" location form)
 
-  (let ((*compiler-session* (make-compiler-session :module module
-                                                   :builder builder
-                                                   :di-builder di-builder
-                                                   :di-compile-unit di-compile-unit
-                                                   :location-map location-map))
-        (*compiler-context* (make-compiler-context)))
-    (prog1
-      (visit-toplevel-form form location
-                           (lambda (form location)
-                             (compile-def-function form location module builder di-builder di-compile-unit location-map)))
-      ;; After processing any form, re-scan the template registry for HOF templates.
-      ;; This ensures that HOFs registered by with-template-type are available to
-      ;; kernel backward walks in single-pass mode before the next form is processed.
-      (when *differentiate-p*
-        (%pre-register-hof-templates)))))
+        (let ((*compiler-session* (make-compiler-session :module module
+                                                         :builder builder
+                                                         :di-builder di-builder
+                                                         :di-compile-unit di-compile-unit
+                                                         :location-map location-map))
+              (*compiler-context* (make-compiler-context)))
+          (prog1
+            (visit-toplevel-form form location
+                                 (lambda (form location)
+                                   (compile-def-function form location module builder di-builder di-compile-unit location-map)))
+            ;; After processing any form, re-scan the template registry for HOF templates.
+            ;; This ensures that HOFs registered by with-template-type are available to
+            ;; kernel backward walks in single-pass mode before the next form is processed.
+            (when *differentiate-p*
+              (%pre-register-hof-templates))))))
+      (if range
+          (let ((*scratch-cell-counter* (car range)))
+            (log:debug "234: Pass 2 compiles ~a with the scratch counter at ~d" (second form) (car range))
+            (%234-compile))
+          (%234-compile)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Recursion Cycle Detection
@@ -3346,8 +3362,16 @@ in single-pass mode."
                                     collect p))))
       (values fn-param-idx fn-param-sym float-param-syms))))
 
+(defparameter *234-no-gradient-functions*
+  '("SORT-RADIX" "SORT-RADIX-PASS" "SORT-BITONIC" "SORT-BITONIC-STEP")
+  "Endeavour 234.  The sort prelude's grid functions: no _GRAD companion is generated for them.")
+
 (defun %register-hof-entry (name type-desc params fn-param-idx fn-param-sym float-param-syms clean-body n-float-params n-return)
-  "Helper: Registers a HOF in *differentiable-hof-store* and *differentiable-functions*."
+  "Helper: Registers a HOF in *differentiable-hof-store* and *differentiable-functions*.
+   Endeavour 234: not for the sort prelude's functions (*234-no-gradient-functions*), which have no gradient."
+  (when (and (symbolp name) (member (symbol-name name) *234-no-gradient-functions* :test #'string=))
+    (log:debug "234: ~a is a sort function -- not registered as a differentiable HOF" name)
+    (return-from %register-hof-entry nil))
   (log:info "AUTODIFF: Pre-registering HOF ~a ~a (fn-param=~a idx=~a)" type-desc name fn-param-sym fn-param-idx)
   (setf (gethash name *differentiable-hof-store*)
         (list :param-syms       params
@@ -3506,11 +3530,61 @@ RECORD-INFO is an alist of (NAME-STR . FIELD-COUNT) built by
                         (let ((n-params (count-if (lambda (p) (not (string-equal (symbol-name p) "&OUT"))) params)))
                           (%register-standard-differentiable-entry name "template via with-template-type" n-params 1 :optimistic-p t)))))))))))))))
 
+(defun %234-scan-reachable-templates ()
+  "Endeavour 234, Pass 1.  Scans the body of every callable template reachable from *call-graph* (a
+   callee that is a template, not a module function), records its callees under its name in *call-graph*,
+   marks it an originator when its body allocates scratch, and records its scratch counter range in
+   *234-template-scratch-range*.  Repeats until no new template is reached, so templates calling templates
+   are followed.  Runs after walk-code-forms, so every module function's range comes first and the module's
+   own names are unchanged.
+   NOT cleared per call: under --differentiate analyze-signatures-pass runs SEVERAL times for one module,
+   and the later runs reach no new template -- clearing lost the ranges the first run recorded ("Missing
+   implicit argument ..._1").  A range is overwritten when its template is scanned again; a template the
+   call graph does not reach is never instantiated, so an old entry is never read."
+  (let ((scanned (make-hash-table :test 'eq))
+        (changed t))
+    (loop while changed
+          do (setf changed nil)
+             (let ((reached '()))
+               (maphash (lambda (caller callees) (declare (ignore caller))
+                          (dolist (c callees) (pushnew c reached)))
+                        *call-graph*)
+               (dolist (name (sort reached #'string< :key #'symbol-name))   ; deterministic order
+                 (when (and (symbolp name)
+                            (not (gethash name scanned))
+                            (not (gethash name *call-graph*))
+                            (gethash name *template-registry*))
+                   (setf (gethash name scanned) t
+                         changed t)
+                   (let ((all-callees '())
+                         (originator nil))
+                     (dolist (tmpl (reverse (gethash name *template-registry*)))
+                       (let ((body (template-data-body tmpl)))
+                         (when (%234-callable-template-body-p body)
+                           (let ((*compiler-context* (make-compiler-context))
+                                 (before *scratch-cell-counter*))
+                             (setf (compiler-context-scanning-function-name *compiler-context*) name)
+                             (multiple-value-bind (is-originator callees)
+                                 (shallow-analyze-body (cdddr body))
+                               (setf all-callees (union all-callees callees))
+                               (when is-originator (setf originator t))
+                               (setf (gethash tmpl *234-template-scratch-range*)
+                                     (cons before (- *scratch-cell-counter* before)))
+                               (log:debug "234: Pass 1 scanned template ~a: scratch ~d..~d, callees ~s"
+                                          name before *scratch-cell-counter* callees))))))
+                     (when (or originator (gethash name *implicit-arg-map*))
+                       (setf (gethash name *originator-functions*) t))
+                     (setf (gethash name *call-graph*) all-callees)))))))
+  (log:info "234: Pass 1 template scan: ~d template(s) with a scratch range"
+            (hash-table-count *234-template-scratch-range*)))
+
 (defun %pre-register-hof-templates ()
   "When *differentiate-p* is T, scan *template-registry* for def-function templates
 that use (funcall <param> ...) in their body, indicating a HOF parameter. Pre-register
 each such template in *differentiable-hof-store* and *differentiable-functions*.
-Must be called after walk-code-forms so *template-registry* is populated."
+Must be called after walk-code-forms so *template-registry* is populated.
+Endeavour 234: then, in MULTI-pass mode, scan the reachable templates' bodies for Pass 1
+(%234-scan-reachable-templates); single-pass has its own scan, in scan-for-carriers."
   (when *differentiate-p*
     (maphash
      (lambda (name templates)
@@ -3530,7 +3604,10 @@ Must be called after walk-code-forms so *template-registry* is populated."
                    ;; If found and not already registered, pre-register as HOF
                    (when (and fn-param-idx (not (gethash name *differentiable-functions*)))
                      (%register-hof-entry name "template" params fn-param-idx fn-param-sym float-param-syms fn-body (1- (length params)) 1)))))))))
-     *template-registry*)))
+     *template-registry*))
+  ;; Endeavour 234: Pass 1's template scan (single-pass: scan-for-carriers)
+  (when (multi-pass-mode-p)
+    (%234-scan-reachable-templates)))
 
 
 

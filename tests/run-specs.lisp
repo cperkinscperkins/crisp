@@ -4059,25 +4059,11 @@
           (selps (format t "  FAIL: ~a selp.b32 (a select chain survived)~%" (length selps)) nil)
           (t t))))
 
-(defun validate-spv-211-helpers-noinline (spv-path)
-  "Endeavour 211: on SPIR-V every __crisp_shift_* / __crisp_rotate_* helper keeps FunctionControl
-   DontInline (2) -- the BMG needs it (BUG 120 family).  Passes with a note when llvm-spirv is unavailable."
-  (let ((txt (crisp.compiler::%spv-disasm spv-path)))
-    (if (null txt)
-        (progn (format t "  NOTE: llvm-spirv unavailable; DontInline not checked~%") t)
-        (let ((names (%211-helper-names txt))
-              (bad nil))
-          (dolist (nm names)
-            (let* ((id (cl-ppcre:register-groups-bind (i) ((format nil "Name (\\d+) \"~a\"" nm) txt) i))
-                   (ctl (and id (cl-ppcre:register-groups-bind (c)
-                                    ((format nil "(?m)^5 Function \\d+ ~a (\\d+) " id) txt)
-                                  (parse-integer c)))))
-              (unless (and ctl (logtest ctl 2))
-                (push (format nil "~a (control ~a)" nm ctl) bad))))
-          (cond ((< (length names) 4)
-                 (format t "  FAIL: expected 4 shift / rotate helpers, found ~a: ~{~a~^, ~}~%" (length names) names) nil)
-                (bad (format t "  FAIL: helpers without DontInline: ~{~a~^, ~}~%" bad) nil)
-                (t t))))))
+(defun validate-spv-211-helpers-inlinable (spv-path)
+  "Endeavour 211, then BUG 120 (2026-12-31): on SPIR-V no __crisp_shift_* / __crisp_rotate_* helper (nor
+   any other __crisp_* helper) carries FunctionControl DontInline.  Replaces
+   validate-spv-211-helpers-noinline."
+  (%120-check-helpers-inlinable "validate-spv-211-helpers-inlinable" spv-path))
 
 ;;;; Endeavour 212 -- warp vote validators.  See tests/spec/212-warp-vote/.
 
@@ -5924,24 +5910,37 @@
          (list "st.global.b32" :some "the 197 pair arm stays as the first fallback")
          (list "st.global.b16" :some "the scalar arm stays as the last fallback"))))
 
-(defun validate-spv-200-helpers-noinline (spv-path)
-  "Endeavour 200 / BUG 138: on SPIR-V every ash / popcount helper keeps FunctionControl DontInline (2)
-   -- the BMG needs it (BUG 120 family).  Passes with a note when llvm-spirv is unavailable."
+;; BUG 120 (2026-12-31, 234 follow-up): the SPIR-V helpers are inlinable again (driver 32.0.101.9261).
+
+(defun %120-dontinline-crisp-helpers (txt)
+  "The __crisp_* helper functions in the llvm-spirv text TXT whose FunctionControl has DontInline (2),
+   as \"name (control c)\" strings.  A helper LLVM already inlined away has no Function line and is not
+   listed."
+  (let ((bad nil))
+    (cl-ppcre:do-register-groups (id nm) ("Name (\\d+) \"(__crisp_[^\"]*)\"" txt)
+      (let ((ctl (cl-ppcre:register-groups-bind (c) ((format nil "(?m)^5 Function \\d+ ~a (\\d+) " id) txt)
+                   (parse-integer c))))
+        (when (and ctl (logtest ctl 2))
+          (push (format nil "~a (control ~a)" nm ctl) bad))))
+    (nreverse bad)))
+
+(defun %120-check-helpers-inlinable (label spv-path)
+  "BUG 120: pass when no __crisp_* helper in the SPIR-V at SPV-PATH keeps FunctionControl DontInline.
+   LABEL names the endeavour in the log.  Passes with a note when llvm-spirv is unavailable."
   (let ((txt (crisp.compiler::%spv-disasm spv-path)))
     (if (null txt)
         (progn (format t "  NOTE: llvm-spirv unavailable; DontInline not checked~%") t)
-        (let ((names (%200-helper-names txt))
-              (bad nil))
-          (dolist (nm names)
-            (let* ((id (cl-ppcre:register-groups-bind (i) ((format nil "Name (\\d+) \"~a\"" nm) txt) i))
-                   (ctl (and id (cl-ppcre:register-groups-bind (c)
-                                    ((format nil "(?m)^5 Function \\d+ ~a (\\d+) " id) txt)
-                                  (parse-integer c)))))
-              (unless (and ctl (logtest ctl 2))
-                (push (format nil "~a (control ~a)" nm ctl) bad))))
-          (cond ((null names) (format t "  FAIL: no ash / popcount helper in the module~%") nil)
-                (bad (format t "  FAIL: helpers without DontInline: ~{~a~^, ~}~%" bad) nil)
-                (t t))))))
+        (let ((bad (%120-dontinline-crisp-helpers txt)))
+          (log:debug "~a: DontInline helpers ~a" label bad)
+          (if bad
+              (progn (format t "  FAIL: helpers still DontInline: ~{~a~^, ~}~%" bad) nil)
+              t)))))
+
+(defun validate-spv-200-helpers-inlinable (spv-path)
+  "Endeavour 200 / BUG 138, then BUG 120 (2026-12-31): on SPIR-V no ash / popcount helper (nor any other
+   __crisp_* helper) carries FunctionControl DontInline -- IGC inlines them.  Replaces
+   validate-spv-200-helpers-noinline."
+  (%120-check-helpers-inlinable "validate-spv-200-helpers-inlinable" spv-path))
 
 (defun main ()
   (let* ((script-path (or *load-pathname* *compile-file-pathname*))

@@ -2193,13 +2193,18 @@ from a fixed !100."
   "Endeavour 225: the forms of src/prelude/fft.crisp (cis, twiddle, fft-butterfly, reverse-index),
    read at load time.  Evaluated after complex.crisp, which they use.")
 
+(defparameter *234-sort-prelude-forms* (%224-read-prelude "src/prelude/sort.crisp")
+  "Endeavour 234: the forms of src/prelude/sort.crisp (sort-workgroup! and its building blocks), read at
+   load time.  Every one is a template, so a kernel that does not sort is unchanged.")
+
 (defun %224-register-builtin-complex ()
   "Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its
    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until
    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for
    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the
    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.
-   Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too."
+   Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too.
+   Endeavour 234: then the sort prelude, *234-sort-prelude-forms* -- templates too."
   (let ((*package* (find-package :crisp-language)))
     (handler-bind ((warning #'muffle-warning))
       (dolist (form *224-complex-prelude-forms*)
@@ -2209,7 +2214,13 @@ from a fixed !100."
   ;; Steps 3 / 4: an operator or math function with a struct operand calls S-<word>.
   (%224-install-struct-operator-dispatch)
   (log:debug "224: built-in complex registered (~d prelude forms); 225: FFT prelude (~d forms)"
-             (length *224-complex-prelude-forms*) (length *225-fft-prelude-forms*)))
+             (length *224-complex-prelude-forms*) (length *225-fft-prelude-forms*))
+  ;; Endeavour 234: the sort prelude
+  (let ((*package* (find-package :crisp-language)))
+    (handler-bind ((warning #'muffle-warning))
+      (dolist (form *234-sort-prelude-forms*)
+        (eval form))))
+  (log:debug "234: sort prelude registered (~d forms)" (length *234-sort-prelude-forms*)))
 
 ;;;; ----------------------------------------------------------------------
 ;;;; Endeavour 225 -- in-kernel FFT (folded from the overlay, 2026-12-19)

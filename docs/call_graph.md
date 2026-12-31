@@ -315,57 +315,68 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - (SINGLE-PASS-MODE-P)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FOR-CARRIERS NAME BODY)  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (SINGLE-PASS-MODE-P)  analysis/core.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - (WITH-PEEK-SCRATCH-COUNTER &BODY BODY)  macros.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - (SHALLOW-ANALYZE-BODY FORMS)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM CONS))  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-OPERATOR (OP
-                                                                        (EQL
-                                                                         '%SOA-OVER-SCRATCH)) ARGS)  analysis/ops.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SCAN-SECTIONS ARGS)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%234-SP-PRESCAN-TEMPLATES CALLEES)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%234-SP-TEMPLATE-SCANNED-P NAME)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%234-CALLABLE-TEMPLATE-BODY-P BODY)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%234-SP-PRESCAN-TEMPLATES CALLEES)  environment.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%234-PEEK-CALLEES NAME FORMS)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (WITH-PEEK-SCRATCH-COUNTER &BODY BODY)  macros.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - (SHALLOW-ANALYZE-BODY FORMS)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM CONS))  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-OPERATOR (OP
+                                                                            (EQL
+                                                                             '%SOA-OVER-SCRATCH)) ARGS)  analysis/ops.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SCAN-SECTIONS ARGS)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM
+                                                                            CONS))  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SPLIT-SECTIONS BODY &OPTIONAL LOCATION)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SECTION-ERROR MESSAGE LOCATION)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM
+                                                                          CONS))  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCAN-REGISTER-TMA-DESCRIPTOR ARGS)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BARRIER-RING-FORM-P FORM)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ASYNC-BARRIER-MODE-OF BARRIER-FORM)  analysis/control.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BARRIER-RING-FORM-P FORM)  analysis/control.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-VIA-TMA-P KEYS)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-SCAN-REGISTER-TMA-STORE ARGS)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%196-PEEL-STORE-CONVERSION SRC)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%QINT-NARROWING-TARGET OP)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-CONVERT-ELEMENT CONVERT)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-TYPE-SYMBOL NAME)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-DESCRIPTOR-NAME DEST FN)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-STAGE-NAME FN)  mma.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC-BASE OP ARGS)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%175-SCRATCH-ADDRESS-SPACE ARGS)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-TYPE-SYMBOL NAME)  mma.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-OPERATOR (OP
+                                                                              (EQL
+                                                                               '%SOA-OVER-SCRATCH)) ARGS)  analysis/ops.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%RESOLVE-ASYNC-BARRIER-MODE-SCAN ARGS)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-SUPPORTS-BLOCK-P ARCH)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-VENDOR ARCH)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-HAS-PREFIX-P ARCH PREFIX)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-NAME-STRING ARCH)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-SM-NUMBER ARCH)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-HAS-PREFIX-P ARCH PREFIX)  types/registry.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-NAME-STRING ARCH)  types/registry.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVED-TARGET-ARCH)  types/registry.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%REGISTER-SCRATCH-TENSOR-IMPLICIT OP ARGS)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%EXTRACT-SCRATCH-SIZE-EXPR OP ARGS)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%FOLD-SCRATCH-SIZE-EXPR X)  analysis/structs.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%173-WARP-SIZE)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM
                                                                         CONS))  analysis/core.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SPLIT-SECTIONS BODY &OPTIONAL LOCATION)  analysis/control.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%MMTS-SECTION-ERROR MESSAGE LOCATION)  analysis/control.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM CONS))  analysis/core.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCAN-REGISTER-TMA-DESCRIPTOR ARGS)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BARRIER-RING-FORM-P FORM)  analysis/control.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ASYNC-BARRIER-MODE-OF BARRIER-FORM)  analysis/control.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BARRIER-RING-FORM-P FORM)  analysis/control.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-VIA-TMA-P KEYS)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-SCAN-REGISTER-TMA-STORE ARGS)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%196-PEEL-STORE-CONVERSION SRC)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%QINT-NARROWING-TARGET OP)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-CONVERT-ELEMENT CONVERT)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-TYPE-SYMBOL NAME)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-DESCRIPTOR-NAME DEST FN)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-STAGE-NAME FN)  mma.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC-BASE OP ARGS)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%175-SCRATCH-ADDRESS-SPACE ARGS)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%199-TYPE-SYMBOL NAME)  mma.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-OPERATOR (OP
-                                                                          (EQL
-                                                                           '%SOA-OVER-SCRATCH)) ARGS)  analysis/ops.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (EXPAND-STORAGE-HANDLE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%RESOLVE-ASYNC-BARRIER-MODE-SCAN ARGS)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-SUPPORTS-BLOCK-P ARCH)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-VENDOR ARCH)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-HAS-PREFIX-P ARCH PREFIX)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-NAME-STRING ARCH)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-SM-NUMBER ARCH)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-HAS-PREFIX-P ARCH PREFIX)  types/registry.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%ARCH-NAME-STRING ARCH)  types/registry.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVED-TARGET-ARCH)  types/registry.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%REGISTER-SCRATCH-TENSOR-IMPLICIT OP ARGS)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-TENSOR-CANONICAL-SPEC OP ARGS)  analysis/structs.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%EXTRACT-SCRATCH-SIZE-EXPR OP ARGS)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%FOLD-SCRATCH-SIZE-EXPR X)  analysis/structs.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%173-WARP-SIZE)  analysis/core.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (ACTIVE-HARDWARE-PROFILE)  hardware-profile.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM CONS))  analysis/core.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (SHALLOW-ANALYZE-BODY FORMS)  analysis/core.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (%234-PEEK-CALLEES NAME FORMS)  environment.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (WITH-PEEK-SCRATCH-COUNTER &BODY BODY)  macros.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - (SHALLOW-ANALYZE-BODY FORMS)  analysis/core.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - (%SCAN-GENERIC-DEFAULT-SCRATCH FN-NAME)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%SCRATCH-ALLOCATION-FORM-P FORM)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (SCAN-FORM (FORM CONS))  analysis/core.lisp [See above]
@@ -374,6 +385,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - (GENERATE-LLVM-IR SEMANTIC-FUNCTION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%KERNEL-MMA-LOWERING SEMANTIC-FUNCTION)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (GENERATE-FUNCTION-PROTOTYPE SEMANTIC-FUNCTION MODULE DI-BUILDER DI-COMPILE-UNIT LOCATION-MAP)  codegen.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%171-CHECK-KERNEL-NAME NAME)  codegen.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - (%171-LLVM-SYMBOL-NAME NAME)  mangling.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - (CREATE-LLVM-FUNCTION-TYPE MODULE RETURN-TYPES PARAM-NODES &OPTIONAL IS-ENTRY-POINT FN-NAME)  codegen/abi.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-LLVM-RETURN-TYPE MODULE RETURN-TYPE-NAMES)  codegen/abi.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp
@@ -415,8 +428,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%UNWRAP-FUNCTION-SIGNATURE RAW-SIG)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-TEMPLATE-ARG RAW-SIG-TYPE ARG-TYPE INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (NORMALIZE-TEMPLATE-SIG-TYPE TYPE)  templates.lisp
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%SOA-CANONICAL-TEMPLATE-SIG SIG)  templates.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CANONICAL-TEMPLATE-SIG SIG)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%EXPAND-SOA-VECTOR-TYPE-SPECIFIER ELEMENT-TYPE REST-ARGS SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (CANONICALIZE-TYPE-SPECIFIER SPEC)  types/validation.lisp [RECURSION]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-FUNCTION-SIGNATURE PATTERN-SIG CONCRETE-SIG INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-TEMPLATE-ARG RAW-SIG-TYPE ARG-TYPE INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (MATCH-LIST-STRUCTURE SIG-LIST ARG-LIST INFERENCE-MAP TEMPLATE-PARAMS)  templates.lisp
@@ -475,6 +490,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%PARSE-CACHE-HINT VALUE SPEC)  types/validation.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%CACHE-INTENT-KEYWORD X)  types/validation.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%KERNEL-LLVM-NAME SEMANTIC-FUNCTION)  codegen.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%171-LLVM-SYMBOL-NAME NAME)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%APPLY-DENORMAL-ATTRIBUTE FUNC MODULE)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%173-ENSURE-GRAD-DISPATCH-DECLS SEMANTIC-FUNCTION)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%EMIT-SPIRV-DENORM-EXECUTION-MODE FUNC MODULE)  codegen.lisp
@@ -707,6 +723,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BUILD-LLVM-FUNCTION-TYPE MODULE RETURN-TYPE-NAMES PARAM-TYPES)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-LLVM-RETURN-TYPE MODULE RETURN-TYPE-NAMES)  codegen/abi.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (GET-EXPANDED-TYPES TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%171-LLVM-SYMBOL-NAME NAME)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%BUILD-FUNCTION-CALL BUILDER MODULE VAR-ENV DI-BUILDER DI-SCOPE LOCATION-MAP NODE SIG CALLEE-NAME LLVM-FN-TYPE PARAM-NODES PARAM-COUNT RETURN-TYPE-NAMES)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%193-CALL-PASSES-FLAG-P CALLEE-SYM CALLEE-NAME MODULE PARAM-COUNT)  codegen.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%193-MAY-DIE-P NAME)  compiler.lisp [See above]
@@ -787,6 +804,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%LAZY-VARIANT-ALREADY-GENERATED VARIANT-NAME PARAM-TYPES &OPTIONAL (LLVM-PARAM-TYPES
                                                                                                                                                  PARAM-TYPES))  environment.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%LAZY-VARIANT-LLVM-NAME VARIANT-NAME PARAM-TYPES)  environment.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (%171-LLVM-SYMBOL-NAME NAME)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (INTERNAL-COMPILE-FUNCTION NAME EXPLICIT-ENV RETURN-TYPE PARAMS BODY DECLARATIONS LOCATION CONTEXT)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (SINGLE-PASS-MODE-P)  analysis/core.lisp [See above]
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - (DETECT-AND-REGISTER-IMPLICIT-TEMPLATE NAME EXPLICIT-ENV RETURN-TYPE PARAMS BODY DECLARATIONS)  environment.lisp
@@ -1713,6 +1731,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - - - - - - - - - - - - - - - - - - (%TREE-HAS-FUNCALL-P TREE TARGET-SYM)  analysis/core.lisp
 - - - - - - - - - - - - - - - - - - - - - - - - - - (%TREE-HAS-FUNCALL-P TREE TARGET-SYM)  analysis/core.lisp [RECURSION]
 - - - - - - - - - - - - - - - - - - - - - - - - (%REGISTER-HOF-ENTRY NAME TYPE-DESC PARAMS FN-PARAM-IDX FN-PARAM-SYM FLOAT-PARAM-SYMS CLEAN-BODY N-FLOAT-PARAMS N-RETURN)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - (MULTI-PASS-MODE-P)  analysis/core.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - (%234-SCAN-REACHABLE-TEMPLATES)  analysis/core.lisp
+- - - - - - - - - - - - - - - - - - - - - - - - - (%234-CALLABLE-TEMPLATE-BODY-P BODY)  environment.lisp [See above]
+- - - - - - - - - - - - - - - - - - - - - - - - - (SHALLOW-ANALYZE-BODY FORMS)  analysis/core.lisp [See above]
 - - - - - - - - - - - - - - - - - - (FIND-TEMPLATE-ROBUST NAME)  types/validation.lisp
 - - - - - - - - - - - - - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
 - - - - - - - - - - - - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
@@ -3238,6 +3260,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (%NESTED-FIELD-INFO-P FIELD-INFO)  autodiff.lisp [See above]
 - - - (%BKG-RECORD-PARAM-FIELD-ADJS-TABLE RECORD-SUBS-HT PKG)  macros.lisp
 - - - (GENERATE-BACKWARD-WALK FLAT-ANF INPUTS OUTPUTS INPUT-TYPES OUTPUT-TYPES &KEY KERNEL-PKG)  autodiff.lisp
+- - - - (%234-CHECK-SORTS-FOR-BACKWARD FLAT-ANF)  autodiff.lisp
+- - - - - (%234-SORTED-ELEMENT-TYPE VEC FLAT-ANF)  autodiff.lisp
+- - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (%234-INTEGER-TYPE-P TY)  autodiff.lisp
 - - - - (%210-FIND-STORE-TRANSFORM FORM)  autodiff.lisp
 - - - - - (%210-SPLIT-TRANSFORMF KEYS)  mma.lisp [See above]
 - - - - - (%210-FLOATING-TRANSFORM-P FN-FORM)  autodiff.lisp
@@ -4884,6 +4910,11 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (ANF-TRANSFORM-MODULE FORMS)  anf-transform.lisp
 - - (WITH-TEMPLATE-TYPE PARAMS &BODY BODY)  templates.lisp
+- - - (%168-TEMPLATABLE-BODY BODY)  templates.lisp
+- - - - (%168-HEAD-NAME FORM)  templates.lisp
+- - - - (%168-GRID-FUNCTION-AS-DEF-FUNCTION FORM)  templates.lisp
+- - - - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
+- - - (%168-MARK-GRID-FUNCTIONS GRID-NAMES EXPANSION)  templates.lisp
 
 - (AWAIT BARRIER)  macros.lisp
 

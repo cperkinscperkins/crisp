@@ -47,142 +47,210 @@
             collect (getf args key))
       args))
 
-(defmacro with-template-type (params &body body)
-  "Defines templates for the enclosed forms."
-  ;; 1. Parse constraints from the body (if any)
-  (let* ((declare-form (when (and (listp (first body)) (eq (first (first body)) 'declare))
-                             (first body)))
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 234 -- BUG 168: with-template-type templates a def-grid-function
+;;;; See tests/spec/234-sort/sort.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %168-head-name (form)
+  "The upper-case name of FORM's head symbol, or NIL when FORM is not a list headed by a symbol."
+  (and (consp form) (symbolp (car form)) (symbol-name (car form))))
+
+(defparameter *168-templatable-heads*
+  '("DEF-FUNCTION" "DEF-GRID-FUNCTION" "DEF-KERNEL" "DEF-KERNEL-EXACT" "DEF-STRUCT" "DEF-RECORD" "DEF-TYPE")
+  "BUG 168.  The forms with-template-type can template.  Anything else in its body was silently dropped
+   before endeavour 234; now it is an error naming the form.")
+
+(defun %168-grid-function-as-def-function (form)
+  "BUG 168.  (def-grid-function NAME PARAMS decls... body...) as the def-function it expands to --
+   the same shape def-grid-function's own macro produces (src/macros.lisp): the declarations, then
+   (declare (grid-function)), the body, and a trailing (return).  As a def-function, with-template-type
+   registers it as a template, and a call from a kernel instantiates it lazily like any templated
+   function."
+  (destructuring-bind (head name params &rest body) form
+    (declare (ignore head))
+    (let* ((decls (loop for f in body while (and (consp f) (eq (car f) 'declare)) collect f))
+           (forms (nthcdr (length decls) body)))
+      `(def-function ,name ,params ,@decls (declare (grid-function)) ,@forms (return)))))
+
+(defun %168-templatable-body (body)
+  "BUG 168 (endeavour 234).  BODY of a with-template-type, ready to template: each def-grid-function
+   rewritten as the def-function it expands to (%168-grid-function-as-def-function), and a form
+   with-template-type cannot template an error naming it (it used to vanish without a word).  Returns the
+   new body (its declare first, when it has one) and the grid functions' names, in order."
+  (let* ((declare-form (when (and (consp (first body)) (eq (car (first body)) 'declare)) (first body)))
          (real-body (if declare-form (rest body) body))
-         (constraints (when declare-form (rest declare-form))))
+         (grid-names '())
+         (new-body
+           (loop for form in real-body
+                 for head = (%168-head-name form)
+                 collect (cond
+                           ((null head)
+                            (error 'crisp-compiler-error
+                                   :message (format nil "with-template-type cannot template ~s: its body holds definitions (~{~(~a~)~^, ~})" form *168-templatable-heads*)))
+                           ((string= head "DEF-GRID-FUNCTION")
+                            (log:debug "168: templating grid function ~a" (second form))
+                            (push (second form) grid-names)
+                            (%168-grid-function-as-def-function form))
+                           ((member head *168-templatable-heads* :test #'string=) form)
+                           (t
+                            (error 'crisp-compiler-error
+                                   :message (format nil "with-template-type cannot template a ~(~a~) form (~(~a~)).  It templates ~{~(~a~)~^, ~}"
+                                                    head (if (consp (cdr form)) (second form) "") *168-templatable-heads*)))))))
+    (values (append (when declare-form (list declare-form)) new-body)
+            (reverse grid-names))))
 
-    `(progn
-      ,@(loop for form in real-body
-                append
-                (cond
-                 ;; Case 1: def-function
-                 ((and (listp form) (eq (first form) 'def-function))
-                   (let ((name (second form))
-                         (fn-body (cdddr form)))
-                     ;; Extract signature from function body if present
-                     (let* ((sig-decl (find-if (lambda (f) (and (listp f) (eq (car f) 'declare))) fn-body))
-                            (signature (when sig-decl
-                                             (let ((raw (second sig-decl))) ;; (return-type <type>) or (function <spec>)
-                                               (cond
-                                                ;; Case 1: (declare (return-type ...)) -> old style
-                                                ((eq (first raw) 'return-type)
-                                                  `(function (=> ,(second raw))))
-                                                ;; Case 2: (declare (function ...)) or (declare #'...)
-                                                ((member (first raw) '(function common-lisp:function))
-                                                  ;; raw is (function (args... => ret))
-                                                  ;; We need to clean the args list (remove &out, &key, names if mixed?)
-                                                  ;; Assuming signature specs are types only or keywords.
-                                                  (let* ((inner (second raw))
-                                                         (arrow-pos (position '=> inner))
-                                                         (args (subseq inner 0 (or arrow-pos (length inner))))
-                                                         (clean-args (remove-if (lambda (x)
-                                                                                  (and (symbolp x)
-                                                                                       (member (symbol-name x) '("&OUT" "&KEY" "&OPTIONAL" "&REST") :test #'string-equal)))
-                                                                         args))
-                                                         (ret (when arrow-pos (nth (1+ arrow-pos) inner))))
-                                                    `(function (,@clean-args => ,ret)))))))))
-                       (list
-                        `(eval-when (:compile-toplevel :load-toplevel :execute)
-                           (register-template ',name ',params ',constraints ',form ',signature))
+(defun %168-mark-grid-functions (grid-names expansion)
+  "BUG 168 (endeavour 234).  EXPANSION (a with-template-type's), preceded by the forms that mark each of
+   GRID-NAMES a grid function."
+  `(progn
+     ,@(loop for name in grid-names
+             collect `(eval-when (:compile-toplevel :load-toplevel :execute)
+                        (setf (gethash ',name *grid-functions*) t)))
+     ,expansion))
 
-                        `(eval-when (:compile-toplevel :load-toplevel :execute)
-                           (defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
+(defmacro with-template-type (params &body body)
+  "Defines templates for the enclosed forms.
+   BUG 168 (endeavour 234): a def-grid-function is templated as the def-function it expands to, and
+   marked a grid function; a form with-template-type cannot template is an error naming it."
+  ;; 0. BUG 168 (endeavour 234): def-grid-function -> def-function; an untemplatable form is an error
+  (multiple-value-bind (body grid-names) (%168-templatable-body body)
+    (%168-mark-grid-functions
+     grid-names
+      ;; 1. Parse constraints from the body (if any)
+      (let* ((declare-form (when (and (listp (first body)) (eq (first (first body)) 'declare))
+                                 (first body)))
+             (real-body (if declare-form (rest body) body))
+             (constraints (when declare-form (rest declare-form))))
+
+        `(progn
+          ,@(loop for form in real-body
+                    append
+                    (cond
+                     ;; Case 1: def-function
+                     ((and (listp form) (eq (first form) 'def-function))
+                       (let ((name (second form))
+                             (fn-body (cdddr form)))
+                         ;; Extract signature from function body if present
+                         (let* ((sig-decl (find-if (lambda (f) (and (listp f) (eq (car f) 'declare))) fn-body))
+                                (signature (when sig-decl
+                                                 (let ((raw (second sig-decl))) ;; (return-type <type>) or (function <spec>)
+                                                   (cond
+                                                    ;; Case 1: (declare (return-type ...)) -> old style
+                                                    ((eq (first raw) 'return-type)
+                                                      `(function (=> ,(second raw))))
+                                                    ;; Case 2: (declare (function ...)) or (declare #'...)
+                                                    ((member (first raw) '(function common-lisp:function))
+                                                      ;; raw is (function (args... => ret))
+                                                      ;; We need to clean the args list (remove &out, &key, names if mixed?)
+                                                      ;; Assuming signature specs are types only or keywords.
+                                                      (let* ((inner (second raw))
+                                                             (arrow-pos (position '=> inner))
+                                                             (args (subseq inner 0 (or arrow-pos (length inner))))
+                                                             (clean-args (remove-if (lambda (x)
+                                                                                      (and (symbolp x)
+                                                                                           (member (symbol-name x) '("&OUT" "&KEY" "&OPTIONAL" "&REST") :test #'string-equal)))
+                                                                             args))
+                                                             (ret (when arrow-pos (nth (1+ arrow-pos) inner))))
+                                                        `(function (,@clean-args => ,ret)))))))))
+                           (list
+                            `(eval-when (:compile-toplevel :load-toplevel :execute)
+                               (register-template ',name ',params ',constraints ',form ',signature))
+
+                            `(eval-when (:compile-toplevel :load-toplevel :execute)
+                               (defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
+                                 (let* ((arity ,(length params))
+                                        (provided (length args)))
+                                   (if (= provided arity)
+                                       `(template-instantiation ,(instantiate-template ',name args))
+                                       (error "Template instantiation for ~a expects ~a type arguments, got ~a." ',name arity provided)))))
+
+                            ;; Define the type helper macro: (NAME-type ...)
+                            `(defmacro ,(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
+                               `(get-template-signature ',',name ',concrete-types))
+
+                            `(eval-when (:compile-toplevel :load-toplevel :execute)
+                               (export ',(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (symbol-package ',name)))))))
+
+                     ;; Case 2: def-kernel
+                     ((and (listp form) (member (first form) '(def-kernel def-kernel-exact)))
+                       (let ((name (second form)))
+                         (list
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (register-template ',name ',params ',constraints ',form nil))
+
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
+                               (let* ((arity ,(length params))
+                                      (provided (length args)))
+                                 (cond
+                                  ((= provided arity)
+                                    `(template-instantiation ,(instantiate-template ',name args)))
+                                  ((= provided (1+ arity))
+                                    (let ((types (subseq args 0 arity))
+                                          (override (nth arity args)))
+                                      `(template-instantiation ,(instantiate-template ',name types override))))
+                                  (t
+                                    (error "Template instantiation for ~a expects ~a type arguments (plus optional name), got ~a." ',name arity provided))))))
+
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (export ',(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (symbol-package ',name))))))
+
+                     ;; Case 3: def-struct
+                     ((and (listp form) (member (first form) '(def-struct def-record)))
+                       (let* ((name (second form))
+                              (members (cddr form))
+                              ;; Parse (x type) (y type) -> (type type => name)
+                              ;; Filter out (brand ...) forms
+                              (data-members (remove-if (lambda (m) (and (consp m) (string-equal (symbol-name (car m)) "BRAND"))) members))
+                              (member-types (mapcar #'second data-members))
+                              (param-names (mapcar #'first data-members))
+                              (signature `(function (,@member-types => ,name))))
+                         (list
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (register-template ',name ',params ',constraints ',form ',signature))
+
+                          ;; 1. Generate normal generic constructor GEN-POINT(T U)(x y) wrapper -> make-point_float_float
+                          `(defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
                              (let* ((arity ,(length params))
-                                    (provided (length args)))
-                               (if (= provided arity)
-                                   `(template-instantiation ,(instantiate-template ',name args))
-                                   (error "Template instantiation for ~a expects ~a type arguments, got ~a." ',name arity provided)))))
+                                    (concrete-types (subseq args 0 arity))
+                                    (ctor-args (subseq args arity))
+                                    (ordered-ctor-args (crisp.compiler::reorder-template-args-from-keywords ctor-args ',param-names)))
+                               (list* 'make-structure-template-instance
+                                 ',name
+                                 (list 'quote concrete-types)
+                                 ordered-ctor-args)))
 
-                        ;; Define the type helper macro: (NAME-type ...)
-                        `(defmacro ,(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
-                           `(get-template-signature ',',name ',concrete-types))
+                          ;; 2. Generate Type Helper GEN-POINT-TYPE(T U) => POINT_FLOAT_FLOAT
+                          `(defmacro ,(intern (format nil "GEN-~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
+                             `(template-instantiation ,(instantiate-template ',name concrete-types)))
 
-                        `(eval-when (:compile-toplevel :load-toplevel :execute)
-                           (export ',(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (symbol-package ',name)))))))
+                          ;; 3. Generate generic constructor alias MAKE-POINT -> MAKE-POINT%DISPATCH
+                          `(defmacro ,(intern (format nil "MAKE-~a" name) (or (symbol-package name) *package*)) (&rest args)
+                             (let ((ordered (crisp.compiler::reorder-template-args-from-keywords args ',param-names)))
+                               (cons ',(intern (format nil "MAKE-~a%DISPATCH" name) (or (symbol-package name) *package*)) ordered)))
 
-                 ;; Case 2: def-kernel
-                 ((and (listp form) (member (first form) '(def-kernel def-kernel-exact)))
-                   (let ((name (second form)))
-                     (list
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (register-template ',name ',params ',constraints ',form nil))
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (export ',(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (symbol-package ',name)))
 
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
-                           (let* ((arity ,(length params))
-                                  (provided (length args)))
-                             (cond
-                              ((= provided arity)
-                                `(template-instantiation ,(instantiate-template ',name args)))
-                              ((= provided (1+ arity))
-                                (let ((types (subseq args 0 arity))
-                                      (override (nth arity args)))
-                                  `(template-instantiation ,(instantiate-template ',name types override))))
-                              (t
-                                (error "Template instantiation for ~a expects ~a type arguments (plus optional name), got ~a." ',name arity provided))))))
+                          ;; Define the type helper macro: (NAME-type ...)
+                          ;; For structs, this returns the Mangled Name.
+                          `(defmacro ,(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
+                             (let ((mangled (intern (format nil "~a_~{~a~^_~}" ',name concrete-types) (or (symbol-package ',name) *package*))))
+                               `',mangled))
 
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (export ',(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (symbol-package ',name))))))
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (export ',(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (symbol-package ',name))))))
 
-                 ;; Case 3: def-struct
-                 ((and (listp form) (member (first form) '(def-struct def-record)))
-                   (let* ((name (second form))
-                          (members (cddr form))
-                          ;; Parse (x type) (y type) -> (type type => name)
-                          ;; Filter out (brand ...) forms
-                          (data-members (remove-if (lambda (m) (and (consp m) (string-equal (symbol-name (car m)) "BRAND"))) members))
-                          (member-types (mapcar #'second data-members))
-                          (param-names (mapcar #'first data-members))
-                          (signature `(function (,@member-types => ,name))))
-                     (list
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (register-template ',name ',params ',constraints ',form ',signature))
-
-                      ;; 1. Generate normal generic constructor GEN-POINT(T U)(x y) wrapper -> make-point_float_float
-                      `(defmacro ,(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (&rest args)
-                         (let* ((arity ,(length params))
-                                (concrete-types (subseq args 0 arity))
-                                (ctor-args (subseq args arity))
-                                (ordered-ctor-args (crisp.compiler::reorder-template-args-from-keywords ctor-args ',param-names)))
-                           (list* 'make-structure-template-instance
-                             ',name
-                             (list 'quote concrete-types)
-                             ordered-ctor-args)))
-
-                      ;; 2. Generate Type Helper GEN-POINT-TYPE(T U) => POINT_FLOAT_FLOAT
-                      `(defmacro ,(intern (format nil "GEN-~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
-                         `(template-instantiation ,(instantiate-template ',name concrete-types)))
-
-                      ;; 3. Generate generic constructor alias MAKE-POINT -> MAKE-POINT%DISPATCH
-                      `(defmacro ,(intern (format nil "MAKE-~a" name) (or (symbol-package name) *package*)) (&rest args)
-                         (let ((ordered (crisp.compiler::reorder-template-args-from-keywords args ',param-names)))
-                           (cons ',(intern (format nil "MAKE-~a%DISPATCH" name) (or (symbol-package name) *package*)) ordered)))
-
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (export ',(intern (format nil "GEN-~a" name) (or (symbol-package name) *package*)) (symbol-package ',name)))
-
-                      ;; Define the type helper macro: (NAME-type ...)
-                      ;; For structs, this returns the Mangled Name.
-                      `(defmacro ,(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (&rest concrete-types)
-                         (let ((mangled (intern (format nil "~a_~{~a~^_~}" ',name concrete-types) (or (symbol-package ',name) *package*))))
-                           `',mangled))
-
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (export ',(intern (format nil "~a-TYPE" name) (or (symbol-package name) *package*)) (symbol-package ',name))))))
-
-                 ;; Case 4: def-type
-                 ((and (listp form) (eq (first form) 'def-type))
-                   (let* ((raw-name (second form))
-                          (name (if (consp raw-name) (first raw-name) raw-name))
-                          (type-spec (third form)))
-                     (list
-                      `(eval-when (:compile-toplevel :load-toplevel :execute)
-                         (setf (gethash ',name crisp.compiler::*crisp-template-aliases*)
-                           (cons ',params ',type-spec)))))))))))
+                     ;; Case 4: def-type
+                     ((and (listp form) (eq (first form) 'def-type))
+                       (let* ((raw-name (second form))
+                              (name (if (consp raw-name) (first raw-name) raw-name))
+                              (type-spec (third form)))
+                         (list
+                          `(eval-when (:compile-toplevel :load-toplevel :execute)
+                             (setf (gethash ',name crisp.compiler::*crisp-template-aliases*)
+                               (cons ',params ',type-spec)))))))))))))
 
 
 
@@ -243,25 +311,47 @@
 
 
 
-(defun %soa-canonical-template-sig (sig)
+(defun %canonical-template-sig (sig)
   "Endeavour 222: a template signature type (soa-vector S :address-space A :align L) in its
    canonical positional form (soa-vector S A L) -- the shape an unmangled soa-vector argument type
-   has, so match-template-arg can infer S.  Any other SIG is returned unchanged."
-  (if (and (consp sig) (symbolp (first sig))
-           (string-equal (symbol-name (first sig)) "SOA-VECTOR")
-           (some #'keywordp (cddr sig)))
-      (let ((canon (ignore-errors (%expand-soa-vector-type-specifier (second sig) (cddr sig) sig))))
-        (if canon
-            (progn (log:debug "222: template signature ~s matched as ~s" sig canon) canon)
-            sig))
-      sig))
+   has, so match-template-arg can infer S.
+   Endeavour 234: likewise a (vector T ...), (matrix T ...) or (tensor T N ...) written WITH keyword
+   properties is matched in its canonical (tensor T RANK ADDR ALIGN LAYOUT) form -- the form a storage
+   handle argument's type has -- so T is inferred from a shared or global vector.  The bare (vector T)
+   is left alone: its canonical form has NIL slots that no concrete argument matches (it is used with an
+   explicit gen-).  And a MANGLED storage-handle symbol (TENSOR_FLOAT_1_LOCAL_COMPACT_LAST -- what an
+   implicit template's signature holds for an inline spec) is matched as its unmangled list.  Any other
+   SIG is returned unchanged."
+  (cond
+    ((and (consp sig) (symbolp (first sig))
+          (string-equal (symbol-name (first sig)) "SOA-VECTOR")
+          (some #'keywordp (cddr sig)))
+     (let ((canon (ignore-errors (%expand-soa-vector-type-specifier (second sig) (cddr sig) sig))))
+       (if canon
+           (progn (log:debug "222: template signature ~s matched as ~s" sig canon) canon)
+           sig)))
+    ((and (consp sig) (symbolp (first sig))
+          (member (symbol-name (first sig)) '("VECTOR" "MATRIX" "TENSOR") :test #'string-equal)
+          (some #'keywordp (cddr sig)))
+     (let ((canon (ignore-errors (canonicalize-type-specifier sig))))
+       (if (and canon (consp canon))
+           (progn (log:debug "234: template signature ~s matched as ~s" sig canon) canon)
+           sig)))
+    ((and (symbolp sig) sig (not (keywordp sig))
+          (let ((n (symbol-name sig))) (and (> (length n) 7) (string-equal "TENSOR_" n :end2 7))))
+     (let ((unmangled (ignore-errors (unmangle-template-struct-name sig))))
+       (if (and (consp unmangled) (symbolp (first unmangled))
+                (string-equal (symbol-name (first unmangled)) "TENSOR"))
+           (progn (log:debug "234: mangled template signature ~s matched as ~s" sig unmangled) unmangled)
+           sig)))
+    (t sig)))
 
 (defun match-template-arg (raw-sig-type arg-type inference-map template-params)
   "Recursively matches sig-type against arg-type, updating inference-map.
    FIX: Resolves type aliases (e.g., FC-INT -> (FAKE-CELL INT ...)) before matching
    list structures, so def-type aliases work with template inference.
    Endeavour 222: a soa-vector signature is matched in its canonical positional form."
-  (let ((sig-type (normalize-template-sig-type (%soa-canonical-template-sig raw-sig-type))))
+  (let ((sig-type (normalize-template-sig-type (%canonical-template-sig raw-sig-type))))
     (cond
      ;; 1. Template Parameter (e.g. T)
      ((member sig-type template-params)
@@ -470,64 +560,76 @@
 (defun instantiate-template (name-or-tmpl concrete-types &optional override-name)
   "Generates the specialized code for a template. 
    name-or-tmpl can be a symbol (name) or a template-data struct.
-   override-name: If provided (string or symbol), renames the generated function/kernel."
-  (let* ((tmpl (if (template-data-p name-or-tmpl)
-                   name-or-tmpl
-                   ;; Legacy lookup by name + arity
-                   (let ((templates (gethash name-or-tmpl *template-registry*)))
-                     (unless templates (error "No template found for ~a" name-or-tmpl))
-                     (find-if (lambda (t-data)
-                                ;; Arity check is fuzzy with defaults, so we pick the one with *enough* params?
-                                ;; For backwards compat, exact match on PARAMS length is safest for overloading by arity.
-                                (= (length (template-data-parameters t-data))
-                                  (length concrete-types)))
-                         templates)
-                     ;; Fallback: If no exact arity match, pick the first one and let parameter parsing handle defaults/errors?
-                     (or (first templates)
-                         (error "No template registry entry for ~a" name-or-tmpl)))))
-         (name (if tmpl (template-data-name tmpl) name-or-tmpl)))
+   override-name: If provided (string or symbol), renames the generated function/kernel.
+   Endeavour 234: each top-level form of the result is tagged with its TEMPLATE-DATA in
+   *234-form-template*, so Pass 2 can replay the template's scratch counter range when it compiles it."
+  (let ((code (progn
+      (let* ((tmpl (if (template-data-p name-or-tmpl)
+                       name-or-tmpl
+                       ;; Legacy lookup by name + arity
+                       (let ((templates (gethash name-or-tmpl *template-registry*)))
+                         (unless templates (error "No template found for ~a" name-or-tmpl))
+                         (find-if (lambda (t-data)
+                                    ;; Arity check is fuzzy with defaults, so we pick the one with *enough* params?
+                                    ;; For backwards compat, exact match on PARAMS length is safest for overloading by arity.
+                                    (= (length (template-data-parameters t-data))
+                                      (length concrete-types)))
+                             templates)
+                         ;; Fallback: If no exact arity match, pick the first one and let parameter parsing handle defaults/errors?
+                         (or (first templates)
+                             (error "No template registry entry for ~a" name-or-tmpl)))))
+             (name (if tmpl (template-data-name tmpl) name-or-tmpl)))
 
-    (unless tmpl
-      (error "No template for ~a matches the provided type arguments: ~a" name concrete-types))
+        (unless tmpl
+          (error "No template for ~a matches the provided type arguments: ~a" name concrete-types))
 
-    ;; Instantiate with Parameters, Defaults, and Type Checking
-    (let* ((raw-params (template-data-parameters tmpl))
-           (parsed-params (mapcar #'crisp.compiler::parse-template-parameter-spec raw-params))
-           (final-substitutions '()))
+        ;; Instantiate with Parameters, Defaults, and Type Checking
+        (let* ((raw-params (template-data-parameters tmpl))
+               (parsed-params (mapcar #'crisp.compiler::parse-template-parameter-spec raw-params))
+               (final-substitutions '()))
 
-      ;; Validate Argument Count (Too many?)
-      (when (> (length concrete-types) (length parsed-params))
-            (error "Too many type arguments for template ~a. Expected max ~a, got ~a: ~a"
-              name (length parsed-params) (length concrete-types) concrete-types))
+          ;; Validate Argument Count (Too many?)
+          (when (> (length concrete-types) (length parsed-params))
+                (error "Too many type arguments for template ~a. Expected max ~a, got ~a: ~a"
+                  name (length parsed-params) (length concrete-types) concrete-types))
 
-      ;; Process Parameters
-      (loop for (p-name p-type p-default) in parsed-params
-            for i from 0
-            for arg = (if (< i (length concrete-types))
-                          (nth i concrete-types)
-                          (if p-default
-                              p-default
-                              (error "Missing required type argument for template parameter ~a (index ~d)" p-name i)))
-            do
-              (log:debug "TEMPLATE CHECK: ~a arg=~a type=~a default=~a" p-name arg p-type p-default)
-              (unless (eq p-type 'T)
-                (log:debug "  Typep Result: ~a" (typep arg p-type)))
+          ;; Process Parameters
+          (loop for (p-name p-type p-default) in parsed-params
+                for i from 0
+                for arg = (if (< i (length concrete-types))
+                              (nth i concrete-types)
+                              (if p-default
+                                  p-default
+                                  (error "Missing required type argument for template parameter ~a (index ~d)" p-name i)))
+                do
+                  (log:debug "TEMPLATE CHECK: ~a arg=~a type=~a default=~a" p-name arg p-type p-default)
+                  (unless (eq p-type 'T)
+                    (log:debug "  Typep Result: ~a" (typep arg p-type)))
 
-              (crisp.compiler::validate-template-arg arg p-type p-name)
-              (push (cons p-name arg) final-substitutions))
+                  (crisp.compiler::validate-template-arg arg p-type p-name)
+                  (push (cons p-name arg) final-substitutions))
 
-      (setf final-substitutions (nreverse final-substitutions))
+          (setf final-substitutions (nreverse final-substitutions))
 
-      ;; Augment substitutions with template aliases
-      ;; (Fixed: Do not aggressively substitute aliases here. Let canonicalize-type-specifier handle them.)
+          ;; Augment substitutions with template aliases
+          ;; (Fixed: Do not aggressively substitute aliases here. Let canonicalize-type-specifier handle them.)
 
-      ;; Check if it's a struct template by inspecting the body
-      (let* ((body (template-data-body tmpl))
-             (is-struct (and (listp body) (member (first body) '(def-struct def-record)))))
+          ;; Check if it's a struct template by inspecting the body
+          (let* ((body (template-data-body tmpl))
+                 (is-struct (and (listp body) (member (first body) '(def-struct def-record)))))
 
-        (if is-struct
-            (%instantiate-structure-template name body final-substitutions concrete-types)
-            (%instantiate-callable-template name body final-substitutions override-name))))))
+            (if is-struct
+                (%instantiate-structure-template name body final-substitutions concrete-types)
+                (%instantiate-callable-template name body final-substitutions override-name)))))))
+        (tmpl (if (template-data-p name-or-tmpl)
+                  name-or-tmpl
+                  (let ((ts (gethash name-or-tmpl *template-registry*)))
+                    (and ts (null (cdr ts)) (first ts))))))
+    (when (and tmpl (consp code))
+      (dolist (form (if (eq (car code) 'progn) (cdr code) (list code)))
+        (when (consp form)
+          (setf (gethash form *234-form-template*) tmpl))))
+    code))
 
 
 (defun %instantiate-structure-template (name body substitutions concrete-types)

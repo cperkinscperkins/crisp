@@ -604,10 +604,19 @@
    stale entry); read by %apply-cache-hints-to-ll.")
 
 ;; src/codegen.lisp
+(defun %171-check-kernel-name (name)
+  "BUG 171 (endeavour 234).  A KERNEL's name is host-visible -- the .metacrisp, both hoisters, the C API
+   and crisp_gpu look the entry point up by it -- so it is not escaped like a function's: a kernel name
+   with punctuation other than - and ~ is refused, naming it, on every target."
+  (let ((s (symbol-name name)))
+    (unless (every (lambda (c) (or (alphanumericp c) (member c '(#\- #\~ #\_)))) s)
+      (error 'crisp-compiler-error
+             :message (format nil "Kernel name ~(~a~) has the character ~s, which a kernel name cannot have: the host looks kernels up by name.  Use letters, digits, - and _ (a def-function or def-grid-function may use any Lisp name)"
+                              s (find-if-not (lambda (c) (or (alphanumericp c) (member c '(#\- #\~ #\_)))) s))))))
+
 (defun %kernel-llvm-name (semantic-function)
   "Endeavour 192.  The LLVM function name generate-function-prototype gives an ENTRY POINT."
-  (substitute #\_ #\~ (substitute #\_ #\- (string-downcase
-                                            (symbol-name (semantic-function-name semantic-function))))))
+  (%171-llvm-symbol-name (symbol-name (semantic-function-name semantic-function))))
 
 ;; src/codegen.lisp
 (defun %compute-kernel-cache-hints (semantic-function &optional module)
@@ -825,7 +834,9 @@
                            (let ((param-type-specs (mapcar #'semantic-param-type (semantic-function-param-list semantic-function))))
                              (format nil "~a~{_~a~}" base-name (mapcar #'mangle-type-spec param-type-specs)))))
 
-         (fn-name (substitute #\_ #\~ (substitute #\_ #\- (string-downcase mangled-name))))
+         (fn-name (progn
+                    (when is-entry-point (%171-check-kernel-name base-name))
+                    (%171-llvm-symbol-name mangled-name)))
          (fn-loc (semantic-function-source-location semantic-function))
          (param-nodes (semantic-function-param-list semantic-function))
          (fn-type (create-llvm-function-type module return-types param-nodes is-entry-point fn-name)))
@@ -2497,7 +2508,11 @@
 (defun %185-divmod-helper (module mode type-name two-values-p)
   "The internal helper function computing integer division MODE on TYPE-NAME, returning the
    quotient, or {quotient, remainder} when TWO-VALUES-P.  Created on first use in MODULE:
-   internal linkage, noinline, SPIR_FUNC on SPIR-V.  Its body is %185-int-divmod."
+   internal linkage, SPIR_FUNC on SPIR-V, inlinable on every backend.  Its body is %185-int-divmod.
+   BUG 120 (2026-12-31): no longer noinline on SPIR-V -- the BMG miscompile it worked around does not
+   reproduce on Intel driver 32.0.101.9261, and as a stack call it cost every BMG integer division.
+   Nor on PTX (same day, H100 A/B): the 185 integer-division specs pass inlined, and a floor / round
+   division micro-benchmark ran 887 -> 713 us (-20%)."
   (let* ((name (format nil "__crisp_idiv_~(~a~)_~(~a~)~:[~;_qr~]" mode type-name two-values-p))
          (existing (crisp.llvm-bindings::llvm-get-named-function module name)))
     (if (not (cffi:null-pointer-p existing))
@@ -2509,13 +2524,9 @@
                            (cffi:mem-aref ptypes :pointer 1) ity)
                      (crisp.llvm-bindings::llvm-add-function
                       module name (crisp.llvm-bindings::llvm-function-type ret-type ptypes 2 nil))))
-               (ctx (llvm-get-module-context module))
-               (kind (crisp.llvm-bindings::llvm-get-enum-attribute-kind-for-name "noinline" 8))
                (tmp (llvm-create-builder)))
-          (log:debug "%185-divmod-helper: creating ~a" name)
+          (log:debug "%185-divmod-helper: creating ~a (inlinable, backend ~a)" name *target-backend*)
           (crisp.llvm-bindings::llvm-set-linkage fn 8)                 ; LLVMInternalLinkage
-          (llvm-add-attribute-at-index fn +llvm-attribute-function-index+
-                                       (crisp.llvm-bindings::llvm-create-enum-attribute ctx kind 0))
           (when (eq *target-backend* :spirv)
             (llvm-set-function-call-conv fn 75))                      ; SPIR_FUNC
           (unwind-protect
@@ -2658,7 +2669,10 @@
    body built by BODY-FN, called as (BODY-FN helper-builder param-values) and returning the value to ret.
    SPIR_FUNC on SPIR-V; the call site gets the callee's CC.
 
-   Endeavour 200 (BUG 138): the helper is noinline ON SPIR-V ONLY.  The noinline exists for the BMG,
+   BUG 120 (2026-12-31): no longer noinline on ANY backend.  The BMG miscompiles that made the helper
+   noinline do not reproduce on Intel driver 32.0.101.9261 (Arc B580), and the noinline made every shift /
+   popcount an IGC stack call (the 234 radix sort ran 20-39% slower for it).  History:
+   Endeavour 200 (BUG 138): the helper was noinline ON SPIR-V ONLY.  The noinline exists for the BMG,
    which failed zeModuleCreate when these bodies were inlined (BUG 120 family).  On PTX it bought nothing
    and cost a call per ash / popcount in the hottest loops -- and kept ptxas from fusing (logand (ash w -8)
    255u) into bfe.u32.  With internal linkage and no noinline, LLVM inlines the helper on PTX."
@@ -2672,14 +2686,9 @@
                  existing
                  (let ((fn (crisp.llvm-bindings::llvm-add-function module name fnty))
                        (tmp (llvm-create-builder)))
-                   (log:debug "%185-helper-call: creating ~a (noinline: ~a)" name (eq *target-backend* :spirv))
+                   (log:debug "%185-helper-call: creating ~a (inlinable, backend ~a)" name *target-backend*)
                    (crisp.llvm-bindings::llvm-set-linkage fn 8)            ; LLVMInternalLinkage
                    (when (eq *target-backend* :spirv)
-                     (llvm-add-attribute-at-index
-                      fn +llvm-attribute-function-index+
-                      (crisp.llvm-bindings::llvm-create-enum-attribute
-                       (llvm-get-module-context module)
-                       (crisp.llvm-bindings::llvm-get-enum-attribute-kind-for-name "noinline" 8) 0))
                      (llvm-set-function-call-conv fn 75))                 ; SPIR_FUNC
                    (unwind-protect
                         (progn
@@ -3379,7 +3388,7 @@
                   foreign-c-name
                   (let ((mangled-name (format nil "~a~{_~a~}" (semantic-call-name node)
                                         (mapcar #'mangle-type-spec param-types))))
-                    (substitute #\_ #\~ (substitute #\_ #\- (string-downcase mangled-name)))))))
+                    (%171-llvm-symbol-name mangled-name)))))
 
         ;; Foreign: pre-declare with the device calling convention so the call's
         ;; propagated CC matches the linked definition.
