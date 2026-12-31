@@ -1,0 +1,97 @@
+{"phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda": "12.4"}
+{"phase": "c9-env", "crisp_gpu": "0.5.1.dev234", "uint32": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "equal", "ok": true}
+{"phase": "c9", "case": "strided x[::2]", "ok": true}
+{"phase": "c9", "case": "offset x[1:]", "ok": true}
+{"phase": "c9", "case": "out=", "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "float32", "data": "uniform", "n": 16777216, "us": 6141.295909881592, "gkeys": 2.7318690136726334, "ok": true}
+{"phase": "c9-time", "contender": "torch.sort", "dtype": "float32", "data": "uniform", "n": 16777216, "us": 1244.7999715805054, "gkeys": 13.477840924673382, "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "float32", "data": "narrow", "n": 16777216, "us": 4742.208003997803, "gkeys": 3.5378490327409464, "ok": true}
+{"phase": "c9-time", "contender": "torch.sort", "dtype": "float32", "data": "narrow", "n": 16777216, "us": 1163.1680130958557, "gkeys": 14.423725387140097, "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "int32", "data": "full", "n": 16777216, "us": 6192.447900772095, "gkeys": 2.709302729524484, "ok": true}
+{"phase": "c9-time", "contender": "torch.sort", "dtype": "int32", "data": "full", "n": 16777216, "us": 1238.368034362793, "gkeys": 13.54784323759841, "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "uint32", "data": "full", "n": 16777216, "us": 6214.544057846069, "gkeys": 2.699669652968057, "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "float32", "data": "uniform", "n": 134217728, "us": 7073.231935501099, "gkeys": 18.97544562710447, "ok": true}
+{"phase": "c9-time", "contender": "torch.sort", "dtype": "float32", "data": "uniform", "n": 134217728, "us": 9240.480422973633, "gkeys": 14.524972929579356, "ok": true}
+{"phase": "c9-time", "contender": "crisp_gpu.torch.sort", "dtype": "float32", "data": "narrow", "n": 134217728, "us": 5776.927947998047, "gkeys": 23.233408691986924, "ok": true}
+{"phase": "c9-time", "contender": "torch.sort", "dtype": "float32", "data": "narrow", "n": 134217728, "us": 8604.048252105713, "gkeys": 15.599369513897393, "ok": true}

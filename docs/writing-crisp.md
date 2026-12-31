@@ -1185,9 +1185,8 @@ y = f(x, w); y.sum().backward()                          # x.grad, w.grad from s
 device-wide radix sort (`crisp_gpu/sort_radix.crisp`, compiled on first use).  It is correct but, today, slow
 from Python: about 0.5 ms of host time a launch (BUG 227), so 9 ms at 2^24 keys where the kernels take 0.65 ms.
 
-Two launcher limits: a kernel whose grid is `(global-size :derive-from X :strategy :strided)` cannot be
-launched from Python yet (BUG 226) -- give it `:set-to` and loop over the work; and every launch costs host
-time (BUG 227), so many small launches are slow.
+One launcher limit: every launch costs host time (BUG 227, endeavour 236), so many small launches are slow.
+`:strategy :strided` grids are sized from the device's occupancy, as the hoisted launchers do.
 
 CUDA only for now: Intel GPUs from Python are a future direction.
 

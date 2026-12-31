@@ -22,6 +22,7 @@ the dynamic shared block (crisp_launch_shared_bytes); its slot takes its offset 
 Thread-block clusters and TMA tensor maps are not launched from here yet.
 """
 import ctypes
+import logging
 import re
 import struct
 
@@ -34,6 +35,7 @@ __all__ = ["CudaModule", "Buffer", "empty", "zeros", "load", "compile", "arch", 
 
 _P, _U, _SZ, _DP = ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_uint64
 _cuda = None
+_log = logging.getLogger(__name__)
 
 # struct formats by slot type, for scalar values
 _PACK = {"char": "b", "uchar": "B", "short": "h", "ushort": "H", "int": "i", "uint": "I",
@@ -41,6 +43,7 @@ _PACK = {"char": "b", "uchar": "B", "short": "h", "ushort": "H", "int": "i", "ui
 
 _CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8
 _CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, _CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR = 75, 76
+_CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT = 16
 _CU_EVENT_DISABLE_TIMING = 2
 _CU_STREAM_LEGACY = 1          # the driver's handle for the legacy default stream (also DLPack's "1")
 
@@ -62,6 +65,7 @@ def _driver():
                            ("cuModuleUnload", [_P]),
                            ("cuModuleGetFunction", [pp, _P, ctypes.c_char_p]),
                            ("cuFuncSetAttribute", [_P, ctypes.c_int, ctypes.c_int]),
+                           ("cuOccupancyMaxActiveBlocksPerMultiprocessor", [ip, _P, ctypes.c_int, _SZ]),
                            ("cuGetErrorString", [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]),
                            ("cuLaunchKernel", [_P, _U, _U, _U, _U, _U, _U, _U, _P, pp, pp]),
                            ("cuMemAlloc_v2", [dp, _SZ]),
@@ -327,6 +331,7 @@ class CudaModule:
             _cu(cuda.cuModuleGetFunction(ctypes.byref(fn), self._handle, k.name.encode()),
                 f"cuModuleGetFunction({k.name})")
             self._fns[k.name] = fn
+        self._resident = {}      # (kernel name, threads, shared bytes) -> resident groups (BUG 226)
 
     def kernel(self, name):
         return self.module.kernel(name)
@@ -346,6 +351,28 @@ class CudaModule:
         _cu(cuda.cuMemsetD8Async(p.value, 0, max(1, nbytes), _P(handle or None)), "cuMemsetD8Async")
         keep.append(lambda: _cu(cuda.cuMemFreeAsync(p.value, _P(handle or None)), "cuMemFreeAsync"))
         return p.value
+
+    def _resident_groups(self, k, threads, shared):
+        """How many workgroups of kernel K (THREADS each, SHARED bytes of dynamic shared memory) can be
+        resident on the device at once: blocks per SM at full occupancy x the SM count -- the number
+        the CUDA hoist's launcher passes for a :strategy :strided grid (BUG 226; crisp.h,
+        crisp_launch_set_resident_groups).  Cached per (kernel, threads, shared)."""
+        key = (k.name, threads, shared)
+        if key not in self._resident:
+            cuda = _driver()
+            per_sm, sms = ctypes.c_int(), ctypes.c_int()
+            _cu(cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor(ctypes.byref(per_sm), self._fns[k.name],
+                                                                 threads, shared),
+                f"cuOccupancyMaxActiveBlocksPerMultiprocessor({k.name})")
+            _cu(cuda.cuDeviceGetAttribute(ctypes.byref(sms), _CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
+                                          self.device_index), "cuDeviceGetAttribute(MULTIPROCESSOR_COUNT)")
+            if per_sm.value < 1:
+                raise RuntimeError(f"{k.name}: no workgroup of {threads} threads with {shared} B of shared "
+                                   f"memory fits on an SM of cuda:{self.device_index}")
+            self._resident[key] = per_sm.value * sms.value
+            _log.debug("%s: %d resident groups (%d per SM x %d SMs; %d threads, %d B shared)",
+                       k.name, self._resident[key], per_sm.value, sms.value, threads, shared)
+        return self._resident[key]
 
     def _bind_tensor(self, k, p, v, handle):
         """V (any DLPack array) read and checked for tensor parameter P: returns a crisp_gpu._dlpack.Array."""
@@ -425,7 +452,27 @@ class CudaModule:
                                               "crisp_gpu.cuda launches tensors and scalars")
             st = lib.crisp_launch_compute(L)
             if st != _capi.OK:
-                raise RuntimeError(f"{k.name}: launch: {lib.crisp_launch_message(L).decode()}")
+                # BUG 226: a :strategy :strided grid is sized by occupancy, and occupancy needs the
+                # launch's shared bytes, known only after a compute.  So: compute once with a
+                # provisional resident count, ask CUDA how many such groups fit, compute again.
+                # Resident groups are read only on the :strided path (crisp.c), so any other
+                # failure fails the provisional compute too and is reported with its first message.
+                first = lib.crisp_launch_message(L).decode()
+                lib.crisp_launch_set_resident_groups(L, 1)
+                if lib.crisp_launch_compute(L) != _capi.OK:
+                    raise RuntimeError(f"{k.name}: launch: {first}")
+                shared = lib.crisp_launch_shared_bytes(L)
+                threads = 1
+                for a in range(3):
+                    threads *= max(1, lib.crisp_launch_local_size(L, a))
+                if shared > 48 * 1024:   # the occupancy query counts the opt-in as well
+                    _cu(_driver().cuFuncSetAttribute(self._fns[k.name],
+                                                     _CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, shared),
+                        f"cuFuncSetAttribute({k.name}, {shared} B shared)")
+                lib.crisp_launch_set_resident_groups(L, self._resident_groups(k, threads, shared))
+                st = lib.crisp_launch_compute(L)
+                if st != _capi.OK:
+                    raise RuntimeError(f"{k.name}: launch: {lib.crisp_launch_message(L).decode()}")
             if not lib.crisp_launch_declared(L):
                 raise RuntimeError(f"{k.name}: the kernel declares no launch geometry "
                                    "(add a global-size / local-size declaration)")

@@ -113,7 +113,7 @@
 
 (def-kernel sort_minmax (input &out mm)
   (declare #'(fin-vec &out iout-vec => nil)
-           (global-size :set-to 262144)          ; fixed: crisp_gpu does not size :strided grids (BUG 226)
+           (global-size :set-to 262144)          ; a fixed grid, looped over the work
            (local-size  :set-to 256))
   (let ((n  (length~ input))
         (n4 (/ n 4ul))

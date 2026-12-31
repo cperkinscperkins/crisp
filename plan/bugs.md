@@ -5904,7 +5904,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         %hoist-scalar-member-cpp-type spelled a member by its Crisp name: uint (not a C++ type -- the L0 host .cpp did
         not compile), long (32 bits on Windows), bool (a 4-byte int at the ABI).  Now crisp-type-to-cpp-type's spelling.
 
-[ ] 226 crisp_gpu CANNOT LAUNCH A KERNEL WHOSE GRID IS (global-size :derive-from X :strategy :strided).
+[x] 226 FIXED (234, 2026-12-31) -- crisp_gpu CANNOT LAUNCH A KERNEL WHOSE GRID IS (global-size :derive-from X :strategy :strided).
         FOUND 2026-12-31 (234, C9, H100 pod): crisp_gpu.cuda.CudaModule.launch -> crisp_launch_compute fails with
         ":strategy :strided sizes the grid by occupancy: set how many groups can be resident
         (crisp_launch_set_resident_groups)".  The launcher never calls crisp_launch_set_resident_groups, so every
@@ -5915,6 +5915,16 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (cuOccupancyMaxActiveBlocksPerMultiprocessor with the launch's local size and shared bytes) x the SM count,
         and pass it to crisp_launch_set_resident_groups -- what the CUDA hoist's launcher does.  Positive control:
         put_temp_files_here/234/c9/launch_check.py (GPU-free) fails on a :strided kernel today.
+        FIX (python/crisp_gpu/cuda.py, CudaModule.launch): when crisp_launch_compute fails, compute again with a
+        provisional resident count of 1 (resident groups are read only on the :strided path, crisp.c), read the
+        shared bytes, ask cuOccupancyMaxActiveBlocksPerMultiprocessor x the SM count (cached per kernel, threads,
+        shared), set it, compute a third time.  Kernels whose first compute succeeds take today's path unchanged.
+        VERIFIED: GPU-free, the real launch() with a fake libcuda (put_temp_files_here/234/c9/strided_nogpu.py):
+        grids 800 / 400 as the fake's occupancy says; the pre-fix cuda.py FAILS with the message above.  H100: the
+        new Generic.test_strided_grid (tests/api/test_dlpack_cuda.py: the guide's `scale` kernel exactly, and a
+        256-thread one; grid = the driver's occupancy x SMs, smaller than the work, every element checked) FAILS
+        on the pre-fix launcher with the BUG 226 message and passes on the fixed one; the whole suite 19/19 (5
+        skipped: no CuPy / JAX on the image); crisp_gpu.torch.sort 97 rows, all correct.
 
 [ ] 227 crisp_gpu.cuda.launch COSTS ABOUT 0.5 ms OF HOST TIME PER LAUNCH.
         FOUND 2026-12-31 (234, C9, H100 pod): crisp_gpu.torch.sort (about 17 launches) takes 9220 us at 2^24 keys;
@@ -5928,4 +5938,5 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         LIKELY FIX (hypothesis): cache per kernel what does not change between launches (slot sizes / types,
         param -> slot map, the launch object for the same extents), and read a tensor's pointer without a full
         DLPack exchange when the same tensor was checked before.  Measure first: a per-step profile on a pod.
+        PLANNED: endeavour 236 (tests/spec/236-launch-overhead/launch-overhead.md), after the 234 fold.
 

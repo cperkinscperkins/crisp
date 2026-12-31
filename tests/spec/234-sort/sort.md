@@ -18,9 +18,11 @@ Done:
 - Docs: ideal_001 *Sorting* chapter rewritten (quotes the prelude; ✅), chapters regenerated, writing-crisp §22,
   bugs.md, the old 📝 forms removed from the keyword index.
 Done the next day (2026-12-31, with Chris): the BMG ablation and BUG 120 (C11); C9 `crisp_gpu.torch.sort`; C10; the
-PTX divmod A/B (C12).  Two H100 sessions, ~5 pod-minutes (3.5 + 1.7), ~$0.40, both confirmed terminated; the first lost its C9 phase to BUG 226.
+PTX divmod A/B (C12); BUG 226 fixed (C13).  Four H100 sessions, ~9.5 pod-minutes (3.5 + 1.7 + 2.4 + 2.0), ~$0.75, all
+confirmed terminated; the first lost its C9 phase to BUG 226.
 Not done:
-- BUG 227 (crisp_gpu launch overhead) makes `crisp_gpu.torch.sort` slow (9.2 ms at 2^24, kernels 0.65 ms); BUG 226.
+- BUG 227 (crisp_gpu launch overhead) makes `crisp_gpu.torch.sort` slow (9.2 ms at 2^24, kernels 0.65 ms): recorded as
+  endeavour 236 (`tests/spec/236-launch-overhead/launch-overhead.md`), after this fold.
 - The fold (overlay -> src; map below), then reference.md / call-graph / globals / specials regenerated.
 - The full E2E suite: run by CI.  Locally, on the final build: unit (all pass), negative 588/588, and 28 related
   dirs (007-234: templates, AD, reductions, scans, complex / FFT, def-parameter) in normal mode, all passing;
@@ -252,9 +254,14 @@ All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0`
 - C12. (2026-12-31) PTX divmod: the 185 integer-division specs (hoisted for CUDA) pass on the H100 with the helper
   inlined, and a floor / round micro-benchmark ran 887 -> 713 us.  `%185-divmod-helper` is now inlinable on every
   backend (a second overlay copy; fold only the last).
+- C13. (2026-12-31, with Chris) BUG 226 fixed in `python/crisp_gpu/cuda.py` (Python; nothing to fold): a `:strided` grid is
+  sized by occupancy x SMs, as the hoists do.  New metal test `Generic.test_strided_grid` (tests/api/test_dlpack_cuda.py):
+  fails on the pre-fix launcher with BUG 226's message, passes on the fix; suite 19/19 on the H100; sort 97 rows correct.
+  GPU-free check: `put_temp_files_here/234/c9/strided_nogpu.py` (fake libcuda).  sort_minmax keeps its verified fixed grid.
+  The re-run's sort was 6141 us at 2^24 against 9220 on the first pod: same kernels and launch path, so the host CPU
+  sets BUG 227's number (noted in 236's doc).
 - C11. (2026-12-31, with Chris) The BMG ablation (`put_temp_files_here/234/ablate/FINDINGS.md`) found that moving the keys
   through shared memory is only 4-9% of the sort, so a register-held tile was NOT pursued.  Instead it found the BUG 120
   noinline helpers (IGC stack calls).  They were lifted on SPIR-V after the BUG 120 probes and 20 metal dirs
   passed inlined on driver 32.0.101.9261: BMG radix 5587 -> 4043 us (2048), 6327 -> 3898 us (4096).  The minimum
-  driver is stated in INSTALL.md and writing-crisp.md.  The PTX divmod helper stays noinline; measure it on the
-  next H100 run.
+  driver is stated in INSTALL.md and writing-crisp.md.  The PTX divmod helper was measured next: C12.
