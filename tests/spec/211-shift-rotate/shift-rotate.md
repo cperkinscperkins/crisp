@@ -26,7 +26,7 @@ by the pass's digit shift.  A probe with that shift as a literal (diagp_rotk.py,
   `%185-register-math-op-analyzers` (whole-function overlay copy).  The first operand must be a scalar integer
   and fixes the result type.  The count may be any integer type.
 - **Lowering:** `%hw-lower` methods `%211-shift-left` / `-shift-right` / `-rotate-left` / `-rotate-right` ->
-  `%211-lower` -> `%185-helper-call` (`__crisp_<op>_<type>`, noinline on SPIR-V only) -> `%211-shift-rotate-body`.
+  `%211-lower` -> `%185-helper-call` (`__crisp_<op>_<type>`; noinline on SPIR-V until BUG 120 was lifted 2026-12-31) -> `%211-shift-rotate-body`.
   - Shifts: `and (bits-1)`, then `shl` / `lshr` / `ashr`.
   - Rotates: `llvm.fshl` / `llvm.fshr (x, x, n)`.  Their count is already taken modulo the width.
 - **AD:** the four names join the integer-operator list in `%185-math-backward` (whole-function overlay copy,

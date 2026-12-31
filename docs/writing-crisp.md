@@ -671,8 +671,8 @@ says what to do instead.
    `(to-int (get-workgroup-id 0))` so nothing is constant-folded away.
 4. For gradients: `VERIFY-AUTODIFF: input=1.5 atol=1e-3 expect.input=2.0` checks against finite differences.
 5. Known issues live in `plan/bugs.md`; check it when something compiles but computes the wrong thing
-   (BUG 120: some integer operations written inline in a kernel body misbehaved on the BMG; the compiler
-   routes the affected built-ins through helper functions).
+   (BUG 120: on Intel drivers older than 32.0.101.9261, some integer operations inline in a kernel body --
+   integer floor / round division, popcount, shifts -- misbehaved on the BMG.  Use that driver or newer.)
 
 ---
 

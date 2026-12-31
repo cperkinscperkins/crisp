@@ -5,7 +5,8 @@
 > [results/h100-2026-12-31/](sort/results/h100-2026-12-31/results.jsonl) (everything, radix counting by ballots),
 > [results/h100-2026-12-31-atomic-count/](sort/results/h100-2026-12-31-atomic-count/results.jsonl) (the shipped
 > prelude: radix counting by atomics), [results/bmg-2026-12-31/](sort/results/bmg-2026-12-31/results.jsonl) and
-> [results/bmg-2026-12-31-ballot-count/](sort/results/bmg-2026-12-31-ballot-count/results.jsonl).
+> [results/bmg-2026-12-31-ballot-count/](sort/results/bmg-2026-12-31-ballot-count/results.jsonl); after the
+> BUG 120 fix (SPIR-V helpers inlined, same day): [results/bmg-2026-12-31-bug120/](sort/results/bmg-2026-12-31-bug120/results.jsonl).
 
 Two levels, as in the design doc's *Sorting* chapter:
 - **Workgroup level.**  Many independent sorts of TILE keys, one tile per workgroup at a time: the case
@@ -86,15 +87,21 @@ through the scan benchmark's Level Zero fixture on this Windows host (as the sca
 2^24 keys, the best of 160 / 320 / 640 / 1280 workgroups (the group count barely matters).  No vendor
 contender: oneDPL needs the Linux container.
 
-| TILE | Crisp radix, uint (atomic count, shipped) | Crisp radix, uint (ballot count) | Crisp bitonic, float |
-|---|---|---|---|
-| 1024 | 7029 (2.39) | 8846 (1.90) | **5909 (2.84)** |
-| 2048 | **5587 (3.00)** | 7576 (2.21) | 6081 (2.76) |
-| 4096 | **6327 (2.65)** | 9114 (1.84) | 6613 (2.54) |
+| TILE | Crisp radix, uint (shipped: atomic count, helpers inlined) | before BUG 120 (helpers noinline) | ballot count, before BUG 120 | Crisp bitonic, float |
+|---|---|---|---|---|
+| 1024 | **5687 (2.95)** | 7029 (2.39) | 8846 (1.90) | 5917 (2.84) |
+| 2048 | **4043 (4.15)** | 5587 (3.00) | 7576 (2.21) | 6083 (2.76) |
+| 4096 | **3898 (4.30)** | 6327 (2.65) | 9114 (1.84) | 6620 (2.53) |
 
-- **The BMG is about 10x slower than the H100 here** -- far from its memory bandwidth (16M keys are 128 MB of
-  traffic, 0.3 ms at 456 GB/s, against 5.6 ms).  The sort is bound by shared memory, barriers and the
-  subgroup collectives; the 16-lane warps double the rounds per warp.  This is where a register-held tile
-  would pay most.
-- The atomic count is 22-31% faster than counting by ballots; with it radix beats bitonic from 2048 keys,
-  as on the H100.
+- **BUG 120 was the biggest single cost.**  Until 2026-12-31 every shift, popcount and integer floor division
+  on SPIR-V went through a noinline helper (a workaround for a BMG miscompile that no longer reproduces on
+  driver 32.0.101.9261), so each was an IGC stack call, about 8 a key a pass.  Inlining them made radix
+  19-38% faster; radix now beats bitonic at every tile, and 4096 is the best tile, as on the H100.
+- **Where the time goes now** (an ablation, tile 2048, `put_temp_files_here/234/ablate/FINDINGS.md`): the atomic
+  count 26%, the scan of the counters 23%, the counter walk + scatter 19%, the ballots 17%; moving the keys
+  through shared memory is only about 6% (4-9% across tiles), and the global load + store 8%.  So a
+  register-held tile would buy little here; there is no single big lever left.
+- **The BMG is still about 8x slower than the H100** (4043 against 517 us at 2048) -- far from its memory
+  bandwidth (16M keys are 128 MB of traffic, 0.3 ms at 456 GB/s).  The 16-lane warps double the rounds per
+  warp.
+- The atomic count was 22-31% faster than counting by ballots (measured before BUG 120).

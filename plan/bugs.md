@@ -4100,7 +4100,21 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         op-rsqrt-approx exists.  Most map straight onto LLVM intrinsics (llvm.sqrt / fabs / floor / ceil / trunc /
         minnum / maxnum) on both backends; each also needs an AD rule.  Chapter 32/02 now marks sqrt / rsqrt 📝.
 
-[ ] 120 BMG: FOUR INLINE INTEGER floor / round DIVISIONS IN ONE KERNEL RUN AND STORE NOTHING.
+[/] 120 FIXED BY THE DRIVER (234 follow-up, 2026-12-31; overlay, pending fold) -- BMG: FOUR INLINE INTEGER floor / round DIVISIONS IN ONE KERNEL RUN AND STORE NOTHING.
+        FIX 2026-12-31: the workaround is lifted on SPIR-V.  %185-helper-call is noinline on NO backend now, and
+        %185-divmod-helper is noinline on PTX only (src/codegen.lisp, via the overlay).  Evidence, Arc B580 on Intel
+        driver 32.0.101.9261 (dated 2026-11-26): with a twin compiler that inlines both helpers (0 calls in the
+        ocloc ISA), all three failure modes pass on metal: 05c floor/round, 17c popcount lane 0, and 16-ash
+        zeModuleCreate.  The 185 specs + probes run 34/35, the same as the shipped compiler; the one failure is
+        05g-probe-intvec, whose EXPECTATION was wrong (now corrected to 13 18 -13 23).  20 more metal dirs
+        (046 138 139 142 145 146 149 173 175-177 181 200 211 212 225 226 228 230 234) pass, except that the two
+        noinline validators fail as designed; they are now validate-spv-{200,211}-helpers-inlinable.
+        WHY IT MATTERED: on SPIR-V every shift / popcount / integer floor division was an IGC stack call.  The 234
+        workgroup radix sort ran 20-39% slower for it (put_temp_files_here/234/ablate/FINDINGS.md).
+        CAUSE OF THE ORIGINAL FAILURE: still unknown -- the old driver cannot be re-tested, and Crisp has changed
+        since 2026-10.  A driver older than 32.0.101.9261 may still hit it (INSTALL.md / writing-crisp.md say so).
+        PTX divmod noinline: left as is; to be measured on the next H100 run.
+        ORIGINAL REPORT:
 
         FOUND 2026-10-12 (endeavour 185 P0).  Kernel with four (let ((q r (round (+ z 5) (+ z 2)))) ...) stores
         inline: Level Zero reports success, the output buffers keep their initial contents.  The pre-opt IR is
@@ -4396,6 +4410,8 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         only active params are integers.
 
 [x] 138 FIXED (endeavour 200, folded into src/ 2026-10-30) -- ON PTX, ash AND popcount LOWER TO OUT-OF-LINE noinline HELPER CALLS (perf; the BUG 120 workaround is applied to every backend).
+        UPDATE 2026-12-31 (BUG 120): the SPIR-V noinline is lifted too; the spec's SPIR-V validator is now
+        validate-spv-200-helpers-inlinable.
         FIX 2026-10-30: %185-helper-call adds noinline (and SPIR_FUNC) only on SPIR-V; the hypothesis held.  The
         sort_v2 PTX went from 66 call.uni to 0 (even split-nibble inlined).  Suites: unit, E2E 1620/1620, negative
         403/403.  Spec: tests/spec/200-sort-contest/01-ash-popcount-inline-on-ptx-metal.crisp (PTX inline, SPIR-V

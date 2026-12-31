@@ -215,6 +215,10 @@ All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0`
   - `%generate-backward-function-ast` -> return NIL for `*234-no-gradient-functions*`;
   - `generate-backward-walk` -> call `%234-check-sorts-for-backward` first;
   - `scan-for-carriers` -> in single-pass mode, call `%234-sp-prescan-templates` on the body's callees first.
+- **BUG 120 (2026-12-31, follow-up)** -> `src/codegen.lisp`: `%185-helper-call` and `%185-divmod-helper` replaced
+  (the last block of the compiler overlay).  -> `tests/run-specs.lisp`: `%120-dontinline-crisp-helpers`,
+  `%120-check-helpers-inlinable`, `validate-spv-200-helpers-inlinable`, `validate-spv-211-helpers-inlinable`
+  (end of `overlays/spec-runner-overlay.lisp`); delete the two old `validate-spv-*-helpers-noinline`.
 - **Cosmetic at fold:** `%171-check-kernel-name`'s message ends in `.`, and the printer adds another (`..`).
 - **Edited directly:** `src/prelude/sort.crisp` (new), `src/hoist/codegen-base.lisp` (BUG 225),
   `tests/ci-stop.txt`, `docs/ideal_001.md`, `docs/writing-crisp.md`, `plan/bugs.md`; `benchmarks/sort/` (new).
@@ -236,3 +240,9 @@ All in `overlays/crisp-compiler-overlay.lisp`, after the `Endeavour 234, step 0`
   loop; `crisp_gpu.cuda.launch` needs a declared launch geometry, so the upsweep / downsweep / scans must first
   stride over tiles with a fixed grid (as `wg_sort.crisp` does).  A port plus a pod run; next step.
 - C10. Not done: CUB with `begin_bit` / `end_bit` on the narrow data (D6).  The narrow columns of the report say so.
+- C11. (2026-12-31, with Chris) The BMG ablation (`put_temp_files_here/234/ablate/FINDINGS.md`) found that moving the keys
+  through shared memory is only 4-9% of the sort, so a register-held tile was NOT pursued.  Instead it found the BUG 120
+  noinline helpers (IGC stack calls).  They were lifted on SPIR-V after the BUG 120 probes and 20 metal dirs
+  passed inlined on driver 32.0.101.9261: BMG radix 5587 -> 4043 us (2048), 6327 -> 3898 us (4096).  The minimum
+  driver is stated in INSTALL.md and writing-crisp.md.  The PTX divmod helper stays noinline; measure it on the
+  next H100 run.

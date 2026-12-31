@@ -330,6 +330,10 @@ The Crisp compiler can generate C++ "hoisting" code. Crisp supports both LevelZe
 Level Zero
 ----------
 
+**Intel driver:** use Intel GPU driver 32.0.101.9261 or newer (tested on an Arc B580).  Older drivers
+miscompiled some inline integer operations (integer floor / round division, popcount, shifts: BUG 120 in
+`plan/bugs.md`); Crisp no longer works around that.
+
 ```
 # this will compile the kernel to .spv and also output a .c file which can "hoist" it .
 .\bin\crisp-compile.exe --ir-target=spv --hoist=l0 ./tests/spec/029-hoist-l0/01-minimal-kernel.crisp

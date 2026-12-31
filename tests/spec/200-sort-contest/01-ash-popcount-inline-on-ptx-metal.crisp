@@ -1,6 +1,6 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-WITH[--ir-target=ptx] : validate-ptx-200-helpers-inline
-;; TEST-WITH[--ir-target=spv] : validate-spv-200-helpers-noinline
+;; TEST-WITH[--ir-target=spv] : validate-spv-200-helpers-inlinable
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER a: 4096 2048 1024 512
@@ -11,12 +11,14 @@
 ;; (__crisp_ash_<type>, __crisp_popcount_<type>).  The helpers were noinline on EVERY backend -- a
 ;; workaround for the BMG, which failed zeModuleCreate with the bodies inlined (BUG 120 family).  On
 ;; PTX that left a call.uni per ash in the hottest loops of the sort_v2 radix sort, and kept ptxas
-;; from fusing (logand (ash w -8) 255u) into bfe.u32.  Now the helpers are noinline ON SPIR-V ONLY.
+;; from fusing (logand (ash w -8) 255u) into bfe.u32.  Then the helpers were noinline ON SPIR-V ONLY;
+;; since BUG 120 (2026-12-31) they are noinline nowhere: the BMG failure no longer reproduces on Intel
+;; driver 32.0.101.9261, and as IGC stack calls they cost the 234 radix sort 20-39%.
 ;;
-;; THE VALIDATORS: the PTX has no call to a __crisp_ash / __crisp_popcount helper; the SPIR-V still
-;; declares each helper with FunctionControl DontInline.  The counts are RUNTIME values (the global
-;; id), so nothing folds and the shift / popcount instructions really execute -- on the BMG too,
-;; where the noinline helpers are what make this kernel load at all.
+;; THE VALIDATORS: the PTX has no call to a __crisp_ash / __crisp_popcount helper; the SPIR-V has no
+;; helper with FunctionControl DontInline.  The counts are RUNTIME values (the global id), so nothing
+;; folds and the shift / popcount instructions really execute -- on the BMG too, where this kernel once
+;; failed zeModuleCreate inlined (the metal run is the BUG 120 check).
 
 (def-type u-vec (vector uint :address-space :global :align :compact))
 

@@ -24,3 +24,48 @@
 ;; validate-ptx-200-helpers-inline, validate-spv-200-helpers-noinline (before main); %vad-resolve-symbolic-size
 ;; (:match-global-size) replaced in place.
 ;; EMPTY as of 2026-10-29 -- endeavours 196-199's validators folded into tests/run-specs.lisp.
+
+;;;; ---------------------------------------------------------------------------------------------
+;;;; BUG 120 (2026-12-31, 234 follow-up): the SPIR-V helpers are no longer noinline.  The two
+;;;; *-helpers-noinline validators are replaced by *-helpers-inlinable ones (specs 200/01, 211/04).
+;;;; ---------------------------------------------------------------------------------------------
+
+;; tests/run-specs.lisp
+(defun %120-dontinline-crisp-helpers (txt)
+  "The __crisp_* helper functions in the llvm-spirv text TXT whose FunctionControl has DontInline (2),
+   as \"name (control c)\" strings.  A helper LLVM already inlined away has no Function line and is not
+   listed."
+  (let ((bad nil))
+    (cl-ppcre:do-register-groups (id nm) ("Name (\\d+) \"(__crisp_[^\"]*)\"" txt)
+      (let ((ctl (cl-ppcre:register-groups-bind (c) ((format nil "(?m)^5 Function \\d+ ~a (\\d+) " id) txt)
+                   (parse-integer c))))
+        (when (and ctl (logtest ctl 2))
+          (push (format nil "~a (control ~a)" nm ctl) bad))))
+    (nreverse bad)))
+
+;; tests/run-specs.lisp
+(defun %120-check-helpers-inlinable (label spv-path)
+  "BUG 120: pass when no __crisp_* helper in the SPIR-V at SPV-PATH keeps FunctionControl DontInline.
+   LABEL names the endeavour in the log.  Passes with a note when llvm-spirv is unavailable."
+  (let ((txt (crisp.compiler::%spv-disasm spv-path)))
+    (if (null txt)
+        (progn (format t "  NOTE: llvm-spirv unavailable; DontInline not checked~%") t)
+        (let ((bad (%120-dontinline-crisp-helpers txt)))
+          (log:debug "~a: DontInline helpers ~a" label bad)
+          (if bad
+              (progn (format t "  FAIL: helpers still DontInline: ~{~a~^, ~}~%" bad) nil)
+              t)))))
+
+;; tests/run-specs.lisp
+(defun validate-spv-200-helpers-inlinable (spv-path)
+  "Endeavour 200 / BUG 138, then BUG 120 (2026-12-31): on SPIR-V no ash / popcount helper (nor any other
+   __crisp_* helper) carries FunctionControl DontInline -- IGC inlines them.  Replaces
+   validate-spv-200-helpers-noinline."
+  (%120-check-helpers-inlinable "validate-spv-200-helpers-inlinable" spv-path))
+
+;; tests/run-specs.lisp
+(defun validate-spv-211-helpers-inlinable (spv-path)
+  "Endeavour 211, then BUG 120 (2026-12-31): on SPIR-V no __crisp_shift_* / __crisp_rotate_* helper (nor
+   any other __crisp_* helper) carries FunctionControl DontInline.  Replaces
+   validate-spv-211-helpers-noinline."
+  (%120-check-helpers-inlinable "validate-spv-211-helpers-inlinable" spv-path))
