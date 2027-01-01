@@ -30,15 +30,11 @@ The descriptions below were written by whoever found the issue.  Treat the *obse
 * **Description:** "Function MY-SCRATCH-FUNC is not differentiable".  BUG 047 (fixed 2026-10-13) was a scratch cell in a def-KERNEL `let`; this is one inside a def-FUNCTION, still refused.  The claimed SBCL teardown fault is unverified.
 * **Scope:** `[differentiate]`
 
-### ADV-022: c-t-assert inside a function body is never evaluated
-* **Location:** `compile-time/adv-022-ct-assert-in-body.crisp`
-* **Description:** `(c-t-assert (equal 1 2) "...")` inside a `def-function` compiles.  Silent.  See bugs.md BUG 114 for why it is not a one-line fix (the spine's in-body asserts ask about variables' TYPES).
-* **Scope:** none (all passes).
-
 ## Resolved (2026-10-12 sweep)
 
 | ID | What it was | Where it went |
 |---|---|---|
+| ADV-022 | c-t-assert inside a function body never evaluated (BUG 114) | Fixed 2027-01-01 (238: c-t forms run on ct-eval in the analyzer).  `tests/spec/238-c-t-evaluations/errors/02-false-in-a-body` |
 | ADV-001 | Shadowing let in a differentiated body: AD 6.0, true 4.0 (silent) | Fixed (alpha-rename before ANF).  `tests/spec/124-ad-issues/20-shadowed-let-diff` |
 | ADV-002 | Shadowing let inside a value-if branch: AD 0.0, true 4.0 (silent) | Same fix.  `124-ad-issues/21-shadowed-in-branch-diff`; also 22 (parameter shadow), 23 (sibling) |
 | ADV-005 | Keyword passed to a template inferred `T = (keyword :forward)` | Fixed: T is the enumeration holding the keyword.  `008-enum-and-c-t-output/enum-into-template`, `errors/enum-into-template-ambiguous` |

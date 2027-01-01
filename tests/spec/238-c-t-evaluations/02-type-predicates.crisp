@@ -1,0 +1,73 @@
+;; Endeavour 238.  The built-in type predicates, evaluated at compile time.  A type is spelled bare where a
+;; type is expected, or quoted.  Every assertion is true; errors/ holds a false one.
+;; D3: a qint is an integer and a scalar; a microfloat block is neither (it is a record); bool is a scalar
+;; but not an integer.
+
+(def-struct pt2 (x float) (y float))
+(def-enumeration phylum :arthropoda :chordata :nematoda)
+(def-qint q8 :base char :accum int)
+
+;; -- is-scalar?
+(c-t-assert (is-scalar? float) "float is a scalar")
+(c-t-assert (is-scalar? 'uint) "a quoted type")
+(c-t-assert (is-scalar? half) "half")
+(c-t-assert (is-scalar? bfloat16) "bfloat16")
+(c-t-assert (is-scalar? bool) "bool is a scalar")
+(c-t-assert (is-scalar? q8) "a qint is a scalar")
+(c-t-assert (not (is-scalar? float4)) "a hardware vector is not")
+(c-t-assert (not (is-scalar? pt2)) "a struct is not")
+(c-t-assert (not (is-scalar? (complex float))) "complex is not")
+
+;; -- is-integer?
+(c-t-assert (and (is-integer? char) (is-integer? short) (is-integer? int) (is-integer? long)) "signed")
+(c-t-assert (and (is-integer? uchar) (is-integer? ushort) (is-integer? uint) (is-integer? ulong)) "unsigned")
+(c-t-assert (is-integer? q8) "a qint is an integer at heart")
+(c-t-assert (not (is-integer? bool)) "bool is not an integer")
+(c-t-assert (not (is-integer? float)) "float is not")
+(c-t-assert (not (is-integer? int4)) "int4 is a hardware vector, not an integer")
+
+;; -- is-floating-point?
+(c-t-assert (and (is-floating-point? half) (is-floating-point? bfloat16)
+                 (is-floating-point? float) (is-floating-point? double)) "the four floats")
+(c-t-assert (not (is-floating-point? int)) "int is not")
+(c-t-assert (not (is-floating-point? float4)) "float4 is not (a hardware vector)")
+
+;; -- is-signed?
+(c-t-assert (and (is-signed? int) (is-signed? char) (is-signed? float) (is-signed? half)) "signed")
+(c-t-assert (not (or (is-signed? uint) (is-signed? uchar) (is-signed? bool))) "unsigned")
+
+;; -- is-hardware-vector?
+(c-t-assert (and (is-hardware-vector? float4) (is-hardware-vector? long2) (is-hardware-vector? uchar3)) "vectors")
+(c-t-assert (not (is-hardware-vector? float)) "a scalar is not")
+
+;; -- is-orderable?
+(c-t-assert (and (is-orderable? int) (is-orderable? float) (is-orderable? half) (is-orderable? ulong)) "scalars order")
+(c-t-assert (not (or (is-orderable? float4) (is-orderable? (complex float)) (is-orderable? pt2))) "these do not")
+
+;; -- the category predicates
+(c-t-assert (is-complex? (complex half)) "complex")
+(c-t-assert (not (is-complex? float)) "float is not complex")
+(c-t-assert (is-struct? pt2) "a def-struct")
+(c-t-assert (not (is-struct? float)) "float is not a struct")
+(c-t-assert (is-enumeration? phylum) "a def-enumeration")
+(c-t-assert (is-storage-handle? (vector float)) "a vector is a storage handle")
+(c-t-assert (is-storage-handle? (cell int)) "so is a cell")
+(c-t-assert (not (is-storage-handle? float)) "float is not")
+
+;; -- type equality: = compares types (after aliases resolve); type-equal is the doc's name for it
+(def-type real float)
+(c-t-assert (= real float) "an alias is its type")
+(c-t-assert (type-equal 'real 'float) "type-equal")
+(c-t-assert (!= float double) "different types")
+
+;; -- the generated predicates, on values
+(c-t-assert (is-phylum? :chordata) "an enumeration's generated predicate")
+(c-t-assert (not (is-phylum? :mollusca)) "not a member")
+(c-t-assert (is-address-space? :global) "a built-in enumeration")
+
+;; -- in a body too
+(def-function ct-predicates-in-a-body (x)
+  (declare #'(float => float))
+  (c-t-assert (is-floating-point? float) "in a body")
+  (c-t-assert (not (is-integer? pt2)) "in a body")
+  (* x 2.0))

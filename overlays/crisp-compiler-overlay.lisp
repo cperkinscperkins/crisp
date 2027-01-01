@@ -5,6 +5,12 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2027-01-01 -- endeavour 238 (compile-time evaluation: ct-eval, c-t-assert / c-t-output in bodies;
+;;;; BUG 114) folded into src/ by script (put_temp_files_here/238-fold/fold.py; 2 forms, both live):
+;;;;   * initialize-expression-analyzers -> src/analysis/core.lisp (calls register-238-compile-time-analyzers)
+;;;;   * anf-transform                   -> src/anf-transform.lisp (strips c-t forms first, D7)
+;;;; The evaluator itself was written in src/analysis/compile-time.lisp, the macros in src/macros.lisp.
+;;;;
 ;;;; EMPTY as of 2026-12-31 -- endeavour 234 (sort-workgroup!: the sort prelude src/prelude/sort.crisp; BUGs 171,
 ;;;; 168, 220-225) and its 12-31 follow-ups (BUG 120 lifted on SPIR-V, the PTX divmod helper inlinable) folded
 ;;;; into src/ by script (put_temp_files_here/234-fold/fold.py: LIVE copies by text; 52 forms, 46 live):

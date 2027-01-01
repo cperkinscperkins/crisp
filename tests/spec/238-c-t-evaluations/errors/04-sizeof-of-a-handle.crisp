@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "a storage handle has no compile-time size"
+;;
+;; Endeavour 238 (D4).  sizeof of a storage handle is refused at compile time: the handle is a view, its
+;; bytes are not the data's.  Positive control: (sizeof (element-type~ v)).
+
+(c-t-assert (= (sizeof (vector float)) 8) "handle bytes")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x 2))

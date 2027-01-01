@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Compile-Time Assertion Failed: one is not two"
+;;
+;; Endeavour 238, BUG 114 (was tests/adversarial/compile-time/adv-022-ct-assert-in-body.crisp).  A FALSE
+;; compile-time assertion inside a function body stops compilation.  Before 238 the analyzer turned it into
+;; a void literal without evaluating it.  Positive control: (= 1 1).
+
+(def-function k (v)
+  (declare #'(float => float))
+  (c-t-assert (= 1 2) "one is not two")
+  v)

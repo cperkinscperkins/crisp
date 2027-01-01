@@ -152,7 +152,7 @@ not a performent version for microfloat blocks.
 ;; -- average-pool--
 (<T A>
   (declare (value-is A #'is-alignment?)
-    (or (type-is T #'is-numeric?)
+    (or (type-is T #'is-scalar?)
         (type-is T #'is-quantized-int?)))
 
   (def-grid-function average-pool (input-M win-w win-h &out output-M

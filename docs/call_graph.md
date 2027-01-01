@@ -175,6 +175,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - (REGISTER-STRUCT-ANALYZERS)  analysis/structs.lisp
 - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
 - - - - - - - - (REGISTER-MMA-ANALYZERS)  mma.lisp
+- - - - - - - - (REGISTER-238-COMPILE-TIME-ANALYZERS)  analysis/compile-time.lisp
+- - - - - - - - - (%238-RESET-OUTPUT)  analysis/compile-time.lisp
 - - - - - - - - (%ANALYZE-GPU-BUILTIN BUILTIN-KW NAME-STR EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - - - - - - (INITIALIZE-ADVISEMENTS) :CRISP.UTILS  utils.lisp
 - - - - - - - - (ADVISE-FUNCTION FN-SYMBOL) :CRISP.UTILS  utils.lisp
@@ -2991,7 +2993,143 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - (%COMBINER-CALL COMBINER ARGS)  analysis/ops.lisp
 - - (%FUNCTION-FORM-P X)  analysis/ops.lisp [See above]
 
+- (%CT-COMPLEX-P SPEC)  analysis/compile-time.lisp
+- - (%CT-UNMANGLED-HEAD SPEC)  analysis/compile-time.lisp
+- - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+
+- (%CT-ENUMERATION-P SPEC)  analysis/compile-time.lisp
+- - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - (%CT-ENUMERATION NAME)  analysis/compile-time.lisp
+
+- (%CT-FLOATING-POINT-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp
+- - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
+- - - (%CT-CRISP-TYPE SPEC)  analysis/compile-time.lisp
+- - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - (GET-TYPE-BASE TYPE-NAME)  types/hierarchy.lisp [See above]
+- - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
+
+- (%CT-HARDWARE-VECTOR-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+
+- (%CT-INTEGER-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+
+- (%CT-NUMBER FORM)  analysis/compile-time.lisp
+- - (CT-EVAL FORM)  analysis/compile-time.lisp
+- - - (%CT-EVAL-SYMBOL SYM)  analysis/compile-time.lisp
+- - - - (%CT-LOOKUP-VAR SYM)  analysis/compile-time.lisp
+- - - - - (FIND-VARIABLE-IN-ENV NAME ENV)  analysis/core.lisp [See above]
+- - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp
+- - - - (%CT-TEXT FORM)  analysis/compile-time.lisp
+- - - - (%PARSE-CT-LITERAL VALUE)  macros.lisp
+- - - - (%CT-TYPE-SPEC-OF FORM)  analysis/compile-time.lisp
+- - - - - (PARSE-TYPE-SPECIFIER SPEC)  environment.lisp [See above]
+- - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+- - - (%CT-EVAL-CALL FORM)  analysis/compile-time.lisp
+- - - - (%CT-HEAD FORM)  analysis/compile-time.lisp
+- - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TYPE-SPEC-OF FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-BOOLEAN FORM)  analysis/compile-time.lisp
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp
+- - - - - - (%CT-TYPE-NAME SPEC)  analysis/compile-time.lisp
+- - - - - - - (UNMANGLE-TEMPLATE-STRUCT-NAME SYMBOL)  mangling.lisp [See above]
+- - - - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - (%CT-EVAL-COND FORM)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-BOOLEAN FORM)  analysis/compile-time.lisp [See above]
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - (%CT-EVAL-LET FORM)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - (%CT-ARITH NAME ARGS)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - (%CT-COMPARE NAME ARGS)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - (%CT-EQUAL A B)  analysis/compile-time.lisp
+- - - - - (%CT-TYPE= A B)  analysis/compile-time.lisp
+- - - - - - (%CT-CANONICAL SPEC)  analysis/compile-time.lisp
+- - - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - - - (%CT-UNMANGLED-HEAD SPEC)  analysis/compile-time.lisp [See above]
+- - - - - - - (MANGLE-TEMPLATE-STRUCT-NAME NAME PARAMS)  mangling.lisp [See above]
+- - - - - - (TYPE-EQUAL-P T1 T2)  types/validation.lisp
+- - - - - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TYPE= A B)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TYPE-ARG FORM WHO)  analysis/compile-time.lisp
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TYPE-OF FORM)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-LOOKUP-VAR SYM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-SIZEOF FORM)  analysis/compile-time.lisp
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-LOOKUP-VAR SYM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-SPEC-OF FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-ARG FORM WHO)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-STORAGE-HANDLE-P SPEC)  analysis/compile-time.lisp
+- - - - - - (%CT-UNMANGLED-HEAD SPEC)  analysis/compile-time.lisp [See above]
+- - - - - - (RESOLVE-TYPE-ALIAS TYPE-SPEC)  types/validation.lisp [See above]
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-NAME SPEC)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-MODULE)  analysis/compile-time.lisp
+- - - - - (CRISP-TYPE-TO-LLVM-TYPE TYPE-SPEC MODULE)  codegen/abi.lisp [See above]
+- - - - (%CT-GENERATED-PREDICATE-TARGET NAME)  analysis/compile-time.lisp
+- - - - - (%CT-ENUMERATION NAME)  analysis/compile-time.lisp [See above]
+- - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
+- - - - (%CT-GENERATED-PREDICATE SYM ARG-FORM)  analysis/compile-time.lisp
+- - - - - (%CT-ENUMERATION NAME)  analysis/compile-time.lisp [See above]
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [RECURSION]
+- - - - - (%CT-TYPE= A B)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-ARG FORM WHO)  analysis/compile-time.lisp [See above]
+- - - - (%CT-PROPERTY FORM)  analysis/compile-time.lisp
+- - - - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-LOOKUP-VAR SYM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-ARG FORM WHO)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-CANONICAL SPEC)  analysis/compile-time.lisp [See above]
+- - - - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
+- - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TYPE-NAME SPEC)  analysis/compile-time.lisp [See above]
+- - - - - (%PARSE-CT-LITERAL VALUE)  macros.lisp [See above]
+- - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp [See above]
+
+- (%CT-ORDERABLE-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+
+- (%CT-RECORD-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+- - (%CT-STORAGE-HANDLE-P SPEC)  analysis/compile-time.lisp [See above]
+
 - (%CT-RESOLVE-VALUE VALUE)  macros.lisp
+
+- (%CT-SCALAR-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+
+- (%CT-SIGNED-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
+
+- (%CT-STRUCT-P SPEC)  analysis/compile-time.lisp
+- - (%CT-CATEGORY SPEC)  analysis/compile-time.lisp [See above]
 
 - (%FIND-RECORD-DEF RECORDS-SECTION NAME)  metadata-val.lisp
 
@@ -3474,7 +3612,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
 
 - (%GENERATE-STRUCT-ACCESSOR MEMBER-SPEC NAME PKG RUNTIME-INDEX)  macros.lisp
-- - (%PARSE-CT-LITERAL VALUE)  macros.lisp
+- - (%PARSE-CT-LITERAL VALUE)  macros.lisp [See above]
 - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
 - - (DEF-FUNCTION NAME PARAMS &REST BODY-AND-LOCATION)  macros.lisp [See above]
 
@@ -3958,6 +4096,23 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (ANALYZE-BITCAST-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/ops.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
+
+- (ANALYZE-C-T-FORM EXPR ENV CONTEXT LOCATION)  analysis/compile-time.lisp
+- - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - (%CT-RUN FORM ENV LOCATION &OPTIONAL TOPLEVEL-P)  analysis/compile-time.lisp
+- - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - (%CT-RUN-ASSERT FORM)  analysis/compile-time.lisp
+- - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
+- - - - (CT-EVAL FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp [See above]
+- - - - (%CT-MESSAGE PARTS)  analysis/compile-time.lisp
+- - - - - (%CT-SHOW-VALUE V)  analysis/compile-time.lisp [See above]
+- - - - - (CT-EVAL FORM)  analysis/compile-time.lisp [See above]
+- - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
+- - - (%CT-RUN-OUTPUT FORM TOPLEVEL-P)  analysis/compile-time.lisp
+- - - - (%CT-MESSAGE PARTS)  analysis/compile-time.lisp [See above]
+- - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
 
 - (ANALYZE-COL-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/structs.lisp
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
@@ -4648,8 +4803,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (LOOKUP-STRUCT-DEFINITION TYPE-NAME)  structs.lisp [See above]
 - - (ANALYZE-EXPRESSION EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - (GET-SINGLE-VALUE-TYPE NODE)  analysis/core.lisp [See above]
-- - (TYPE-EQUAL-P T1 T2)  types/validation.lisp
-- - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
+- - (TYPE-EQUAL-P T1 T2)  types/validation.lisp [See above]
 - - (%BOOL-TYPE-P TYPE)  types/registry.lisp [See above]
 - - (TYPES-ASSIGNABLE-P SOURCE-TYPE TARGET-TYPE)  types/hierarchy.lisp
 - - - (TYPES-EQUIVALENT-P T1 T2)  types/validation.lisp [See above]
@@ -4907,6 +5061,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%NARY-NORMALIZE FORM)  anf-transform.lisp [RECURSION]
 - - - (%NARY-FOLD-LEFT EXPR)  analysis/ops.lisp [See above]
 - - - (%NARY-CHAIN-COMPARISON EXPR)  analysis/ops.lisp
+- - (%238-STRIP-C-T-FORMS FORM)  analysis/compile-time.lisp
+- - - (%238-C-T-FORM-P FORM)  analysis/compile-time.lisp
+- - - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
 
 - (ANF-TRANSFORM-MODULE FORMS)  anf-transform.lisp
 - - (WITH-TEMPLATE-TYPE PARAMS &BODY BODY)  templates.lisp
@@ -4918,10 +5076,12 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (AWAIT BARRIER)  macros.lisp
 
-- (C-T-ASSERT CONDITION MESSAGE)  macros.lisp
+- (C-T-ASSERT &WHOLE FORM TEST &REST MESSAGE-PARTS)  macros.lisp
+- - (%C-T-FORM FORM)  analysis/compile-time.lisp
+- - - (%CT-RUN FORM ENV LOCATION &OPTIONAL TOPLEVEL-P)  analysis/compile-time.lisp [See above]
 
-- (C-T-OUTPUT &REST ARGS)  macros.lisp
-- - (COMPILER-NO-OP)  macros.lisp [See above]
+- (C-T-OUTPUT &WHOLE FORM &REST ARGS)  macros.lisp
+- - (%C-T-FORM FORM)  analysis/compile-time.lisp [See above]
 
 - (COMPILE-CRISP-FORM-TO-IR-STRING CRISP-FORM &KEY (DEBUG-P NIL))  analysis/core.lisp
 - - (GENERATE-LOCATION-MAP FORMS)  analysis/core.lisp [See above]

@@ -1,0 +1,32 @@
+;; Endeavour 238.  c-t-assert evaluates its test at compile time with Crisp's own operators, at top level
+;; and in a body.  Every assertion here is true, so the spec compiles; errors/ holds the false ones.
+;; Crisp spellings: = (numbers, keywords, types), != for not-equal, cond's catch-all is else, true / false.
+
+(c-t-assert (= 1 1) "one is one")
+(c-t-assert (< 2 3) "two is less than three")
+(c-t-assert (!= 1 2) "one is not two")
+(c-t-assert (and (<= 2 2) (not (> 1 2)) (or false true)) "and / or / not")
+(c-t-assert (= (+ 1 (* 2 3)) 7) "arithmetic")
+(c-t-assert (= (- 10 4) 6) "subtraction")
+(c-t-assert (= (/ 7 2) 3) "integer / truncates, as Crisp's does")
+(c-t-assert (= (min 3 9) (max 1 3)) "min and max")
+(c-t-assert (cond ((< 3 1) false) (else true)) "cond with else")
+(c-t-assert (if (> 2 1) true false) "if")
+(c-t-assert (let ((n 4) (m (+ n 1))) (= (* n m) 20)) "let is sequential, as Crisp's is")
+(c-t-assert (= :global :global) "keywords compare with =")
+(c-t-assert (!= :global :local) "and differ with !=")
+(c-t-assert (= 100ul 100) "a typed literal is its number")
+(c-t-assert (< 0.25d 0.5h) "float literals compare")
+
+(def-function ct-literals-in-a-body (x)
+  (declare #'(int => int))
+  (c-t-assert (= 1 1) "in a body")
+  (c-t-assert (and (< 1 2) (>= 3 3)) "in a body" "with" "several" "message parts")
+  (* x 7))
+
+(def-kernel ct_literals_kernel (A &out B)
+  (declare #'((in-vec int :compact) &out (out-vec int :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (c-t-assert (= (* 6 7) 42) "in a kernel body")
+  (loop-vector-stride A (i)
+    (set! (~ B i) (ct-literals-in-a-body (~ A i)))))

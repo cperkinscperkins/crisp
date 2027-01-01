@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Compile-Time Assertion Failed: float is 4 bytes, not more"
+;;
+;; Endeavour 238 (D5).  c-t-assert takes <test> <expr>...: each message part is evaluated at compile time
+;; and the parts are joined by spaces (chapter 41).  Positive control: (>= (sizeof float) 4).
+
+(c-t-assert (> (sizeof float) 4) "float is" (sizeof float) "bytes, not more")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x 2))

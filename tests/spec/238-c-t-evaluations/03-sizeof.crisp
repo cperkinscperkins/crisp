@@ -1,0 +1,36 @@
+;; SKIP-WITH[--differentiate]: "BUG 228: a runtime sizeof is not differentiable (pre-existing; the c-t forms are stripped on the AD path)"
+;; Endeavour 238.  (sizeof T) is an integer at compile time, and it is codegen's number: the ABI size under
+;; the layout opt folds sizeof with (Crisp's modules carry none, so LLVM's default; PTX and SPV agree --
+;; probed 2027-01-01).  The kernel also stores each runtime sizeof: its final PTX and SPV store 16 12 16 4 8 28,
+;; the numbers asserted below (checked by hand 2027-01-01; see c-t-evaluations.md).
+
+(def-struct pad-il (a int) (b long))             ; 4 + 4 padding + 8
+(def-struct pad-ci (a char) (b int) (c char))    ; 1 + 3 + 4 + 1 + 3
+
+(c-t-assert (= (sizeof char) 1) "char")
+(c-t-assert (= (sizeof half) 2) "half")
+(c-t-assert (= (sizeof float) 4) "float")
+(c-t-assert (= (sizeof long) 8) "long")
+(c-t-assert (= (sizeof bool) 4) "bool is an i32 (219)")
+(c-t-assert (= (sizeof float4) 16) "float4")
+(c-t-assert (= (sizeof float3) 16) "float3 is padded to 16")
+(c-t-assert (= (sizeof double3) 32) "double3")
+(c-t-assert (= (sizeof (complex half)) 4) "(complex half)")
+(c-t-assert (= (sizeof (complex double)) 16) "(complex double)")
+(c-t-assert (= (sizeof (array float 7)) 28) "an array")
+(c-t-assert (= (sizeof pad-il) 16) "a struct, padded")
+(c-t-assert (= (sizeof pad-ci) 12) "a struct, padded twice")
+(c-t-assert (<= (sizeof int) (sizeof uint)) "comparisons of sizes")
+(c-t-assert (= (* 8 (sizeof ushort)) 16) "arithmetic on sizes")
+
+(def-kernel ct_sizes (A &out B)
+  (declare #'((in-vec ulong :compact) &out (out-vec ulong :compact) => nil)
+           (global-size 1))
+  (c-t-assert (= (sizeof pad-il) 16) "in a kernel body")
+  (set! (~ B 0) (sizeof pad-il))
+  (set! (~ B 1) (sizeof pad-ci))
+  (set! (~ B 2) (sizeof float3))
+  (set! (~ B 3) (sizeof (complex half)))
+  (set! (~ B 4) (sizeof long))
+  (set! (~ B 5) (sizeof (array float 7)))
+  (set! (~ B 6) (+ (~ A 0) (sizeof double3))))

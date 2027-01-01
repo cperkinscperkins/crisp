@@ -229,3 +229,14 @@ value token by the `(` reader itself (in place, so source lines survive), which 
 default's literal form (`100ul`, `0.25d`, `true`).  In a defmacro's own Lisp logic a suffixed value is a
 symbol, not a number -- use an unsuffixed default there.  Implementation: src/reader.lisp (%230-paren-reader,
 %230-sharp-plus, %230-macroexpand-hook).  See tests/spec/230-def-parameter/def-parameter.md.
+
+#   Compile-time evaluation is an interpreter, not Lisp EVAL (Endeavour 238)
+c-t-assert / c-t-output (and 240's type functions, 242's constraints) run on ct-eval, a restricted interpreter
+over Crisp forms: a fixed set of forms, no recursion, so it always terminates and Crisp stays non-Turing-complete.
+It speaks Crisp (`=`, `!=`, `cond ... else`, `true`), not Lisp (`eq` / `equal` are refused).  In a body it runs
+in the ANALYZER, because only analysis knows a variable's type: `(type-of x)`, `(element-type~ v)`.  A `:c-t`
+accessor is a global macro that ignores its argument, so ct-eval answers `(prop~ x)` from x's record
+definition instead.  `(sizeof T)` is LLVM's ABI size under the module's (empty, default) data layout -- what opt
+folds the runtime sizeof with.  On the AD path c-t forms are stripped before ANF (the backward walk would read
+the two-element `(%c-t-form 'form)` as a binding).  Implementation: src/analysis/compile-time.lisp.  See
+tests/spec/238-c-t-evaluations/c-t-evaluations.md.

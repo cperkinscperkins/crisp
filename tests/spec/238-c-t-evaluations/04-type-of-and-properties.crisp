@@ -1,0 +1,38 @@
+;; SKIP-WITH[--differentiate]: "BUG 230: local scratch handles passed to a helper break the backward (pre-existing, without any c-t form)"
+;; Endeavour 238.  In a body the evaluator reads the program: (type-of x) is a variable's type, and a
+;; storage handle's :c-t properties (element-type~ address-space~ align~ num-dims~) come from the handle's
+;; type -- so they are known at compile time.  A def-struct's own :c-t property likewise (009/05).
+
+(def-struct tagged (n int) (space address-space :c-t :global))
+
+(def-function ct-props (x c v m s)
+  ;; Handle types without an address space are incomplete, so ct-props is an implicit template: the
+  ;; kernel's call instantiates it with the scratch handles' own (local) types.
+  (declare #'(float (cell long) (vector half) (matrix int) tagged => float))
+  (c-t-assert (= (type-of x) float) "type-of a scalar parameter")
+  (c-t-assert (is-floating-point? (type-of x)) "a predicate of type-of")
+  (c-t-assert (= (element-type~ c) long) "a cell's element type")
+  (c-t-assert (= (address-space~ c) :local) "a cell's address space")
+  (c-t-assert (= (element-type~ v) half) "a vector's element type")
+  (c-t-assert (= (address-space~ v) :local) "a vector's address space")
+  (c-t-assert (= (align~ v) :compact) "a vector's align")
+  (c-t-assert (= (num-dims~ v) 1) "a vector is rank 1")
+  (c-t-assert (= (num-dims~ m) 2) "a matrix is rank 2")
+  (c-t-assert (= (sizeof (element-type~ v)) 2) "sizeof a property")
+  (c-t-assert (= (space~ s) :global) "a struct's own :c-t property")
+  (c-t-assert (is-struct? (type-of s)) "type-of a struct parameter")
+  (let ((y (* x 2.0)))
+    (c-t-assert (= (type-of y) float) "type-of a let binding")
+    y))
+
+(def-kernel ct_props_kernel (A &out B)
+  (declare #'((in-vec float :compact) &out (out-vec float :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (c-t-assert (= (element-type~ A) float) "a kernel parameter's element type")
+  (c-t-assert (= (address-space~ B) :global) "a kernel parameter's address space")
+  (let ((c (make-scratch-cell long))
+        (v (make-scratch-vector half 8))
+        (m (make-scratch-matrix int 4 4))
+        (s (make-tagged :n 3)))
+    (loop-vector-stride A (i)
+      (set! (~ B i) (ct-props (~ A i) c v m s)))))

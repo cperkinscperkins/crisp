@@ -1257,3 +1257,36 @@ the code is `src/prelude/sort.crisp` (plain Crisp -- read it to write a variant)
     (sort-workgroup! it #'key-before?)           ; bitonic: not stable
     (set! (~ dst i) (id~ it i))))
 ```
+
+## 23. Compile-time checks: `c-t-assert` and `c-t-output`
+
+`(c-t-assert test message...)` stops the compile when `test` is false; `(c-t-output expr...)` prints while
+compiling.  Both work at top level and in any body (endeavour 238), and both speak Crisp, not Lisp.
+
+```lisp
+(def-parameter BLOCK 256)
+(c-t-assert (<= BLOCK 1024) "BLOCK must be at most 1024; it is" BLOCK)   ; checks a -D value
+
+(with-template-type (T)
+  (def-function twice (x)
+    (declare #'(T => T))
+    (c-t-assert (is-floating-point? T) "twice needs a floating-point T")   ; per instantiation
+    (c-t-output "twice of" T "is" (sizeof T) "bytes")                     ; twice of float is 4 bytes
+    (+ x x)))
+```
+
+- **What is known at compile time**: literals, `true` / `false`, keywords, def-parameters, types, and a
+  variable's TYPE -- never its value.  `(c-t-assert (< x 3) ..)` is refused: *"x is a runtime value; did you
+  mean (type-of x)?"*.
+- **Reading the program**: `(type-of x)`; a handle's `(element-type~ v)`, `(address-space~ v)`, `(align~ v)`,
+  `(num-dims~ v)`; a struct's own `:c-t` members.
+- **`(sizeof T)`** is what the generated code uses, padding included: `(sizeof float3)` is 16, a struct of
+  an `int` and a `long` is 16.  A storage handle has no compile-time size (ask `(sizeof (element-type~ v))`).
+- **The forms**: `+ - * /` (integer `/` truncates), `min max`, `< <= > >=`, `=` and `!=` (numbers, keywords
+  AND types), `and or not`, `if`, `cond` with `else`, `let`.  `eq` / `equal` are refused, as at run time.
+- **Type predicates**: `is-scalar?`, `is-integer?` (a qint is one; `bool` is not), `is-floating-point?`,
+  `is-signed?`, `is-hardware-vector?`, `is-orderable?`, `is-complex?`, `is-struct?`, `is-record?`,
+  `is-enumeration?`, `is-storage-handle?`, `type-equal`; and the generated ones (`(is-color? :red)`,
+  `(is-pt2? T)`).
+- **A `c-t-assert` test must be `true` or `false`**: at compile time an integer is not a truth value.
+- **`c-t-output` prints once per instantiation**: not again from the second pass or the gradient kernel.

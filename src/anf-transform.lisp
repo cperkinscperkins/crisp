@@ -526,9 +526,12 @@ Pre-strips execution-context declares so anf-normalize never sees them."
    BUG 127: first rewrites n-ary operator calls into two-operand forms (%nary-normalize), exactly as
    the analyzer reads them.
    ADV-001: then alpha-renames let bindings that shadow a name in scope, because ANF flattens
-   nested lets and the AD walk keys adjoints by name (see %alpha-rename-shadowed-lets)."
+   nested lets and the AD walk keys adjoints by name (see %alpha-rename-shadowed-lets).
+   Endeavour 238 (D7): first of all, every c-t-assert / c-t-output becomes (compiler-no-op)
+   (%238-strip-c-t-forms).  The gradient has no use for them, and the forward analyzes the original
+   body, so each is still evaluated, once, in the primal."
   (let ((*anf-counter* 0))
-    (%anf-transform (%alpha-rename-shadowed-lets (%nary-normalize expr)))))
+    (%anf-transform (%alpha-rename-shadowed-lets (%nary-normalize (%238-strip-c-t-forms expr))))))
 
 
 (defun anf-transform-module (forms)
