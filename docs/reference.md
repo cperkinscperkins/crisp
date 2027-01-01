@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2026-12-29T06:43:56.326291Z
+Generated on 2026-12-31T22:16:10.515511Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\control.lisp`
 
@@ -2112,11 +2112,17 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFVAR `*234-FORM-TEMPLATE*`
+
+  > Endeavour 234.  An instantiated top-level form (the fresh cons instantiate-template made) -> the  >    TEMPLATE-DATA it came from, so Pass 2 can replay that template's scratch counter range.  Weak, and  >    never cleared (see the clrhash-of-a-weak-table note in MEMORY: SBCL 2.5.11 corrupts it).
+
+
+---
 ### DEFUN `COMPILE-TOPLEVEL-FORM`
 - **Args**: `(FORM LOCATION MODULE BUILDER DI-BUILDER DI-COMPILE-UNIT
               LOCATION-MAP)`
 
-  > Analyzes and compiles a single top-level form (used in Pass 2 and single-pass mode).  > When *differentiate-p* is T, also calls %pre-register-hof-templates after each form  > so that with-template-type HOF definitions are available before kernel backward walks  > in single-pass mode.
+  > Analyzes and compiles a single top-level form (used in Pass 2 and single-pass mode).  > When *differentiate-p* is T, also calls %pre-register-hof-templates after each form  > so that with-template-type HOF definitions are available before kernel backward walks  > in single-pass mode.  > Endeavour 234: a form instantiated from a template whose body Pass 1 scanned is compiled with  > *scratch-cell-counter* rebound to that template's recorded start, so its scratch rebuilds the implicit  > names Pass 1 registered -- for every instantiation alike, and without moving the caller's counter.
 
 
 ---
@@ -2368,11 +2374,17 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFPARAMETER `*234-NO-GRADIENT-FUNCTIONS*`
+
+  > Endeavour 234.  The sort prelude's grid functions: no _GRAD companion is generated for them.
+
+
+---
 ### DEFUN `%REGISTER-HOF-ENTRY`
 - **Args**: `(NAME TYPE-DESC PARAMS FN-PARAM-IDX FN-PARAM-SYM FLOAT-PARAM-SYMS
               CLEAN-BODY N-FLOAT-PARAMS N-RETURN)`
 
-  > Helper: Registers a HOF in *differentiable-hof-store* and *differentiable-functions*.
+  > Helper: Registers a HOF in *differentiable-hof-store* and *differentiable-functions*.  >    Endeavour 234: not for the sort prelude's functions (*234-no-gradient-functions*), which have no gradient.
 
 
 ---
@@ -2397,9 +2409,15 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFUN `%234-SCAN-REACHABLE-TEMPLATES`
+
+  > Endeavour 234, Pass 1.  Scans the body of every callable template reachable from *call-graph* (a  >    callee that is a template, not a module function), records its callees under its name in *call-graph*,  >    marks it an originator when its body allocates scratch, and records its scratch counter range in  >    *234-template-scratch-range*.  Repeats until no new template is reached, so templates calling templates  >    are followed.  Runs after walk-code-forms, so every module function's range comes first and the module's  >    own names are unchanged.  >    NOT cleared per call: under --differentiate analyze-signatures-pass runs SEVERAL times for one module,  >    and the later runs reach no new template -- clearing lost the ranges the first run recorded (
+
+
+---
 ### DEFUN `%PRE-REGISTER-HOF-TEMPLATES`
 
-  > When *differentiate-p* is T, scan *template-registry* for def-function templates  > that use (funcall <param> ...) in their body, indicating a HOF parameter. Pre-register  > each such template in *differentiable-hof-store* and *differentiable-functions*.  > Must be called after walk-code-forms so *template-registry* is populated.
+  > When *differentiate-p* is T, scan *template-registry* for def-function templates  > that use (funcall <param> ...) in their body, indicating a HOF parameter. Pre-register  > each such template in *differentiable-hof-store* and *differentiable-functions*.  > Must be called after walk-code-forms so *template-registry* is populated.  > Endeavour 234: then, in MULTI-pass mode, scan the reachable templates' bodies for Pass 1  > (%234-scan-reachable-templates); single-pass has its own scan, in scan-for-carriers.
 
 
 ---
@@ -6122,10 +6140,31 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFUN `%234-SORTED-ELEMENT-TYPE`
+- **Args**: `(VEC FLAT-ANF)`
+
+  > Endeavour 234.  The element type of the shared vector VEC (a symbol) that a sort in FLAT-ANF sorts,  >    read from VEC's (make-scratch-vector TYPE ..) binding there: TYPE resolved through a def-type alias,  >    the element of a (vector E ..) / (tensor E ..), or TYPE itself.  NIL when it cannot be told.
+
+
+---
+### DEFUN `%234-INTEGER-TYPE-P`
+- **Args**: `(TY)`
+
+  > Endeavour 234.  T when TY names a signed or unsigned integer Crisp type.
+
+
+---
+### DEFUN `%234-CHECK-SORTS-FOR-BACKWARD`
+- **Args**: `(FLAT-ANF)`
+
+  > Endeavour 234.  Refuses a differentiated kernel whose FLAT-ANF sorts anything but integers with the  >    workgroup sort (sort-radix / sort-bitonic, what sort-workgroup! expands to): no VJP is registered and  >    the backward walk cannot follow values moved between threads through shared memory (BUG 073).
+
+
+---
 ### DEFUN `GENERATE-BACKWARD-WALK`
 - **Args**: `(FLAT-ANF INPUTS OUTPUTS INPUT-TYPES OUTPUT-TYPES &KEY KERNEL-PKG)`
 
-  > Walks an ANF body backwards to accumulate adjoints.  >    Phase 1c: adds LOAD-TILE-AT / STORE-TILE-AT clauses to process-form  >    that emit %load-tile-at-bwd / %store-tile-at-bwd with the correct  >    adjoint symbols.  Also extends the LET case to auto-allocate paired  >    <var>_ADJ scratch tensors for make-scratch-* bindings.  >   >    Bug 032 fix: SET! on a local-scratch tile (target neither input nor  >    output) now emits a proper consume + reset pair so the RHS chain rule  >    propagates through tile mutations.  >   >    Endeavor 146: FLAT-ANF is normalized before anything reads it, and the assembled  >    backward gets one fixup on the way out.  See %ad-normalize-anf-for-backward for what  >    the normalizations are and why their order matters, and %ad-ensure-ring-adj-bindings  >    for the gap the fixup covers (the top-level adjoint collection below does not know the  >    ring constructors, so a ring bound at kernel top level otherwise gets no adjoint).  >    Endeavour 204: refuses an integer MMA first (no gradient through integers).  >    Endeavour 210 (F-210-2): a store with a floating :transformF is REFUSED first -- the  >    store-tile(-at) backward never read its options, so the gradient would ignore the function.
+  > Walks an ANF body backwards to accumulate adjoints.  >    Phase 1c: adds LOAD-TILE-AT / STORE-TILE-AT clauses to process-form  >    that emit %load-tile-at-bwd / %store-tile-at-bwd with the correct  >    adjoint symbols.  Also extends the LET case to auto-allocate paired  >    <var>_ADJ scratch tensors for make-scratch-* bindings.  >   >    Bug 032 fix: SET! on a local-scratch tile (target neither input nor  >    output) now emits a proper consume + reset pair so the RHS chain rule  >    propagates through tile mutations.  >   >    Endeavor 146: FLAT-ANF is normalized before anything reads it, and the assembled  >    backward gets one fixup on the way out.  See %ad-normalize-anf-for-backward for what  >    the normalizations are and why their order matters, and %ad-ensure-ring-adj-bindings  >    for the gap the fixup covers (the top-level adjoint collection below does not know the  >    ring constructors, so a ring bound at kernel top level otherwise gets no adjoint).  >    Endeavour 204: refuses an integer MMA first (no gradient through integers).  >    Endeavour 210 (F-210-2): a store with a floating :transformF is REFUSED first -- the  >    store-tile(-at) backward never read its options, so the gradient would ignore the function.  >    Endeavour 234: first refuses a workgroup sort of non-integer elements, which it would otherwise pass  >    over silently (%234-check-sorts-for-backward).
 
 
 ---
@@ -6239,7 +6278,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `%GENERATE-BACKWARD-FUNCTION-AST`
 - **Args**: `(NAME PARAMS DECLARATIONS BODY-FORMS)`
 
-  > Generates the backward companion (def-function NAME_GRAD ...) for a differentiable user  >    function.  >   >    BUG 038: additionally RETAINS the callee's parameter symbols and body in  >    *differentiable-hof-store*, so the backward walk can inline it at a call site instead of  >    calling a companion.  Stored for every differentiable def-function, not just HOFs, and stored  >    BEFORE the gradient-inert early return — a function can be inline-differentiable even when it  >    has no companion, which is exactly the 137/04 case.  Reusing the HOF store rather than adding  >    a global keeps it on the existing initialize-compiler clrhash, so a body cannot leak between  >    two specs compiled in the same image (run-specs runs in-process).  The HOF reader is not  >    disturbed: it is only reached when *differentiable-functions* says :hof t.
+  > Generates the backward companion (def-function NAME_GRAD ...) for a differentiable user  >    function.  >   >    BUG 038: additionally RETAINS the callee's parameter symbols and body in  >    *differentiable-hof-store*, so the backward walk can inline it at a call site instead of  >    calling a companion.  Stored for every differentiable def-function, not just HOFs, and stored  >    BEFORE the gradient-inert early return — a function can be inline-differentiable even when it  >    has no companion, which is exactly the 137/04 case.  Reusing the HOF store rather than adding  >    a global keeps it on the existing initialize-compiler clrhash, so a body cannot leak between  >    two specs compiled in the same image (run-specs runs in-process).  The HOF reader is not  >    disturbed: it is only reached when *differentiable-functions* says :hof t.  >    Endeavour 234: NIL for the sort prelude's grid functions (*234-no-gradient-functions*) -- they move  >    values between threads through shared memory, which a per-thread backward cannot follow (BUG 073).
 
 
 ---
@@ -6836,7 +6875,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `%AD-REPLAY-FILL-TARGETS`
 - **Args**: `(FORM)`
 
-  > Symbols FORM writes through an INDEXED or whole-tile store, at any depth.  >   >    These are the writes that can FILL a tile, so this drives slice selection; it is  >    also what decides observability, since an indexed write to something that is not  >    scratch is a write to memory somebody else can see.  >   >    Bare `(set! SYM v)` is deliberately NOT collected here -- an ANF scalar temp is  >    assigned constantly and none of it is observable.  Scalar writes are checked  >    separately, and only against the &out list.
+  > Symbols FORM writes through an INDEXED or whole-tile store, at any depth.  >   >    These are the writes that can FILL a tile, so this drives slice selection; it is  >    also what decides observability, since an indexed write to something that is not  >    scratch is a write to memory somebody else can see.  >   >    Bare `(set! SYM v)` is deliberately NOT collected here -- an ANF scalar temp is  >    assigned constantly and none of it is observable.  Scalar writes are checked  >    separately, and only against the &out list.  >    Endeavour 234: the workgroup sort (sort-radix / sort-bitonic) is a filler of its vector(s), as  >    fft! is (225).
 
 
 ---
@@ -7933,6 +7972,13 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFUN `%171-CHECK-KERNEL-NAME`
+- **Args**: `(NAME)`
+
+  > BUG 171 (endeavour 234).  A KERNEL's name is host-visible -- the .metacrisp, both hoisters, the C API  >    and crisp_gpu look the entry point up by it -- so it is not escaped like a function's: a kernel name  >    with punctuation other than - and ~ is refused, naming it, on every target.
+
+
+---
 ### DEFUN `%KERNEL-LLVM-NAME`
 - **Args**: `(SEMANTIC-FUNCTION)`
 
@@ -8390,7 +8436,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `%185-DIVMOD-HELPER`
 - **Args**: `(MODULE MODE TYPE-NAME TWO-VALUES-P)`
 
-  > The internal helper function computing integer division MODE on TYPE-NAME, returning the  >    quotient, or {quotient, remainder} when TWO-VALUES-P.  Created on first use in MODULE:  >    internal linkage, noinline, SPIR_FUNC on SPIR-V.  Its body is %185-int-divmod.
+  > The internal helper function computing integer division MODE on TYPE-NAME, returning the  >    quotient, or {quotient, remainder} when TWO-VALUES-P.  Created on first use in MODULE:  >    internal linkage, SPIR_FUNC on SPIR-V, inlinable on every backend.  Its body is %185-int-divmod.  >    BUG 120 (2026-12-31): no longer noinline on SPIR-V -- the BMG miscompile it worked around does not  >    reproduce on Intel driver 32.0.101.9261, and as a stack call it cost every BMG integer division.  >    Nor on PTX (same day, H100 A/B): the 185 integer-division specs pass inlined, and a floor / round  >    division micro-benchmark ran 887 -> 713 us (-20%).
 
 
 ---
@@ -8418,7 +8464,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `%185-HELPER-CALL`
 - **Args**: `(BUILDER MODULE NAME RET-TYPE ARG-VALS BODY-FN)`
 
-  > Call the internal helper NAME : RET-TYPE(types of ARG-VALS), creating it in MODULE on first use with a  >    body built by BODY-FN, called as (BODY-FN helper-builder param-values) and returning the value to ret.  >    SPIR_FUNC on SPIR-V; the call site gets the callee's CC.  >   >    Endeavour 200 (BUG 138): the helper is noinline ON SPIR-V ONLY.  The noinline exists for the BMG,  >    which failed zeModuleCreate when these bodies were inlined (BUG 120 family).  On PTX it bought nothing  >    and cost a call per ash / popcount in the hottest loops -- and kept ptxas from fusing (logand (ash w -8)  >    255u) into bfe.u32.  With internal linkage and no noinline, LLVM inlines the helper on PTX.
+  > Call the internal helper NAME : RET-TYPE(types of ARG-VALS), creating it in MODULE on first use with a  >    body built by BODY-FN, called as (BODY-FN helper-builder param-values) and returning the value to ret.  >    SPIR_FUNC on SPIR-V; the call site gets the callee's CC.  >   >    BUG 120 (2026-12-31): no longer noinline on ANY backend.  The BMG miscompiles that made the helper  >    noinline do not reproduce on Intel driver 32.0.101.9261 (Arc B580), and the noinline made every shift /  >    popcount an IGC stack call (the 234 radix sort ran 20-39% slower for it).  History:  >    Endeavour 200 (BUG 138): the helper was noinline ON SPIR-V ONLY.  The noinline exists for the BMG,  >    which failed zeModuleCreate when these bodies were inlined (BUG 120 family).  On PTX it bought nothing  >    and cost a call per ash / popcount in the hottest loops -- and kept ptxas from fusing (logand (ash w -8)  >    255u) into bfe.u32.  With internal linkage and no noinline, LLVM inlines the helper on PTX.
 
 
 ---
@@ -10655,9 +10701,15 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFPARAMETER `*234-SORT-PRELUDE-FORMS*`
+
+  > Endeavour 234: the forms of src/prelude/sort.crisp (sort-workgroup! and its building blocks), read at  >    load time.  Every one is a template, so a kernel that does not sort is unchanged.
+
+
+---
 ### DEFUN `%224-REGISTER-BUILTIN-COMPLEX`
 
-  > Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its  >    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until  >    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for  >    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the  >    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.  >    Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too.
+  > Endeavour 224: registers the built-in complex numbers -- the (complex T) struct template and its  >    function templates -- by evaluating *224-complex-prelude-forms*.  Templates compile nothing until  >    instantiated, so a kernel that does not use complex is unchanged.  The redefinition warnings for  >    the GEN- / -TYPE helper macros (each initialize-compiler redefines them) are muffled.  Then the  >    struct operator dispatch (%224-install-struct-operator-dispatch), which the reset un-did.  >    Endeavour 225: then the FFT building blocks, *225-fft-prelude-forms* -- templates too.  >    Endeavour 234: then the sort prelude, *234-sort-prelude-forms* -- templates too.
 
 
 ---
@@ -10808,17 +10860,51 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFVAR `*234-TEMPLATE-SCRATCH-RANGE*`
+
+  > Endeavour 234.  TEMPLATE-DATA -> (START . COUNT): the scratch counter before Pass 1 scanned that  >    template's body, and how far the scan advanced it.  Cleared per module by %234-scan-reachable-templates.
+
+
+---
+### DEFUN `%234-CALLABLE-TEMPLATE-BODY-P`
+- **Args**: `(BODY)`
+
+  > T when template BODY is a (def-function NAME PARAMS ...) -- a callable template whose body Pass 1 can  >    scan (def-grid-function bodies are def-functions too, BUG 168).
+
+
+---
+### DEFUN `%234-SP-TEMPLATE-SCANNED-P`
+- **Args**: `(NAME)`
+
+  > Endeavour 234.  T when template NAME already has implicit arguments registered in this module (it was  >    scanned, or a callee's were copied into it).  A template with no scratch anywhere below it never gets an  >    entry and is simply scanned again -- harmless: its scan registers nothing and moves no counter.
+
+
+---
+### DEFUN `%234-PEEK-CALLEES`
+- **Args**: `(NAME FORMS)`
+
+  > Endeavour 234.  The callees of FORMS, scanned under NAME without moving the scratch counter and without  >    registering anything: the scan runs against a copy of *implicit-arg-map*, which is dropped.
+
+
+---
+### DEFUN `%234-SP-PRESCAN-TEMPLATES`
+- **Args**: `(CALLEES)`
+
+  > Endeavour 234, single-pass.  Scans every callable template among CALLEES (and, first, the templates  >    THEY call) once per module: records its scratch counter range and copies its callees' implicit  >    arguments into its own entry of *implicit-arg-map*, so a carrier's look-ahead sees them.
+
+
+---
 ### DEFUN `SCAN-FOR-CARRIERS`
 - **Args**: `(NAME BODY)`
 
-  > Performs a single-pass look-ahead to detect if the function is a carrier.  >   >    This logic is ONLY executed in single-pass mode. It serves two purposes:  >    1. Early originator detection - finds make-scratch-cell BEFORE env is built  >    2. Upward carrier propagation - copies implicit args from callees to callers  >   >    In multi-pass mode, this analysis is handled by analyze-signatures-pass.
+  > Performs a single-pass look-ahead to detect if the function is a carrier.  >   >    This logic is ONLY executed in single-pass mode. It serves two purposes:  >    1. Early originator detection - finds make-scratch-cell BEFORE env is built  >    2. Upward carrier propagation - copies implicit args from callees to callers  >   >    In multi-pass mode, this analysis is handled by analyze-signatures-pass.  >    Endeavour 234: in single-pass mode, BODY's callee templates are scanned first (%234-sp-prescan-templates),  >    so their scratch reaches this function's implicit arguments.
 
 
 ---
 ### DEFUN `DETECT-AND-REGISTER-IMPLICIT-TEMPLATE`
 - **Args**: `(NAME EXPLICIT-ENV RETURN-TYPE PARAMS BODY DECLARATIONS)`
 
-  > Detects if a function is an implicit template (e.g. has function-type args  >    or incomplete-type parameters), and if so registers it as a template and  >    returns T.  Otherwise returns NIL.  >   >    A type is treated as incomplete only if incomplete-type-p says so AND the  >    type is NOT a mangled/instantiated concrete struct (i.e. its name contains  >    an underscore AND has a registered struct definition).  Bare base names such  >    as PANTS and SHIRT have no underscore and remain eligible as implicit  >    template parameters even though they are in *crisp-structs*.
+  > Detects if a function is an implicit template (e.g. has function-type args  >    or incomplete-type parameters), and if so registers it as a template and  >    returns T.  Otherwise returns NIL.  >   >    A type is treated as incomplete only if incomplete-type-p says so AND the  >    type is NOT a mangled/instantiated concrete struct (i.e. its name contains  >    an underscore AND has a registered struct definition).  Bare base names such  >    as PANTS and SHIRT have no underscore and remain eligible as implicit  >    template parameters even though they are in *crisp-structs*.  >   >    Endeavour 234: the registered def-function keeps the function's other DECLARATIONS (it used to keep  >    only the new signature), so a grid function with a function parameter -- the bitonic sort -- is still  >    a grid function when it is instantiated.
 
 
 ---
@@ -12513,7 +12599,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `%HOIST-SCALAR-MEMBER-CPP-TYPE`
 - **Args**: `(MEMBER-TYPE)`
 
-  > Endeavour 225 (BUG 192): the C++ type of a SCALAR struct member whose type is a symbol.  A 16-bit  >    float is uint16_t (the Crisp names half / bfloat16 are not C++ types); anything else keeps the  >    spelling the struct emitters always used (its name, hyphens to underscores).
+  > Endeavour 225 (BUG 192): the C++ type of a SCALAR struct member whose type is a symbol.  A 16-bit  >    float is uint16_t (the Crisp names half / bfloat16 are not C++ types).  >    Endeavour 234: anything else is crisp-type-to-cpp-type's spelling -- uint was written `uint`, which  >    is no C++ type (the L0 host did not compile a struct with a uint member), long `long` (32 bits on  >    Windows), bool `bool` (a 4-byte int at the ABI).  A struct name keeps its spelling (the fallback).
 
 
 ---
@@ -14165,6 +14251,13 @@ Generated on 2026-12-29T06:43:56.326291Z
 - **Args**: `(BASE-NAME ACTIVE-ENV)`
 
   > BUG 090 (b).  The mangled name of a lazily instantiated &optional / &key variant.  >    mangle-function-variant-name joins only the parameter TYPES, and bind-keyword-args represents  >    each supplied keyword as a placeholder parameter of type KEYWORD followed by its value -- so  >    (scale b :by 3) and (scale c :plus 5) both became SCALE_int_keyword_int, and the second call  >    would run the first call's variant.  Here each KEYWORD placeholder is replaced by the NAME of the  >    key it introduces (the parameter that follows it): SCALE_int_key-by_int vs SCALE_int_key-plus_int.  >    Keys are named in CALL order, so (:by 1 :plus 2) and (:plus 2 :by 1) are separate, both correct,  >    variants.  Non-keyword parameters mangle exactly as before.
+
+
+---
+### DEFUN `%171-LLVM-SYMBOL-NAME`
+- **Args**: `(NAME)`
+
+  > BUG 171 (endeavour 234).  The LLVM symbol for the Crisp function spelled NAME (a string, already  >    carrying its mangled parameter types): lower-cased, - and ~ become _ (as before 234), and every other  >    character outside [a-z0-9_$] becomes _X followed by its char code in UPPER-case hex (! -> _X21,  >    ? -> _X3F, * -> _X2A, % -> _X25).  PTX identifiers allow only [A-Za-z0-9_$]: llc died on is-even?  >    or reset! with 'Symbol name with unsupported characters'.  The escape is upper-case and everything  >    else is lower-cased, so it cannot collide with a user's name: is-even? and is-even stay distinct.  >    Names with no punctuation are unchanged, so existing modules are byte-identical.
 
 
 ---
@@ -17180,7 +17273,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ---
 ### DEFVAR `*230-SUBSTITUTED*`
 
-  > Endeavour 230.  Each cons whose CAR the reader replaced by a parameter's value -> the parameter's  >    name, so a binding position that held a parameter name can be refused by name (decision 6).
+  > Endeavour 230.  Each cons whose CAR the reader replaced by a parameter's value -> the parameter's  >    name, so a binding position that held a parameter name can be refused by name (decision 6).  >    NOT weak: %230-reset-parameters CLRHASHes it per compile unit, and on SBCL 2.5.11 clrhash of a  >    :weakness :key table, then a GC, corrupts it ("Corrupt NEXT-chain" errors; the next spec's read  >    then hung); 18 in 300 in put_temp_files_here/230-fold/stress.lisp, 0 with a plain table).
 
 
 ---
@@ -18091,10 +18184,44 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
+### DEFUN `%168-HEAD-NAME`
+- **Args**: `(FORM)`
+
+  > The upper-case name of FORM's head symbol, or NIL when FORM is not a list headed by a symbol.
+
+
+---
+### DEFPARAMETER `*168-TEMPLATABLE-HEADS*`
+
+  > BUG 168.  The forms with-template-type can template.  Anything else in its body was silently dropped  >    before endeavour 234; now it is an error naming the form.
+
+
+---
+### DEFUN `%168-GRID-FUNCTION-AS-DEF-FUNCTION`
+- **Args**: `(FORM)`
+
+  > BUG 168.  (def-grid-function NAME PARAMS decls... body...) as the def-function it expands to --  >    the same shape def-grid-function's own macro produces (src/macros.lisp): the declarations, then  >    (declare (grid-function)), the body, and a trailing (return).  As a def-function, with-template-type  >    registers it as a template, and a call from a kernel instantiates it lazily like any templated  >    function.
+
+
+---
+### DEFUN `%168-TEMPLATABLE-BODY`
+- **Args**: `(BODY)`
+
+  > BUG 168 (endeavour 234).  BODY of a with-template-type, ready to template: each def-grid-function  >    rewritten as the def-function it expands to (%168-grid-function-as-def-function), and a form  >    with-template-type cannot template an error naming it (it used to vanish without a word).  Returns the  >    new body (its declare first, when it has one) and the grid functions' names, in order.
+
+
+---
+### DEFUN `%168-MARK-GRID-FUNCTIONS`
+- **Args**: `(GRID-NAMES EXPANSION)`
+
+  > BUG 168 (endeavour 234).  EXPANSION (a with-template-type's), preceded by the forms that mark each of  >    GRID-NAMES a grid function.
+
+
+---
 ### DEFMACRO `WITH-TEMPLATE-TYPE`
 - **Args**: `(PARAMS &BODY BODY)`
 
-  > Defines templates for the enclosed forms.
+  > Defines templates for the enclosed forms.  >    BUG 168 (endeavour 234): a def-grid-function is templated as the def-function it expands to, and  >    marked a grid function; a form with-template-type cannot template is an error naming it.
 
 
 ---
@@ -18119,10 +18246,10 @@ Generated on 2026-12-29T06:43:56.326291Z
 
 
 ---
-### DEFUN `%SOA-CANONICAL-TEMPLATE-SIG`
+### DEFUN `%CANONICAL-TEMPLATE-SIG`
 - **Args**: `(SIG)`
 
-  > Endeavour 222: a template signature type (soa-vector S :address-space A :align L) in its  >    canonical positional form (soa-vector S A L) -- the shape an unmangled soa-vector argument type  >    has, so match-template-arg can infer S.  Any other SIG is returned unchanged.
+  > Endeavour 222: a template signature type (soa-vector S :address-space A :align L) in its  >    canonical positional form (soa-vector S A L) -- the shape an unmangled soa-vector argument type  >    has, so match-template-arg can infer S.  >    Endeavour 234: likewise a (vector T ...), (matrix T ...) or (tensor T N ...) written WITH keyword  >    properties is matched in its canonical (tensor T RANK ADDR ALIGN LAYOUT) form -- the form a storage  >    handle argument's type has -- so T is inferred from a shared or global vector.  The bare (vector T)  >    is left alone: its canonical form has NIL slots that no concrete argument matches (it is used with an  >    explicit gen-).  And a MANGLED storage-handle symbol (TENSOR_FLOAT_1_LOCAL_COMPACT_LAST -- what an  >    implicit template's signature holds for an inline spec) is matched as its unmangled list.  Any other  >    SIG is returned unchanged.
 
 
 ---
@@ -18156,7 +18283,7 @@ Generated on 2026-12-29T06:43:56.326291Z
 ### DEFUN `INSTANTIATE-TEMPLATE`
 - **Args**: `(NAME-OR-TMPL CONCRETE-TYPES &OPTIONAL OVERRIDE-NAME)`
 
-  > Generates the specialized code for a template.   >    name-or-tmpl can be a symbol (name) or a template-data struct.  >    override-name: If provided (string or symbol), renames the generated function/kernel.
+  > Generates the specialized code for a template.   >    name-or-tmpl can be a symbol (name) or a template-data struct.  >    override-name: If provided (string or symbol), renames the generated function/kernel.  >    Endeavour 234: each top-level form of the result is tagged with its TEMPLATE-DATA in  >    *234-form-template*, so Pass 2 can replay the template's scratch counter range when it compiles it.
 
 
 ---

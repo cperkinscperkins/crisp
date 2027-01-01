@@ -1,0 +1,28 @@
+;; TEST-EXPECT: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv]: PASS
+;; COMPILE-WITH[--hardware-profile=bmg --ir-target=spv --differentiate]: PASS
+;; HOIST-HARDWARE-PROFILE: bmg
+;; VERIFY-AUTODIFF: A=4x16@0:0.01 at.A=0,2 expect.A=2.0 group=64 h=0.5 atol=5e-1 output-mat=4x16
+;;
+;; Endeavour 234, step 4.  A differentiated kernel MAY sort integer keys: an integer vector carries no
+;; gradient, so the backward pass over the sort moves nothing -- but the backward must still see the
+;; SORTED keys when it reads them.  Thread t holds key 63 - t; after the sort thread t reads key t, and
+;; C_t = A_t * key_t, so d loss / d A_j = j: 2.0 at j = 2.  Were the sort not replayed in the backward
+;; it would read 63 - 2 = 61.
+
+(def-type mat-t (matrix float :address-space :global :align :compact :contiguous-term :row-major))
+(def-type su    (vector uint  :address-space :local  :align :compact))
+
+(def-kernel diff_sort_integer_keys (A &out C)
+  (declare #'(mat-t &out mat-t)
+           (global-size :set-to 64)
+           (local-size  :set-to 64))
+  (let ((t0   (get-local-linear-id))
+        (row  (/ t0 16ul))
+        (col  (rem t0 16ul))
+        (keys (make-scratch-vector su 64))
+        (temp (make-scratch-vector su 64)))
+    (set! (~ keys t0) (to-uint (- 63ul t0)))
+    (sync-workgroup)
+    (sort-workgroup! keys temp)
+    (set! (~ C row col) (* (~ A row col) (to-float (~ keys t0))))))

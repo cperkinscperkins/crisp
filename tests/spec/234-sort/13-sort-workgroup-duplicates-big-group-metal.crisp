@@ -1,0 +1,49 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 1025 2 3
+;; SKIP-WITH[--differentiate]: "integer sort checked in the kernel; no differentiable value"
+;;
+;; Endeavour 234, step 2.  A 512-thread workgroup (32 BMG warps: 512 digit counters, the scratch's
+;; whole BMG size at 1024 threads is 1024) sorting 3000 keys with only five distinct values, so whole
+;; warps hold the same digit (every lane a peer).  Then it sorts the SAME vector again, already sorted
+;; (the scratch is reused).  Checks: order and the multiset hash.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type su    (vector uint :address-space :local  :align :compact))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-kernel sort_duplicates (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 1024)
+           (local-size  :set-to 512))
+  (let ((tid  (to-uint (get-local-linear-id)))
+        (g    (to-uint (get-workgroup-id 0)))
+        (keys (make-scratch-vector su 3000))
+        (temp (make-scratch-vector su 3000))
+        (h0   0u)
+        (h1   0u))
+    (dotimes (j 6u)
+      (let ((p (+ (* j 512u) tid)))
+        (when (< p 3000u)
+          (set! (~ keys p) (* 1000003u (rem (mix (+ p (* g 3000u))) 5u)))
+          (set! h0 (+ h0 (mix (~ keys p)))))))
+    (sync-workgroup)
+    (sort-workgroup! keys temp)
+    (sort-workgroup! keys temp)
+    (dotimes (j 6u)
+      (let ((p (+ (* j 512u) tid)))
+        (when (< p 3000u)
+          (set! h1 (+ h1 (mix (~ keys p))))
+          (when (< p 2999u)
+            (when (> (~ keys p) (~ keys (+ p 1u)))
+              (atomic-inc! (~ res 0ul)))))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))

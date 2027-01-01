@@ -1,6 +1,6 @@
 ;; TEST-EXPECT: PASS
 ;; TEST-WITH[--ir-target=ptx] : validate-ptx-211-shift-rotate
-;; TEST-WITH[--ir-target=spv] : validate-spv-211-helpers-noinline
+;; TEST-WITH[--ir-target=spv] : validate-spv-211-helpers-inlinable
 ;; TEST-HOIST[L0]: validate-l0-host-run
 ;; TEST-HOIST[CUDA]: validate-cuda-host-run
 ;; HOIST-EXPECT: BUFFER a: 4096 2048 1024 512
@@ -15,8 +15,8 @@
 ;; THE VALIDATORS:
 ;;   PTX: a 32-bit rotate by a run-time count is ONE funnel shift (shf.l.wrap.b32 / shf.r.wrap.b32);
 ;;        the kernel has no selp.b32 (the ash select chain) and no call to a __crisp_ helper.
-;;   SPIR-V: each __crisp_shift_* / __crisp_rotate_* helper keeps FunctionControl DontInline -- the BMG
-;;        needs inline integer bodies behind a helper (BUG 120 family), as for ash and popcount.
+;;   SPIR-V: no __crisp_shift_* / __crisp_rotate_* helper has FunctionControl DontInline -- since BUG 120
+;;        (2026-12-31) IGC inlines them; the BMG miscompile behind the old noinline no longer reproduces.
 ;; The counts are RUNTIME values (the global id i = 0..3), so nothing folds.
 ;;   a: (shift-right 4096u i)                      4096 2048 1024 512
 ;;   b: (rotate-right 1u (+ i 1))                  2^31 2^30 2^29 2^28

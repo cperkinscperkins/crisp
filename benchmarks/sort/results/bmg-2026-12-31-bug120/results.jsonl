@@ -1,0 +1,12 @@
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 1024, "n": 16777216, "groups": 640, "us": 5686.93, "gkeys": 2.9501358377894578, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 1024, "n": 16777216, "groups": 1280, "us": 5707.57, "gkeys": 2.9394674090725124, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 1024, "n": 16777216, "groups": 640, "us": 5921.1900000000005, "gkeys": 2.8334196335533903, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 1024, "n": 16777216, "groups": 1280, "us": 5916.975, "gkeys": 2.8354380405528157, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 2048, "n": 16777216, "groups": 640, "us": 4043.21, "gkeys": 4.14947925039758, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 2048, "n": 16777216, "groups": 1280, "us": 4051.9449999999997, "gkeys": 4.140533990466307, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 2048, "n": 16777216, "groups": 640, "us": 6083.014999999999, "gkeys": 2.758042845529725, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 2048, "n": 16777216, "groups": 1280, "us": 6091.385, "gkeys": 2.7542530967916163, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 4096, "n": 16777216, "groups": 640, "us": 3923.4, "gkeys": 4.276193097823317, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_radix", "tile": 4096, "n": 16777216, "groups": 1280, "us": 3897.5550000000003, "gkeys": 4.3045488774372656, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 4096, "n": 16777216, "groups": 640, "us": 6619.965, "gkeys": 2.5343360576679785, "ok": true}
+{"platform": "bmg", "contender": "crisp", "name": "wg_bitonic", "tile": 4096, "n": 16777216, "groups": 1280, "us": 6626.879999999999, "gkeys": 2.5316915350813662, "ok": true}

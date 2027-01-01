@@ -40,6 +40,21 @@ SRC = r'''
   (loop-vector-stride X (i)
     (set! (~ Y i) (* 2.0 (~ X i)))))
 
+;; BUG 226: a grid sized by occupancy.  scale is the guide's first kernel, exactly (no local-size);
+;; grid_stride_256 has 256-thread groups.  Both grids are smaller than the work, so the stride loop runs.
+(def-kernel scale (A &out B)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (* 2.0 (~ A i)))))
+
+(def-kernel grid_stride_256 (A &out B)
+  (declare #'(vec-t &out vec-t => nil)
+           (global-size :derive-from A :strategy :strided)
+           (local-size  :set-to 256))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (+ 1.0 (~ A i)))))
+
 (def-kernel scan_vec_inclusive (a &out out)
   (declare #'(u-vec &out u-vec => nil)
            (global-size :set-to 128)
@@ -82,6 +97,32 @@ class Generic(unittest.TestCase):
             MOD.launch("scan_vec_inclusive", a=a, out=out)
             got = list(struct.unpack(f"<{n}I", out.to_bytes()))
             self.assertEqual(got, [i * (i + 1) // 2 for i in range(n)])
+
+    def test_strided_grid(self):
+        """BUG 226: a :strategy :strided kernel launches, with a grid of (blocks per SM x SMs) groups --
+        asked of the driver here, not of the launcher -- and its stride loop covers the rest."""
+        import ctypes
+        n = 1 << 22
+        x = cc.empty((n,)).from_bytes(struct.pack(f"<{n}f", *[float(i % 1000) for i in range(n)]))
+        # the driver is asked directly, with this test's own bindings, so the test also runs (and fails at
+        # the launch, with BUG 226's message) against a launcher from before the fix: the positive control
+        cuda = cc._driver()
+        occupancy = cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor
+        occupancy.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t]
+        occupancy.restype = ctypes.c_int
+        sms = ctypes.c_int()
+        cc._cu(cuda.cuDeviceGetAttribute(ctypes.byref(sms), 16,       # CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT
+                                         MOD.device_index), "cuDeviceGetAttribute")
+        for name, f in (("scale", lambda v: 2.0 * v), ("grid_stride_256", lambda v: v + 1.0)):
+            y = cc.zeros((n,))
+            g, b = MOD.launch(name, a=x, b=y)
+            per_sm = ctypes.c_int()
+            cc._cu(occupancy(ctypes.byref(per_sm), MOD._fns[name], b[0] * b[1] * b[2], 0), "occupancy")
+            self.assertEqual(g, (per_sm.value * sms.value, 1, 1), name)
+            self.assertLess(g[0] * b[0], n, f"{name}: the grid covers the work; the stride loop is untested")
+            got = floats(y.to_bytes())
+            bad = [i for i in range(n) if got[i] != f(float(i % 1000))]
+            self.assertEqual(bad[:5], [], f"{name}: {len(bad)} wrong of {n}")
 
     def test_missing_and_wrong_type(self):
         with self.assertRaisesRegex(TypeError, "missing argument 'w'"):

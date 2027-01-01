@@ -1,0 +1,68 @@
+;; Workgroup sort benchmark (endeavour 234): many independent sorts of TILE keys, one tile per workgroup
+;; at a time.  Each workgroup loads a tile into shared memory, sorts it with sort-workgroup!, and writes
+;; it back; the workgroups stride over the tiles.  Built with -DTILE=1024 / 2048 / 4096.
+;;
+;;   wg_radix    uint keys, (sort-workgroup! keys temp)       -- the radix path
+;;   wg_bitonic  float keys, (sort-workgroup! keys #'less?)   -- the bitonic path
+;;
+;; The grid is fixed (1056 workgroups = 8 per H100 SM); TILE / 256 keys per thread.
+
+(def-parameter TILE 2048)
+
+(def-type u-vec (vector uint  :address-space :global :align :compact))
+(def-type f-vec (vector float :address-space :global :align :compact))
+(def-type su    (vector uint  :address-space :local  :align :compact))
+(def-type sf    (vector float :address-space :local  :align :compact))
+
+(def-function less? (a b)
+  (declare #'(float float => bool))
+  (< a b))
+
+(def-kernel wg_radix (src &out dst)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 270336)
+           (local-size  :set-to 256))
+  (let ((tid    (to-ulong (get-local-linear-id)))
+        (g      (to-ulong (get-workgroup-id 0)))
+        (ng     (to-ulong (get-num-groups 0)))
+        (tsize  (to-ulong TILE))
+        (ntiles (/ (length~ src) tsize))
+        (keys   (make-scratch-vector su TILE))
+        (temp   (make-scratch-vector su TILE)))
+    (dotimes+ (r (/ (+ ntiles (- ng 1ul)) ng))
+      (let ((which (+ (* r ng) g))
+            (base  (* which tsize)))
+        (when+ (< which ntiles)
+          (dotimes (j (/ tsize 256ul))
+            (let ((p (+ (* j 256ul) tid)))
+              (set! (~ keys p) (~ src (+ base p)))))
+          (sync-workgroup)
+          (sort-workgroup! keys temp)
+          (dotimes (j (/ tsize 256ul))
+            (let ((p (+ (* j 256ul) tid)))
+              (set! (~ dst (+ base p)) (~ keys p))))
+          (sync-workgroup))))))
+
+(def-kernel wg_bitonic (src &out dst)
+  (declare #'(f-vec &out f-vec => nil)
+           (global-size :set-to 270336)
+           (local-size  :set-to 256))
+  (let ((tid    (to-ulong (get-local-linear-id)))
+        (g      (to-ulong (get-workgroup-id 0)))
+        (ng     (to-ulong (get-num-groups 0)))
+        (tsize  (to-ulong TILE))
+        (ntiles (/ (length~ src) tsize))
+        (keys   (make-scratch-vector sf TILE)))
+    (dotimes+ (r (/ (+ ntiles (- ng 1ul)) ng))
+      (let ((which (+ (* r ng) g))
+            (base  (* which tsize)))
+        (when+ (< which ntiles)
+          (dotimes (j (/ tsize 256ul))
+            (let ((p (+ (* j 256ul) tid)))
+              (set! (~ keys p) (~ src (+ base p)))))
+          (sync-workgroup)
+          (sort-workgroup! keys #'less?)
+          (dotimes (j (/ tsize 256ul))
+            (let ((p (+ (* j 256ul) tid)))
+              (set! (~ dst (+ base p)) (~ keys p))))
+          (sync-workgroup))))))

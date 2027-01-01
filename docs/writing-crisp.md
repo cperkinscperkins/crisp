@@ -671,8 +671,8 @@ says what to do instead.
    `(to-int (get-workgroup-id 0))` so nothing is constant-folded away.
 4. For gradients: `VERIFY-AUTODIFF: input=1.5 atol=1e-3 expect.input=2.0` checks against finite differences.
 5. Known issues live in `plan/bugs.md`; check it when something compiles but computes the wrong thing
-   (BUG 120: some integer operations written inline in a kernel body misbehaved on the BMG; the compiler
-   routes the affected built-ins through helper functions).
+   (BUG 120: on Intel drivers older than 32.0.101.9261, some integer operations inline in a kernel body --
+   integer floor / round division, popcount, shifts -- misbehaved on the BMG.  Use that driver or newer.)
 
 ---
 
@@ -1181,4 +1181,76 @@ f = ct.autograd_function(mod, "square_scale")
 y = f(x, w); y.sum().backward()                          # x.grad, w.grad from square_scale_grad
 ```
 
+`ct.sort(x, out=None)` sorts a 1-D float32 / int32 / uint32 CUDA tensor ascending (keys only) with Crisp's
+device-wide radix sort (`crisp_gpu/sort_radix.crisp`, compiled on first use).  It is correct but, today, slow
+from Python: about 0.5 ms of host time a launch (BUG 227), so 9 ms at 2^24 keys where the kernels take 0.65 ms.
+
+One launcher limit: every launch costs host time (BUG 227, endeavour 236), so many small launches are slow.
+`:strategy :strided` grids are sized from the device's occupancy, as the hoisted launchers do.
+
 CUDA only for now: Intel GPUs from Python are a future direction.
+
+---
+
+## 22. Sorting a shared vector: `sort-workgroup!`
+
+Endeavour 234.  One form, two algorithms, chosen by the second argument.  Design doc: the *Sorting* chapter;
+the code is `src/prelude/sort.crisp` (plain Crisp -- read it to write a variant).
+
+```lisp
+(sort-workgroup! keys temp)        ; RADIX: uint, int or float keys, ascending, STABLE
+(sort-workgroup! keys #'before?)   ; BITONIC: any element type, (before? a b) -> bool, NOT stable
+```
+
+- Both sort a SHARED (`:local`) vector in place.  Every thread of the workgroup calls it at the same point
+  (it holds barriers); afterwards every thread sees the sorted vector.
+- `temp` is a second shared vector of the same type and length (the radix sort ping-pongs through it; it
+  is overwritten).  Crisp adds 2 KB (NVIDIA) / 4 KB (BMG) of counters of its own.
+- Any length: it need not match the workgroup size or be a power of two.  Any workgroup size up to 1024.
+- Radix keys are 32-bit: `uint`, `int`, `float` (-0.0 sorts just below +0.0; NaNs past the infinities).
+  Descending, or any other order: a comparison function.  Keys with values: a struct, sorted by a member
+  (bitonic) -- the whole element moves.
+- `--differentiate`: sorting INTEGER keys in a differentiated kernel is fine.  Sorting floats there is
+  refused ("sort-workgroup! has no gradient yet") -- declare the kernel `forward-only`, or keep the sort
+  out of the differentiated kernel.
+- A whole vector (one sort across workgroups) is a host loop of kernels, not one form: the design doc's
+  *Sorting a whole vector* section has the radix sort that does it.
+
+```lisp
+(def-type u-vec (vector uint  :address-space :global :align :compact))
+(def-type su    (vector uint  :address-space :local  :align :compact))
+(def-struct item (key float) (id uint))
+
+(def-function key-before? (a b)
+  (declare #'(item item => bool))
+  (< (key~ a) (key~ b)))
+
+;; Each workgroup sorts its 1024 keys (4 per thread) and writes them back.
+(def-kernel sort_tiles (src &out dst)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 1024)
+           (local-size  :set-to 256))
+  (let ((tid  (to-ulong (get-local-linear-id)))
+        (base (* (to-ulong (get-workgroup-id 0)) 1024ul))
+        (keys (make-scratch-vector su 1024))
+        (temp (make-scratch-vector su 1024)))
+    (dotimes (j 4ul)
+      (set! (~ keys (+ (* j 256ul) tid)) (~ src (+ base (* j 256ul) tid))))
+    (sync-workgroup)
+    (sort-workgroup! keys temp)                  ; radix: uint keys, stable
+    (dotimes (j 4ul)
+      (set! (~ dst (+ base (* j 256ul) tid)) (~ keys (+ (* j 256ul) tid))))))
+
+;; Any element type, by a comparison function: here items by their key (the ids come along).
+(def-kernel sort_items (&out dst)
+  (declare #'(u-vec &out u-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 256))
+  (let ((i  (get-local-linear-id))
+        (it (make-scratch-vector item 256)))
+    (set! (key~ it i) (to-float (rem (* i 37ul) 256ul)))
+    (set! (id~ it i) (to-uint i))
+    (sync-workgroup)
+    (sort-workgroup! it #'key-before?)           ; bitonic: not stable
+    (set! (~ dst i) (id~ it i))))
+```

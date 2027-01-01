@@ -241,3 +241,25 @@
                                  (format nil "key-~a" (string-downcase (symbol-name (parameter-def-name next))))
                                  (mangle-param-type-name (parameter-def-type p))))))
     (intern (format nil "~a_~{~a~^_~}" base-name parts) (symbol-package base-name))))
+
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 234 -- BUG 171: Lisp punctuation in an LLVM function name
+;;;; See tests/spec/234-sort/sort.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %171-llvm-symbol-name (name)
+  "BUG 171 (endeavour 234).  The LLVM symbol for the Crisp function spelled NAME (a string, already
+   carrying its mangled parameter types): lower-cased, - and ~ become _ (as before 234), and every other
+   character outside [a-z0-9_$] becomes _X followed by its char code in UPPER-case hex (! -> _X21,
+   ? -> _X3F, * -> _X2A, % -> _X25).  PTX identifiers allow only [A-Za-z0-9_$]: llc died on is-even?
+   or reset! with 'Symbol name with unsupported characters'.  The escape is upper-case and everything
+   else is lower-cased, so it cannot collide with a user's name: is-even? and is-even stay distinct.
+   Names with no punctuation are unchanged, so existing modules are byte-identical."
+  (let ((s (substitute #\_ #\~ (substitute #\_ #\- (string-downcase name)))))
+    (if (every (lambda (c) (or (char<= #\a c #\z) (char<= #\0 c #\9) (char= c #\_) (char= c #\$))) s)
+        s
+        (with-output-to-string (out)
+          (loop for c across s
+                do (if (or (char<= #\a c #\z) (char<= #\0 c #\9) (char= c #\_) (char= c #\$))
+                       (write-char c out)
+                       (format out "_X~:@(~2,'0x~)" (char-code c))))))))

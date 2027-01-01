@@ -1,0 +1,62 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "checked in the kernel; sort-workgroup! has no VJP (see sort.md)"
+;;
+;; Endeavour 234, step 2.  One kernel sorts a uint, an int and a float shared vector (three instantiations of
+;; the template, sharing its scratch).  1000 keys, NOT a multiple of the 256 threads: the last round has
+;; positions past the end.  int and float keys are signed, with negatives (the sign transforms).  res[0]
+;; counts out-of-order neighbours over all three; res[2] the multiset hash difference (of the sort keys).
+
+(def-type u-vec (vector uint  :address-space :global :align :compact))
+(def-type su    (vector uint  :address-space :local  :align :compact))
+(def-type si    (vector int   :address-space :local  :align :compact))
+(def-type sf    (vector float :address-space :local  :align :compact))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-kernel sort_three_types (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((tid (to-uint (get-local-linear-id)))
+        (g   (to-uint (get-workgroup-id 0)))
+        (n   1000u)
+        (ku  (make-scratch-vector su 1000))
+        (tu  (make-scratch-vector su 1000))
+        (ki  (make-scratch-vector si 1000))
+        (ti  (make-scratch-vector si 1000))
+        (kf  (make-scratch-vector sf 1000))
+        (tf  (make-scratch-vector sf 1000))
+        (h0  0u)
+        (h1  0u))
+    (dotimes (j 4u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (let ((x (mix (+ p (* g 4096u)))))
+            (set! (~ ku p) x)
+            (set! (~ ki p) (as-int x))
+            (set! (~ kf p) (* 0.001 (to-float (as-int (shift-right x 7u)))))
+            (set! (~ kf p) (if (= (logand x 1u) 1u) (- (~ kf p)) (~ kf p)))
+            (set! h0 (+ h0 (mix (sort-key (~ ku p))) (mix (sort-key (~ ki p))) (mix (sort-key (~ kf p)))))))))
+    (sync-workgroup)
+    (sort-workgroup! ku tu)
+    (sort-workgroup! ki ti)
+    (sort-workgroup! kf tf)
+    (dotimes (j 4u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (set! h1 (+ h1 (mix (sort-key (~ ku p))) (mix (sort-key (~ ki p))) (mix (sort-key (~ kf p)))))
+          (when (< (+ p 1u) n)
+            (when (> (~ ku p) (~ ku (+ p 1u))) (atomic-inc! (~ res 0ul)))
+            (when (> (~ ki p) (~ ki (+ p 1u))) (atomic-inc! (~ res 0ul)))
+            (when (> (~ kf p) (~ kf (+ p 1u))) (atomic-inc! (~ res 0ul)))))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))

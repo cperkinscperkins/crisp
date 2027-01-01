@@ -1,0 +1,56 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 257 2 3
+;; SKIP-WITH[--differentiate]: "checked in the kernel; sort-workgroup! has no VJP (see sort.md)"
+;;
+;; Endeavour 234, step 3.  The bitonic sort takes ANY element type: here a struct of a float key and a
+;; uint id, sorted by key -- the comparison function reads the member.  The whole struct moves, so the
+;; ids come along (a key/value sort, by way of the element type).  700 items, 256 threads.  Checks:
+;; keys in order; each item's id still matches its key (key = f(id)); the ids a permutation (hash).
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-struct item (key float) (id uint))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-function key-of-id (id)
+  (declare #'(uint => float))
+  (return (to-float (logand (mix id) 65535u))))
+
+(def-function key-before? (a b)
+  (declare #'(item item => bool))
+  (< (key~ a) (key~ b)))
+
+(def-kernel sort_bitonic_struct (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 256)
+           (local-size  :set-to 256))
+  (let ((tid (to-uint (get-local-linear-id)))
+        (n   700u)
+        (s   (make-scratch-vector item 700))
+        (h0  0u)
+        (h1  0u))
+    (dotimes (j 3u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (set! (key~ s p) (key-of-id p))
+          (set! (id~ s p) p)
+          (set! h0 (+ h0 (mix p))))))
+    (sync-workgroup)
+    (sort-workgroup! s #'key-before?)
+    (dotimes (j 3u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (set! h1 (+ h1 (mix (id~ s p))))
+          (when (!= (key~ s p) (key-of-id (id~ s p))) (atomic-inc! (~ res 0ul)))
+          (when (< (+ p 1u) n)
+            (when (> (key~ s p) (key~ s (+ p 1u))) (atomic-inc! (~ res 0ul)))))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))

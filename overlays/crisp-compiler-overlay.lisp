@@ -5,6 +5,25 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2026-12-31 -- endeavour 234 (sort-workgroup!: the sort prelude src/prelude/sort.crisp; BUGs 171,
+;;;; 168, 220-225) and its 12-31 follow-ups (BUG 120 lifted on SPIR-V, the PTX divmod helper inlinable) folded
+;;;; into src/ by script (put_temp_files_here/234-fold/fold.py: LIVE copies by text; 52 forms, 46 live):
+;;;;   * new      -> mangling (%171-llvm-symbol-name), codegen (%171-check-kernel-name), environment (the
+;;;;                 single-pass template scan + *234-template-scratch-range*), analysis/core (*234-form-template*,
+;;;;                 *234-no-gradient-functions*, %234-scan-reachable-templates), compiler (*234-sort-prelude-forms*),
+;;;;                 autodiff (the sort refusal), templates (the BUG 168 helpers + %168-templatable-body,
+;;;;                 %168-mark-grid-functions)
+;;;;   * replaced -> %kernel-llvm-name, generate-function-prototype, generate-node-ir (semantic-call),
+;;;;                 %185-helper-call, %185-divmod-helper (codegen); %lazy-variant-llvm-name,
+;;;;                 detect-and-register-implicit-template (environment); %ad-replay-fill-targets (autodiff);
+;;;;                 %soa-canonical-template-sig, renamed %canonical-template-sig (templates)
+;;;;   * merged   -> the nine capture wrappers, into their src definitions: prepends (%generate-backward-function-ast,
+;;;;                 %register-hof-entry, generate-backward-walk, scan-for-carriers), appends
+;;;;                 (%pre-register-hof-templates, %224-register-builtin-complex), instantiate-template (body in a
+;;;;                 let*), compile-toplevel-form (body as a local function), the with-template-type MACRO
+;;;;   * dropped  -> 6 dead copies, *234-sp-scanned* (unused)
+;;;;   Folded alongside: the spec-runner overlay (the BUG 120 *-helpers-inlinable validators).
+;;;;
 ;;;; EMPTY as of 2026-12-28 -- endeavour 230 (def-parameter NAME DEFAULT, -DNAME=VALUE, #+ / #- on parameters,
 ;;;; the macroexpand hook for parameters in macro logic, the .metacrisp :parameters record) folded into src/ by
 ;;;; script (put_temp_files_here/230-fold/fold.py: LIVE copies by text; 54 forms, 49 live):

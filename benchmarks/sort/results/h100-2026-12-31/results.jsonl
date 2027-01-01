@@ -1,0 +1,59 @@
+{"phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda": "12.4"}
+{"phase": "specs", "spec": "01-proto-radix-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "02-bug171-punctuated-names", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 10 1 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "03-bug168-templated-grid-function-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "10-sort-workgroup-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "11-sort-workgroup-three-types-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "12-sort-workgroup-short-and-small-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "13-sort-workgroup-duplicates-big-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 1025 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "20-sort-workgroup-bitonic-float-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "21-sort-workgroup-bitonic-struct-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 257 2 3"], "stderr": ""}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 1024, "n": 16777216, "us": 723.2480049133301, "gkeys": 23.197044286365486, "smem": 10272, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 1024, "n": 16777216, "us": 473.05598855018616, "gkeys": 35.46560323952039, "smem": 4096, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 2048, "n": 16777216, "us": 641.3120031356812, "gkeys": 26.160770292725175, "smem": 18464, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 2048, "n": 16777216, "us": 523.824006319046, "gkeys": 32.02834501208691, "smem": 8192, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 4096, "n": 16777216, "us": 636.0160112380981, "gkeys": 26.378606361403854, "smem": 34848, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 4096, "n": 16777216, "us": 600.4320085048676, "gkeys": 27.941908096766618, "smem": 16384, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 1024, "n": 16777216, "us": 582.5439989566803, "gkeys": 28.79991216122304, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 2048, "n": 16777216, "us": 565.3759837150574, "gkeys": 29.674440519665783, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 4096, "n": 16777216, "us": 584.8159790039062, "gkeys": 28.688025981396684, "ok": true}
+{"contender": "cub", "name": "block_radix", "tile": 1024, "n": 16777216, "us": 355.04, "gkeys": 47.254, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 2048, "n": 16777216, "us": 251.26, "gkeys": 66.771, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 4096, "n": 16777216, "us": 232.48, "gkeys": 72.166, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 1024, "n": 16777216, "us": 1344.29, "gkeys": 12.48, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 2048, "n": 16777216, "us": 720.67, "gkeys": 23.28, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 4096, "n": 16777216, "us": 399.58, "gkeys": 41.987, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 16777216, "us": 435.1, "gkeys": 38.559, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 16777216, "us": 474.27, "gkeys": 35.375, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 134217728, "us": 2733.12, "gkeys": 49.108, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 134217728, "us": 3120.1, "gkeys": 43.017, "ok": true, "phase": "ladder"}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "uniform", "n": 16777216, "us": 1254.9920082092285, "gkeys": 13.368384730943205, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "bitonic", "data": "uniform", "n": 16777216, "us": 6444.176197052002, "gkeys": 2.603469471811622, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "uniform", "n": 16777216, "us": 932.5760006904602, "gkeys": 17.9901863092965, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "uniform", "n": 16777216, "us": 799.6799945831299, "gkeys": 20.979912106899583, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "uniform", "n": 16777216, "us": 746.4959919452667, "gkeys": 22.474623013421496, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "uniform", "n": 16777216, "us": 1297.007977962494, "gkeys": 12.93532212990378, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "uniform", "n": 16777216, "us": 647.680014371872, "gkeys": 25.90355673745893, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "uniform", "n": 16777216, "us": 1085.1680040359497, "gkeys": 15.460477951434514, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "narrow", "n": 16777216, "us": 1168.832004070282, "gkeys": 14.353830098402392, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "bitonic", "data": "narrow", "n": 16777216, "us": 6438.448190689087, "gkeys": 2.605785664977819, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "narrow", "n": 16777216, "us": 716.1279916763306, "gkeys": 23.427678005893146, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "narrow", "n": 16777216, "us": 618.943989276886, "gkeys": 27.106194244815057, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "narrow", "n": 16777216, "us": 579.6320140361786, "gkeys": 28.944598631077035, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "narrow", "n": 16777216, "us": 1217.0720100402832, "gkeys": 13.784900040092698, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "narrow", "n": 16777216, "us": 506.6560208797455, "gkeys": 33.11362208006221, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "narrow", "n": 16777216, "us": 825.9040117263794, "gkeys": 20.313760148628827, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "uniform", "n": 134217728, "us": 9297.776222229004, "gkeys": 14.435465512615155, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "uniform", "n": 134217728, "us": 6453.775882720947, "gkeys": 20.796775475167735, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "uniform", "n": 134217728, "us": 5394.528150558472, "gkeys": 24.88034620527562, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "uniform", "n": 134217728, "us": 4920.032024383545, "gkeys": 27.279848451152468, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "uniform", "n": 134217728, "us": 9641.664028167725, "gkeys": 13.920597897612739, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "uniform", "n": 134217728, "us": 4292.304039001465, "gkeys": 31.269389768396646, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "uniform", "n": 134217728, "us": 7313.600063323975, "gkeys": 18.351800322398145, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "narrow", "n": 134217728, "us": 8642.768383026123, "gkeys": 15.529483384466896, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "narrow", "n": 134217728, "us": 4921.504020690918, "gkeys": 27.27168919007761, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "narrow", "n": 134217728, "us": 4108.991861343384, "gkeys": 32.66439373187738, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "narrow", "n": 134217728, "us": 3751.6160011291504, "gkeys": 35.77597706151257, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "narrow", "n": 134217728, "us": 8988.224029541016, "gkeys": 14.93261934269498, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "narrow", "n": 134217728, "us": 3228.3040285110474, "gkeys": 41.57530604758551, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "narrow", "n": 134217728, "us": 5529.3121337890625, "gkeys": 24.27385626863225, "ok": true}

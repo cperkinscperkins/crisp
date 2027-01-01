@@ -1,0 +1,163 @@
+{"phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda": "12.4"}
+{"phase": "specs", "spec": "01-proto-radix-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "02-bug171-punctuated-names", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 10 1 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "03-bug168-templated-grid-function-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "10-sort-workgroup-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "11-sort-workgroup-three-types-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "12-sort-workgroup-short-and-small-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "13-sort-workgroup-duplicates-big-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 1025 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "20-sort-workgroup-bitonic-float-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "21-sort-workgroup-bitonic-struct-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 257 2 3"], "stderr": ""}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 1024, "n": 16777216, "us": 583.4239721298218, "gkeys": 28.75647351059957, "smem": 10272, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 1024, "n": 16777216, "us": 468.9119905233383, "gkeys": 35.77902962403555, "smem": 4096, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 2048, "n": 16777216, "us": 513.5520100593567, "gkeys": 32.66897153817172, "smem": 18464, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 2048, "n": 16777216, "us": 519.7120010852814, "gkeys": 32.28175598209241, "smem": 8192, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 4096, "n": 16777216, "us": 513.1359994411469, "gkeys": 32.695456990489774, "smem": 34848, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 4096, "n": 16777216, "us": 586.1279964447021, "gkeys": 28.62380930746555, "smem": 16384, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 1024, "n": 16777216, "us": 580.6080102920532, "gkeys": 28.895943050390997, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 2048, "n": 16777216, "us": 569.1840052604675, "gkeys": 29.475909099593345, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 4096, "n": 16777216, "us": 588.0480110645294, "gkeys": 28.530350727024146, "ok": true}
+{"contender": "cub", "name": "block_radix", "tile": 1024, "n": 16777216, "us": 352.26, "gkeys": 47.628, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 2048, "n": 16777216, "us": 249.86, "gkeys": 67.148, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 4096, "n": 16777216, "us": 231.01, "gkeys": 72.626, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 1024, "n": 16777216, "us": 1339.87, "gkeys": 12.522, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 2048, "n": 16777216, "us": 720.77, "gkeys": 23.277, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 4096, "n": 16777216, "us": 402.05, "gkeys": 41.729, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 16777216, "us": 430.85, "gkeys": 38.94, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 16777216, "us": 471.62, "gkeys": 35.574, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32_narrow", "tile": 0, "n": 16777216, "us": 441.38, "gkeys": 38.011, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32_narrow_bits", "tile": 0, "n": 16777216, "us": 440.7, "gkeys": 38.069, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 134217728, "us": 2710.85, "gkeys": 49.511, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 134217728, "us": 3095.49, "gkeys": 43.359, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32_narrow", "tile": 0, "n": 134217728, "us": 2871.17, "gkeys": 46.747, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32_narrow_bits", "tile": 0, "n": 134217728, "us": 2870.27, "gkeys": 46.761, "ok": true, "phase": "ladder"}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "uniform", "n": 16777216, "us": 1249.1520047187805, "gkeys": 13.430884261180868, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "bitonic", "data": "uniform", "n": 16777216, "us": 6415.696144104004, "gkeys": 2.6150265884113275, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "uniform", "n": 16777216, "us": 931.9519996643066, "gkeys": 18.00223188108747, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "uniform", "n": 16777216, "us": 800.4000186920166, "gkeys": 20.961038990749515, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "uniform", "n": 16777216, "us": 745.9839880466461, "gkeys": 22.490048404297553, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "uniform", "n": 16777216, "us": 1295.8080172538757, "gkeys": 12.947300662296332, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "uniform", "n": 16777216, "us": 654.4319987297058, "gkeys": 25.63630145311605, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "uniform", "n": 16777216, "us": 1089.6639823913574, "gkeys": 15.396687668047003, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "narrow", "n": 16777216, "us": 1168.3679819107056, "gkeys": 14.359530781186905, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "bitonic", "data": "narrow", "n": 16777216, "us": 6426.239967346191, "gkeys": 2.610735995737861, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "narrow", "n": 16777216, "us": 728.4799814224243, "gkeys": 23.030442054483007, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "narrow", "n": 16777216, "us": 624.6559917926788, "gkeys": 26.85832877685467, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "narrow", "n": 16777216, "us": 582.863986492157, "gkeys": 28.78410124627893, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "narrow", "n": 16777216, "us": 1214.5119905471802, "gkeys": 13.813956659613774, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "narrow", "n": 16777216, "us": 511.1840069293976, "gkeys": 32.82030691996433, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "narrow", "n": 16777216, "us": 838.5280072689056, "gkeys": 20.00793754599034, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "uniform", "n": 134217728, "us": 9239.247798919678, "gkeys": 14.526910731379425, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "uniform", "n": 134217728, "us": 6429.471969604492, "gkeys": 20.87538893310649, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "uniform", "n": 134217728, "us": 5381.263971328735, "gkeys": 24.941673315992176, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "uniform", "n": 134217728, "us": 4906.496047973633, "gkeys": 27.355107736290034, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "uniform", "n": 134217728, "us": 9593.408107757568, "gkeys": 13.990620068739368, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "uniform", "n": 134217728, "us": 4315.279960632324, "gkeys": 31.102901601854096, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "uniform", "n": 134217728, "us": 7280.256032943726, "gkeys": 18.435852721752415, "ok": true}
+{"phase": "ladder", "contender": "torch", "name": "torch.sort", "data": "narrow", "n": 134217728, "us": 8597.296237945557, "gkeys": 15.611620710195883, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1c (ranked)", "data": "narrow", "n": 134217728, "us": 4907.21583366394, "gkeys": 27.35109531544432, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "v1i (ranked)", "data": "narrow", "n": 134217728, "us": 4099.280118942261, "gkeys": 32.741780045671106, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "rotk (ranked)", "data": "narrow", "n": 134217728, "us": 3743.5519695281982, "gkeys": 35.85304253620807, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "torch (ranked)", "data": "narrow", "n": 134217728, "us": 8953.680038452148, "gkeys": 14.990230544713842, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "ballot", "data": "narrow", "n": 134217728, "us": 3223.7600088119507, "gkeys": 41.63390811757825, "ok": true}
+{"phase": "ladder", "contender": "crisp", "name": "onesweep", "data": "narrow", "n": 134217728, "us": 5500.56004524231, "gkeys": 24.400738633167208, "ok": true}
+{"phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda": "12.4"}
+{"phase": "c9-env", "crisp_gpu": "0.5.1.dev234", "uint32": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 1, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 5, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 100, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4096, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 4097, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 12345, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 1048613, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.float32", "n": 16777216, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 1, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 5, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 100, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4096, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 4097, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 12345, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 1048613, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.int32", "n": 16777216, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "full", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "narrow", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 0, "data": "equal", "ok": true}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 5, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 100, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4096, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 4097, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 12345, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 1048613, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "full", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "narrow", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "dtype": "torch.uint32", "n": 16777216, "data": "equal", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "c9", "case": "views", "ok": false, "why": "RuntimeError('sort_minmax: launch: :strategy :strided sizes the grid by occupancy: set how many groups can be resident (crisp_launch_set_resident_groups)')"}
+{"phase": "divmod-spec", "variant": "ship", "spec": "01-int-div-truncate-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "02-int-div-floor-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "03-int-div-ceil-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "04-int-div-round-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "05-int-div-round-ties-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "06-uint-div-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "ship", "spec": "22-mod-rem-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "01-int-div-truncate-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "02-int-div-floor-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "03-int-div-ceil-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "04-int-div-round-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "05-int-div-round-ties-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "06-uint-div-metal", "ok": true, "missing": []}
+{"phase": "divmod-spec", "variant": "twin", "spec": "22-mod-rem-metal", "ok": true, "missing": []}
+{"phase": "divmod-bench", "variant": "ship", "n": 16777216, "us": 887.0240151882172, "ok": true, "mismatches": 0}
+{"phase": "divmod-bench", "variant": "twin", "n": 16777216, "us": 713.375985622406, "ok": true, "mismatches": 0}

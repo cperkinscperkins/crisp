@@ -1,0 +1,64 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 129 2 3
+;; SKIP-WITH[--differentiate]: "integer sort checked in the kernel; no differentiable value"
+;;
+;; Endeavour 234, step 2.  Lengths that do not fit the workgroup: a 64-thread workgroup sorts 100 keys
+;; (two rounds, the second mostly past the end), 37 keys (fewer keys than threads) and 1 key.  Small
+;; values (0..15) so every digit pass after the first sees all-zero digits.  res[0] counts out-of-order
+;; neighbours, res[2] the multiset hash difference.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type su    (vector uint :address-space :local  :align :compact))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-kernel sort_short_vectors (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 128)
+           (local-size  :set-to 64))
+  (let ((tid (to-uint (get-local-linear-id)))
+        (g   (to-uint (get-workgroup-id 0)))
+        (a   (make-scratch-vector su 100))
+        (ta  (make-scratch-vector su 100))
+        (b   (make-scratch-vector su 37))
+        (tb  (make-scratch-vector su 37))
+        (c   (make-scratch-vector su 1))
+        (tc  (make-scratch-vector su 1))
+        (h0  0u)
+        (h1  0u))
+    (dotimes (j 2u)
+      (let ((p (+ (* j 64u) tid)))
+        (when (< p 100u)
+          (set! (~ a p) (logand (mix (+ p (* g 1000u))) 15u))
+          (set! h0 (+ h0 (mix (~ a p)))))
+        (when (< p 37u)
+          (set! (~ b p) (mix (+ p 500u (* g 1000u))))
+          (set! h0 (+ h0 (mix (~ b p)))))))
+    (when (= tid 0u)
+      (set! (~ c 0u) 7u))
+    (sync-workgroup)
+    (sort-workgroup! a ta)
+    (sort-workgroup! b tb)
+    (sort-workgroup! c tc)
+    (dotimes (j 2u)
+      (let ((p (+ (* j 64u) tid)))
+        (when (< p 100u)
+          (set! h1 (+ h1 (mix (~ a p))))
+          (when (< p 99u)
+            (when (> (~ a p) (~ a (+ p 1u))) (atomic-inc! (~ res 0ul)))))
+        (when (< p 37u)
+          (set! h1 (+ h1 (mix (~ b p))))
+          (when (< p 36u)
+            (when (> (~ b p) (~ b (+ p 1u))) (atomic-inc! (~ res 0ul)))))))
+    (when (= tid 0u)
+      (when (!= (~ c 0u) 7u) (atomic-inc! (~ res 0ul))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))

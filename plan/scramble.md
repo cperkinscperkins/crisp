@@ -67,6 +67,9 @@ NEXT  (housekeeping-oct)
 - - - [x] H100 speed and :batch.   New feature plus profiling.
 - - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
 - - [ ] bitonic and radix sort
+- - [ ] 236 launch overhead (BUG 227): crisp_gpu.cuda.launch costs ~0.5 ms host time per launch, so
+        crisp_gpu.torch.sort is 9.2 ms vs 0.65 ms lean on H100.  Python only.  After the 234 fold.
+        Plan + measurements: tests/spec/236-launch-overhead/launch-overhead.md
 - - [x] DLPack support
 - - [x] def-parameter
 - - [ ] missing size expressions for scratch:  match-warp-size, match-warp-tile, match-total-warps.
@@ -83,6 +86,7 @@ NEXT  (housekeeping-oct)
 - - [ ] Rerun all benchmarks?
 - - [ ] Audit all links (from site and via repo) to make sure they are up-to-date
 - - - [ ] ["Contributing"](https://crisp-gpu.org/CONTRIBUTING/) needs work.
+- - [ ] GitHub Languages distribution is wonky. Mostly python?
 
 
 

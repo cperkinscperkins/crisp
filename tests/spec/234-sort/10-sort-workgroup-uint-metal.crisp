@@ -1,0 +1,46 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "integer sort checked in the kernel; no differentiable value"
+;;
+;; Endeavour 234, step 2.  (sort-workgroup! keys temp): the radix sort of a shared uint vector, from the
+;; prelude.  2048 scrambled keys per workgroup of 256 (8 per thread), two workgroups.  res[0] counts
+;; out-of-order neighbours; res[2] the difference of a hash of the multiset before and after (a lost or
+;; duplicated key shows); res[1] counts threads.  The harness fills res with 0 1 2 3.
+
+(def-type u-vec (vector uint :address-space :global :align :compact))
+(def-type su    (vector uint :address-space :local  :align :compact))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-kernel sort_workgroup_uint (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((tid  (to-uint (get-local-linear-id)))
+        (g    (to-uint (get-workgroup-id 0)))
+        (keys (make-scratch-vector su 2048))
+        (temp (make-scratch-vector su 2048))
+        (h0   0u)
+        (h1   0u))
+    (dotimes (j 8u)
+      (let ((p (+ (* j 256u) tid)))
+        (set! (~ keys p) (mix (+ p (* g 2048u))))
+        (set! h0 (+ h0 (mix (~ keys p))))))
+    (sync-workgroup)
+    (sort-workgroup! keys temp)
+    (dotimes (j 8u)
+      (let ((p (+ (* j 256u) tid)))
+        (set! h1 (+ h1 (mix (~ keys p))))
+        (when (< p 2047u)
+          (when (> (~ keys p) (~ keys (+ p 1u)))
+            (atomic-inc! (~ res 0ul))))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))

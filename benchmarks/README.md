@@ -94,6 +94,11 @@ benchmarks/
                                 # torch / torch_scatter), cub/ the CUB timer, results/ per run.
                                 # Run by hand; summarised in REPORT-scan.md.
 
+  sort/                         # Sorting (Endeavour 234): wg_sort.crisp (sort-workgroup!), build.py (builds
+                                # the CUDA bundle here), run_pod.py (runs it: Crisp vs CUB / torch, and the
+                                # device-wide radix ladder), run_bmg.py (Level Zero), cub/, results/ per run.
+                                # Run by hand; summarised in REPORT-sort.md.
+
   results/                      # Canonical JSON benchmark results
   results/scratch/              # Runs the report NEVER reads (see --scratch)
 scripts/
@@ -247,7 +252,7 @@ The `.json` files are machine-readable but hard to digest. To build the comparis
 #   benchmarks/REPORT.md            -- the index: devices, headlines, links
 #   benchmarks/REPORT-matmul.md     -- the matmul suite
 #   benchmarks/REPORT-reduction.md  -- the reduction suite
-# (benchmarks/REPORT-fno.md and REPORT-scan.md are written by hand -- see fno/README.md, scan/README.md --
+# (benchmarks/REPORT-fno.md, REPORT-scan.md and REPORT-sort.md are written by hand -- see fno/README.md, scan/README.md --
 #  and --all leaves them alone.)
 python scripts/crisp_bench/report.py --all
 

@@ -1,0 +1,29 @@
+{"phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda": "12.4"}
+{"phase": "specs", "spec": "01-proto-radix-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "02-bug171-punctuated-names", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 10 1 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "03-bug168-templated-grid-function-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "10-sort-workgroup-uint-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "11-sort-workgroup-three-types-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "12-sort-workgroup-short-and-small-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 129 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "13-sort-workgroup-duplicates-big-group-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 1025 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "20-sort-workgroup-bitonic-float-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 513 2 3"], "stderr": ""}
+{"phase": "specs", "spec": "21-sort-workgroup-bitonic-struct-metal", "ok": true, "rc": 0, "missing": [], "buffer": ["BUFFER res: 0 257 2 3"], "stderr": ""}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 1024, "n": 16777216, "us": 587.8079831600189, "gkeys": 28.542000926572545, "smem": 10272, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 1024, "n": 16777216, "us": 473.26400876045227, "gkeys": 35.45001455729115, "smem": 4096, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 2048, "n": 16777216, "us": 517.1039998531342, "gkeys": 32.44456821986486, "smem": 18464, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 2048, "n": 16777216, "us": 523.1039822101593, "gkeys": 32.07243028262722, "smem": 8192, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_radix", "tile": 4096, "n": 16777216, "us": 515.5519843101501, "gkeys": 32.54223921269406, "smem": 34848, "ok": true}
+{"phase": "wg", "contender": "crisp", "name": "wg_bitonic", "tile": 4096, "n": 16777216, "us": 588.8480246067047, "gkeys": 28.49158916887869, "smem": 16384, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 1024, "n": 16777216, "us": 578.6559879779816, "gkeys": 28.993419835894606, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 2048, "n": 16777216, "us": 566.4640069007874, "gkeys": 29.61744399576375, "ok": true}
+{"phase": "wg", "contender": "torch", "name": "rows_sort_f32", "tile": 4096, "n": 16777216, "us": 585.6319963932037, "gkeys": 28.648052195453268, "ok": true}
+{"contender": "cub", "name": "block_radix", "tile": 1024, "n": 16777216, "us": 354.43, "gkeys": 47.336, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 2048, "n": 16777216, "us": 251.1, "gkeys": 66.814, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "block_radix", "tile": 4096, "n": 16777216, "us": 232.1, "gkeys": 72.286, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 1024, "n": 16777216, "us": 1346.66, "gkeys": 12.458, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 2048, "n": 16777216, "us": 721.34, "gkeys": 23.258, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "segmented", "tile": 4096, "n": 16777216, "us": 399.97, "gkeys": 41.946, "ok": true, "phase": "wg"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 16777216, "us": 430.72, "gkeys": 38.952, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 16777216, "us": 472.06, "gkeys": 35.54, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_u32", "tile": 0, "n": 134217728, "us": 2724.64, "gkeys": 49.261, "ok": true, "phase": "ladder"}
+{"contender": "cub", "name": "device_radix_f32", "tile": 0, "n": 134217728, "us": 3113.6, "gkeys": 43.107, "ok": true, "phase": "ladder"}

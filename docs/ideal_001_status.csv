@@ -230,229 +230,221 @@ Scans and autodiff,228,implemented
 `filter`,229,not implemented
 Gather / Scatter,230,not implemented
 `find-indices`,231,not implemented
-Sorting,232,not implemented
-Bitonic Sort,233,not implemented
-"A working bitonic sort, today",234,implemented
-`bitonic-sort-workgroup`,235,not implemented
-`bitonic_merge_pass`,236,not implemented
-Don't Make Me Think `gen-bitonic-sort-vector`,237,not implemented
-Radix Sort,238,not implemented
-Radix Sort in Crisp,239,implemented
-The library forms,240,not implemented
-`histogram-pass`,241,not implemented
-`scan-histogram`,242,not implemented
-`scatter-pass`,243,not implemented
-Atomics,244,partially implemented
-Atomic Operations,245,implemented
-atomic-add!,246,implemented
-atomic-sub!,247,implemented
-atomic-inc!,248,implemented
-atomic-dec!,249,implemented
-atomic-min!,250,implemented
-atomic-max!,251,implemented
-atomic-xchg!  |   atomic-set!,252,implemented
-atomic-binop!,253,implemented
-atomic-op!,254,implemented
-atomic-cas!,255,implemented
-atomic-load,256,implemented
-atomic-store!,257,implemented
-Vector and Tensor Operations,258,not implemented
-`fill` and `iota`,259,not implemented
-`copy`,260,not implemented
-dot product,261,not implemented
-dot-prod-grid / dot-prod-seq,262,not implemented
-matrix multiplication (matmul),263,not implemented
-matmul,264,not implemented
-Matrix Vector Multiply `(m*v M v)`,265,not implemented
-Convolution,266,not implemented
-Math Operations & Arithmetic,267,implemented
-Floating Point Precision,268,implemented
-precision,269,implemented
-selecting precision,270,implemented
-overriding precision: `--force-math-precision`,271,implemented
-`--denormal-handling [preserve | ftz]`,272,implemented
-Floating Point Only Operations,273,implemented
-Unary Operations,274,implemented
-Binary Operations,275,implemented
-Transcendental Functions,276,implemented
-Autodiff,277,implemented
-Precision behavior,278,implemented
-Floating Point and Integer Operations,279,implemented
-Integer Only Operations,280,implemented
-Shifts and rotates: `shift-left` `shift-right` `rotate-left` `rotate-right`,281,implemented
-Integer Division,282,implemented
-`rem` and `mod`,283,implemented
-`/` truncating division,284,implemented
-`floor`,285,implemented
-`ceil`,286,implemented
-`round`,287,implemented
-Hardware Supported Math Operations,288,implemented
-`op-fma` Fused Multiply Add,289,implemented
-`op-saturate`  Clamp Between 0.0 and 1.0,290,implemented
-`op-imad` Integer Multiply-Add,291,implemented
-`op-imad-sat`  Integer Multiply-Add with Saturation,292,implemented
-`op-abs-diff` Absolute Value of Difference,293,implemented
-`op-min3` / `op-max3`  Min / Max of 3 Arguments,294,implemented
-`op-rsqrt-approx` (Reciprocal Square Root),295,implemented
-`op-rcp-approx` (Reciprocal),296,implemented
-`op-log2-approx` (Base-2 Logarithm),297,implemented
-`op-exp2-approx` (Base-2 Exponential),298,implemented
-`op-sin-approx`,299,implemented
-`op-cos-approx`,300,implemented
-`op-sincos-approx`,301,implemented
-`op-abs-diff-add` Absolute Difference and Add,302,implemented
-`op-sad` Sum of Absolute Differences,303,implemented
-Autodiff of the Hardware Math Operations,304,implemented
-Quantized Integers,305,implemented
-def-qint,306,implemented
-"Accumulator Types: set-accum, accum, base",307,implemented
-def-qint-product,308,implemented
-Conversions,309,implemented
-Operations,310,implemented
-Refused at compile time,311,implemented
-`to-sat`,312,implemented
-The Tile-Level Path: Integer MMA,313,implemented
-Quantized Integers and Autodiff,314,implemented
-"Low Precision Floats (""microfloats"")",315,implemented
-Microfloat Formats,316,implemented
-def-microfloat-block,317,implemented
-Records Can Hold Storage Handles,318,implemented
-Operations,319,implemented
-quantize-to-XXXX,320,implemented
-dequantize-from-XXXX,321,implemented
-element-wise access,322,implemented
-`~`,323,implemented
-`to-float`,324,implemented
-fake-quant-XXXX,325,implemented
-Microfloats and Autodiff,326,implemented
-Refused at compile time,327,implemented
-Complex Numbers,328,implemented
-Making and reading a complex,329,implemented
-Functions,330,implemented
-Arithmetic,331,implemented
-Containers,332,implemented
-Automatic differentiation,333,implemented
-soa-vector and complex,334,implemented
-Fast Fourier Transform (FFT),335,implemented
-`fft!` and `ifft!`,336,implemented
-Conventions,337,implemented
-Precision and element types,338,implemented
-The tile: AoS or SoA,339,implemented
-Automatic differentiation,340,implemented
-Building blocks (the prelude),341,implemented
-How it is lowered,342,implemented
-Limits and refusals,343,implemented
-Real input: two signals in one transform,344,implemented
-Fused Softmax,345,not implemented
-Builtin GPU Functions,346,implemented
-NEEDS DOCUMENTATION - MOVE,347,implemented
-Logging and Debugging,348,partially implemented
-Compile Time Output and Assert,349,implemented
-`c-t-output`,350,implemented
-`c-t-assert`,351,partially implemented
-"`(die ""disaster"")`",352,implemented
-`r-t-assert`,353,implemented
-Runtime Logging,354,implemented
-`r-t-output`,355,implemented
-Logging Utilities,356,partially implemented
-The Log,357,implemented
-Conditional Compilation,358,implemented
-defmacro,359,implemented
-Assist defmacro Development,360,not implemented
-`is-logging?`,361,implemented
-`is-runtime-checking?`,362,implemented
-`is-set?`,363,implemented
-`(declare (grid-level))`,364,implemented
-`(declare (warp-convergent))` and `(declare (workgroup-convergent))`,365,not implemented
-Static Analysys,366,implemented
-max-registers / warn-max-registers,367,implemented
-barrier deadlock checks,368,implemented
-Auto Differentiation (AD),369,implemented
-`--differentiate`,370,implemented
-Promoted adjoint types,371,implemented
-soa-vectors at the kernel boundary,372,implemented
-Foreign Function Interface (FFI),373,implemented
-`def-foreign-function`,374,implemented
-pointers and handles: `c-pointer`,375,implemented
-`base-ptr~` accessor,376,implemented
-handles,377,implemented
-basic invocation,378,implemented
-deferred invocation,379,not implemented
-Topologically Aware Compilation,380,implemented
-Hardware Profiles,381,implemented
-`def-hardware-profile`,382,implemented
-`:mma-shapes`,383,implemented
-`:mma-lowerings`,384,implemented
-`:stream-bytes-in-flight`,385,implemented
-`:stream-occupancy-target`,386,implemented
-Probing Hardware Profile,387,implemented
-`make-async-barrier`,388,implemented
-`load-tile`,389,implemented
-`:multicast`,390,implemented
-`load-tile-at`,391,implemented
-`store-tile`,392,implemented
-`store-tile-at`,393,implemented
-`prefetch-tile`,394,implemented
-`await`,395,implemented
-`signal`,396,implemented
-More Tile helpers,397,implemented
-Sync Operations,398,implemented
-sync-cluster,399,implemented
-Split-Phase Execution (Design Sketch),400,not implemented
-sync-workgroup,401,implemented
-sync-warp,402,implemented
-Sync on Arrival,403,implemented
-Semaphore Operations,404,not implemented
-Rings,405,implemented
-`ring-get`,406,implemented
-`make-register-tile-ring`,407,implemented
-`make-async-barrier-ring`,408,implemented
-Warp Specialization,409,implemented
-Matrix Multiplication,410,implemented
-`mma-lowering`,411,implemented
-`make-register-tile`,412,implemented
-matrix-multiply-tile-stride,413,implemented
-inner-dimension,414,implemented
-outer-dimensions,415,implemented
-fill-tile,416,implemented
-Autodiff,417,implemented
-mma-accumulate-via-tile,418,implemented
-Matrix Multiply with pipelining,419,implemented
-Matrix Multiply with Pipelining via Warp Specialization,420,implemented
-Operand layout: Intel MMA operands must be `:row-major`,421,implemented
-Hopper warpgroup MMA — `make-wgmma-accumulator` ✅ + `wgmma-accumulate-via-tile`,422,implemented
-Blackwell tensor cores — `make-tcgen05-accumulator` ✅ + `tcgen05-accumulate-via-tile`,423,implemented
-Compiler Invocation and Options,424,implemented
-`--output-base=<NAME>`,425,not implemented
-`--ir-target=<ID>`,426,implemented
-`--ir-target-arch=<ID>`,427,implemented
-`--hardware-profile=<NAME>`,428,implemented
-`--hoist=<ID>`,429,partially implemented
-`--metadata`,430,implemented
-`--differentiate`,431,implemented
-`--runtime-checks`,432,implemented
-`--logging-output`,433,implemented
-`--logging-size=<bytes>`,434,implemented
-`--debug` or `-g`,435,implemented
-`--hoist-kernel=file|source`,436,implemented
-`--single-pass`,437,implemented
-`--log-level`,438,implemented
-Compiliation Flags,439,implemented
-`-D`,440,implemented
-Math Flags `--math-precision`,441,implemented
---denormal-handling=ftz|preserve,442,implemented
-Fast Compilation,443,implemented
-Hoisting Code,444,implemented
-C API for Runtime Compilation,445,implemented
-Shape of it,446,implemented
-What a caller can ask,447,implemented
-Flags,448,implemented
-How it runs,449,implemented
-Dogfood: `--hoist-kernel=source`,450,implemented
-From Python: `crisp_gpu` and DLPack,451,implemented
-dot product and matmul,452,not implemented
-max-pool,453,not implemented
-Average Pool,454,not implemented
-ReLU,455,not implemented
-Acknowledgements,456,implemented
-SUMMARY (Total: 456),Impl: 385 (84.4%),Not Impl: 61 (13.4%) | Part: 10 (2.2%)
+Sorting,232,implemented
+`sort-workgroup!`,233,implemented
+Future directions,234,not implemented
+Sorting a whole vector,235,implemented
+Atomics,236,partially implemented
+Atomic Operations,237,implemented
+atomic-add!,238,implemented
+atomic-sub!,239,implemented
+atomic-inc!,240,implemented
+atomic-dec!,241,implemented
+atomic-min!,242,implemented
+atomic-max!,243,implemented
+atomic-xchg!  |   atomic-set!,244,implemented
+atomic-binop!,245,implemented
+atomic-op!,246,implemented
+atomic-cas!,247,implemented
+atomic-load,248,implemented
+atomic-store!,249,implemented
+Vector and Tensor Operations,250,not implemented
+`fill` and `iota`,251,not implemented
+`copy`,252,not implemented
+dot product,253,not implemented
+dot-prod-grid / dot-prod-seq,254,not implemented
+matrix multiplication (matmul),255,not implemented
+matmul,256,not implemented
+Matrix Vector Multiply `(m*v M v)`,257,not implemented
+Convolution,258,not implemented
+Math Operations & Arithmetic,259,implemented
+Floating Point Precision,260,implemented
+precision,261,implemented
+selecting precision,262,implemented
+overriding precision: `--force-math-precision`,263,implemented
+`--denormal-handling [preserve | ftz]`,264,implemented
+Floating Point Only Operations,265,implemented
+Unary Operations,266,implemented
+Binary Operations,267,implemented
+Transcendental Functions,268,implemented
+Autodiff,269,implemented
+Precision behavior,270,implemented
+Floating Point and Integer Operations,271,implemented
+Integer Only Operations,272,implemented
+Shifts and rotates: `shift-left` `shift-right` `rotate-left` `rotate-right`,273,implemented
+Integer Division,274,implemented
+`rem` and `mod`,275,implemented
+`/` truncating division,276,implemented
+`floor`,277,implemented
+`ceil`,278,implemented
+`round`,279,implemented
+Hardware Supported Math Operations,280,implemented
+`op-fma` Fused Multiply Add,281,implemented
+`op-saturate`  Clamp Between 0.0 and 1.0,282,implemented
+`op-imad` Integer Multiply-Add,283,implemented
+`op-imad-sat`  Integer Multiply-Add with Saturation,284,implemented
+`op-abs-diff` Absolute Value of Difference,285,implemented
+`op-min3` / `op-max3`  Min / Max of 3 Arguments,286,implemented
+`op-rsqrt-approx` (Reciprocal Square Root),287,implemented
+`op-rcp-approx` (Reciprocal),288,implemented
+`op-log2-approx` (Base-2 Logarithm),289,implemented
+`op-exp2-approx` (Base-2 Exponential),290,implemented
+`op-sin-approx`,291,implemented
+`op-cos-approx`,292,implemented
+`op-sincos-approx`,293,implemented
+`op-abs-diff-add` Absolute Difference and Add,294,implemented
+`op-sad` Sum of Absolute Differences,295,implemented
+Autodiff of the Hardware Math Operations,296,implemented
+Quantized Integers,297,implemented
+def-qint,298,implemented
+"Accumulator Types: set-accum, accum, base",299,implemented
+def-qint-product,300,implemented
+Conversions,301,implemented
+Operations,302,implemented
+Refused at compile time,303,implemented
+`to-sat`,304,implemented
+The Tile-Level Path: Integer MMA,305,implemented
+Quantized Integers and Autodiff,306,implemented
+"Low Precision Floats (""microfloats"")",307,implemented
+Microfloat Formats,308,implemented
+def-microfloat-block,309,implemented
+Records Can Hold Storage Handles,310,implemented
+Operations,311,implemented
+quantize-to-XXXX,312,implemented
+dequantize-from-XXXX,313,implemented
+element-wise access,314,implemented
+`~`,315,implemented
+`to-float`,316,implemented
+fake-quant-XXXX,317,implemented
+Microfloats and Autodiff,318,implemented
+Refused at compile time,319,implemented
+Complex Numbers,320,implemented
+Making and reading a complex,321,implemented
+Functions,322,implemented
+Arithmetic,323,implemented
+Containers,324,implemented
+Automatic differentiation,325,implemented
+soa-vector and complex,326,implemented
+Fast Fourier Transform (FFT),327,implemented
+`fft!` and `ifft!`,328,implemented
+Conventions,329,implemented
+Precision and element types,330,implemented
+The tile: AoS or SoA,331,implemented
+Automatic differentiation,332,implemented
+Building blocks (the prelude),333,implemented
+How it is lowered,334,implemented
+Limits and refusals,335,implemented
+Real input: two signals in one transform,336,implemented
+Fused Softmax,337,not implemented
+Builtin GPU Functions,338,implemented
+NEEDS DOCUMENTATION - MOVE,339,implemented
+Logging and Debugging,340,partially implemented
+Compile Time Output and Assert,341,implemented
+`c-t-output`,342,implemented
+`c-t-assert`,343,partially implemented
+"`(die ""disaster"")`",344,implemented
+`r-t-assert`,345,implemented
+Runtime Logging,346,implemented
+`r-t-output`,347,implemented
+Logging Utilities,348,partially implemented
+The Log,349,implemented
+Conditional Compilation,350,implemented
+defmacro,351,implemented
+Assist defmacro Development,352,not implemented
+`is-logging?`,353,implemented
+`is-runtime-checking?`,354,implemented
+`is-set?`,355,implemented
+`(declare (grid-level))`,356,implemented
+`(declare (warp-convergent))` and `(declare (workgroup-convergent))`,357,not implemented
+Static Analysys,358,implemented
+max-registers / warn-max-registers,359,implemented
+barrier deadlock checks,360,implemented
+Auto Differentiation (AD),361,implemented
+`--differentiate`,362,implemented
+Promoted adjoint types,363,implemented
+soa-vectors at the kernel boundary,364,implemented
+Foreign Function Interface (FFI),365,implemented
+`def-foreign-function`,366,implemented
+pointers and handles: `c-pointer`,367,implemented
+`base-ptr~` accessor,368,implemented
+handles,369,implemented
+basic invocation,370,implemented
+deferred invocation,371,not implemented
+Topologically Aware Compilation,372,implemented
+Hardware Profiles,373,implemented
+`def-hardware-profile`,374,implemented
+`:mma-shapes`,375,implemented
+`:mma-lowerings`,376,implemented
+`:stream-bytes-in-flight`,377,implemented
+`:stream-occupancy-target`,378,implemented
+Probing Hardware Profile,379,implemented
+`make-async-barrier`,380,implemented
+`load-tile`,381,implemented
+`:multicast`,382,implemented
+`load-tile-at`,383,implemented
+`store-tile`,384,implemented
+`store-tile-at`,385,implemented
+`prefetch-tile`,386,implemented
+`await`,387,implemented
+`signal`,388,implemented
+More Tile helpers,389,implemented
+Sync Operations,390,implemented
+sync-cluster,391,implemented
+Split-Phase Execution (Design Sketch),392,not implemented
+sync-workgroup,393,implemented
+sync-warp,394,implemented
+Sync on Arrival,395,implemented
+Semaphore Operations,396,not implemented
+Rings,397,implemented
+`ring-get`,398,implemented
+`make-register-tile-ring`,399,implemented
+`make-async-barrier-ring`,400,implemented
+Warp Specialization,401,implemented
+Matrix Multiplication,402,implemented
+`mma-lowering`,403,implemented
+`make-register-tile`,404,implemented
+matrix-multiply-tile-stride,405,implemented
+inner-dimension,406,implemented
+outer-dimensions,407,implemented
+fill-tile,408,implemented
+Autodiff,409,implemented
+mma-accumulate-via-tile,410,implemented
+Matrix Multiply with pipelining,411,implemented
+Matrix Multiply with Pipelining via Warp Specialization,412,implemented
+Operand layout: Intel MMA operands must be `:row-major`,413,implemented
+Hopper warpgroup MMA — `make-wgmma-accumulator` ✅ + `wgmma-accumulate-via-tile`,414,implemented
+Blackwell tensor cores — `make-tcgen05-accumulator` ✅ + `tcgen05-accumulate-via-tile`,415,implemented
+Compiler Invocation and Options,416,implemented
+`--output-base=<NAME>`,417,not implemented
+`--ir-target=<ID>`,418,implemented
+`--ir-target-arch=<ID>`,419,implemented
+`--hardware-profile=<NAME>`,420,implemented
+`--hoist=<ID>`,421,partially implemented
+`--metadata`,422,implemented
+`--differentiate`,423,implemented
+`--runtime-checks`,424,implemented
+`--logging-output`,425,implemented
+`--logging-size=<bytes>`,426,implemented
+`--debug` or `-g`,427,implemented
+`--hoist-kernel=file|source`,428,implemented
+`--single-pass`,429,implemented
+`--log-level`,430,implemented
+Compiliation Flags,431,implemented
+`-D`,432,implemented
+Math Flags `--math-precision`,433,implemented
+--denormal-handling=ftz|preserve,434,implemented
+Fast Compilation,435,implemented
+Hoisting Code,436,implemented
+C API for Runtime Compilation,437,implemented
+Shape of it,438,implemented
+What a caller can ask,439,implemented
+Flags,440,implemented
+How it runs,441,implemented
+Dogfood: `--hoist-kernel=source`,442,implemented
+From Python: `crisp_gpu` and DLPack,443,implemented
+dot product and matmul,444,not implemented
+max-pool,445,not implemented
+Average Pool,446,not implemented
+ReLU,447,not implemented
+Acknowledgements,448,implemented
+SUMMARY (Total: 448),Impl: 386 (86.2%),Not Impl: 52 (11.6%) | Part: 10 (2.2%)

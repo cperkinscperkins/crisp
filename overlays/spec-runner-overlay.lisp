@@ -1,5 +1,7 @@
 ;; overlays/spec-runner-overlay.lisp
 (in-package :crisp.spec-runner)
+;; EMPTY as of 2026-12-31 -- BUG 120 (234 follow-up) folded into tests/run-specs.lisp: %120-dontinline-crisp-helpers,
+;; %120-check-helpers-inlinable, validate-spv-200-/-211-helpers-inlinable replaced the two *-helpers-noinline validators.
 ;; EMPTY as of 2026-12-28 -- endeavour 230 (-D in spec directives) folded into tests/run-specs.lisp: parse-hoist-flags,
 ;; compile-crisp-file-to-ir-string and the four run-spec-*binary replaced; %230-check-fail-defines added; the two
 ;; capture wrappers merged (run-spec-file's let* binds *230-defines*; run-single-spec-pass wraps its body).

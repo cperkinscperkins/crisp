@@ -3522,6 +3522,48 @@
         (t (loop for x on form
                  thereis (and (consp x) (%210-find-store-transform (car x)))))))
 
+;;;; ----------------------------------------------------------------------
+;;;; Endeavour 234 -- a differentiated kernel that sorts floats is refused (the backward walk passed over the sort)
+;;;; See tests/spec/234-sort/sort.md.
+;;;; ----------------------------------------------------------------------
+
+(defun %234-sorted-element-type (vec flat-anf)
+  "Endeavour 234.  The element type of the shared vector VEC (a symbol) that a sort in FLAT-ANF sorts,
+   read from VEC's (make-scratch-vector TYPE ..) binding there: TYPE resolved through a def-type alias,
+   the element of a (vector E ..) / (tensor E ..), or TYPE itself.  NIL when it cannot be told."
+  (let ((binding (find-if (lambda (f) (and (consp f) (eq (car f) vec) (consp (cdr f)))) flat-anf)))
+    (when binding
+      (let ((value (second binding)))
+        (when (and (consp value) (symbolp (car value))
+                   (string-equal (symbol-name (car value)) "MAKE-SCRATCH-VECTOR"))
+          (let* ((ty (second value))
+                 (resolved (if (symbolp ty) (or (ignore-errors (resolve-type-alias ty)) ty) ty)))
+            (cond ((and (consp resolved) (symbolp (second resolved))) (second resolved))
+                  ((symbolp resolved) resolved)
+                  (t nil))))))))
+
+(defun %234-integer-type-p (ty)
+  "Endeavour 234.  T when TY names a signed or unsigned integer Crisp type."
+  (let ((info (and (symbolp ty) (gethash ty *crisp-types*))))
+    (and info (member (crisp-type-category info) '(:signed-int :unsigned-int)) t)))
+
+(defun %234-check-sorts-for-backward (flat-anf)
+  "Endeavour 234.  Refuses a differentiated kernel whose FLAT-ANF sorts anything but integers with the
+   workgroup sort (sort-radix / sort-bitonic, what sort-workgroup! expands to): no VJP is registered and
+   the backward walk cannot follow values moved between threads through shared memory (BUG 073)."
+  (labels ((walk (x)
+             (when (consp x)
+               (when (and (symbolp (car x))
+                          (member (symbol-name (car x)) '("SORT-RADIX" "SORT-BITONIC") :test #'string=))
+                 (let ((elem (and (symbolp (second x)) (%234-sorted-element-type (second x) flat-anf))))
+                   (log:debug "234: backward walk meets ~a of ~a (element ~a)" (car x) (second x) elem)
+                   (unless (and elem (%234-integer-type-p elem))
+                     (error 'crisp-compiler-error
+                            :message (format nil "sort-workgroup! has no gradient yet: it moves values between threads through shared memory, which the backward pass cannot follow, and no VJP is registered for it (~(~a~) of ~(~a~), elements ~(~a~)).  Sorting integer keys is fine.  If this kernel needs no gradient, declare it (forward-only) or give its spec SKIP-WITH[--differentiate]"
+                                             (car x) (second x) (or elem "unknown"))))))
+               (mapc #'walk x))))
+    (walk flat-anf)))
+
 (defun generate-backward-walk (flat-anf inputs outputs input-types output-types
                                         &key kernel-pkg)
   "Walks an ANF body backwards to accumulate adjoints.
@@ -3541,7 +3583,10 @@
    ring constructors, so a ring bound at kernel top level otherwise gets no adjoint).
    Endeavour 204: refuses an integer MMA first (no gradient through integers).
    Endeavour 210 (F-210-2): a store with a floating :transformF is REFUSED first -- the
-   store-tile(-at) backward never read its options, so the gradient would ignore the function."
+   store-tile(-at) backward never read its options, so the gradient would ignore the function.
+   Endeavour 234: first refuses a workgroup sort of non-integer elements, which it would otherwise pass
+   over silently (%234-check-sorts-for-backward)."
+  (%234-check-sorts-for-backward flat-anf)     ; Endeavour 234
   (let ((st (%210-find-store-transform flat-anf)))
     (when st
       (error 'crisp-compiler-error
@@ -4357,7 +4402,13 @@ to compute-base-type for derived types."
    has no companion, which is exactly the 137/04 case.  Reusing the HOF store rather than adding
    a global keeps it on the existing initialize-compiler clrhash, so a body cannot leak between
    two specs compiled in the same image (run-specs runs in-process).  The HOF reader is not
-   disturbed: it is only reached when *differentiable-functions* says :hof t."
+   disturbed: it is only reached when *differentiable-functions* says :hof t.
+   Endeavour 234: NIL for the sort prelude's grid functions (*234-no-gradient-functions*) -- they move
+   values between threads through shared memory, which a per-thread backward cannot follow (BUG 073)."
+  (when (and (symbolp name)
+             (member (symbol-name name) *234-no-gradient-functions* :test #'string=))
+    (log:info "234: ~a has no gradient (the workgroup sort) -- no _GRAD companion" name)
+    (return-from %generate-backward-function-ast nil))
   (log:debug "%%GBFA called for ~a is-system=~a" name (member '(crisp-system-generated) declarations :test #'equal))
   (when (%trivial-accessor-body-p body-forms)
         (log:info "AUTODIFF: ~a is a trivial field-extraction accessor — skipping _GRAD generation." name)
@@ -6561,7 +6612,9 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
 
    Bare `(set! SYM v)` is deliberately NOT collected here -- an ANF scalar temp is
    assigned constantly and none of it is observable.  Scalar writes are checked
-   separately, and only against the &out list."
+   separately, and only against the &out list.
+   Endeavour 234: the workgroup sort (sort-radix / sort-bitonic) is a filler of its vector(s), as
+   fft! is (225)."
   (let ((acc nil))
     (labels ((walk (f)
                (when (consp f)
@@ -6591,6 +6644,14 @@ scalar type (signed or unsigned).  Mirrors %crisp-float-type-p but for ints."
                       (dolist (s (list (second f) (third f)))
                         (when (and s (symbolp s)) (pushnew s acc))))
                      ((and op (member op '("FFT!" "IFFT!") :test #'string=))
+                      (when (and (second f) (symbolp (second f))) (pushnew (second f) acc)))
+                     ;; Endeavour 234: the workgroup sort rewrites its vector in place -- sort-radix
+                     ;; KEYS and its TEMP, sort-bitonic KEYS.  Without this the replay ended at the
+                     ;; set! that filled the keys and the backward read them UNsorted (234/30).
+                     ((and op (string= op "SORT-RADIX"))
+                      (dolist (s (list (second f) (third f)))
+                        (when (and s (symbolp s)) (pushnew s acc))))
+                     ((and op (string= op "SORT-BITONIC"))
                       (when (and (second f) (symbolp (second f))) (pushnew (second f) acc))))
                    ;; Descend into EVERY element, the head included.  Not (cdr f):
                    ;; a LET's binding list is itself a list whose CAR is the first

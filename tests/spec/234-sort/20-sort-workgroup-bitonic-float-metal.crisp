@@ -1,0 +1,63 @@
+;; TEST-EXPECT: PASS
+;; TEST-WITH[--ir-target=ptx]
+;; TEST-WITH[--hardware-profile=bmg --ir-target=spv]
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; TEST-HOIST[CUDA]: validate-cuda-host-run
+;; HOIST-HARDWARE-PROFILE: bmg
+;; HOIST-EXPECT: BUFFER res: 0 513 2 3
+;; SKIP-WITH[--differentiate]: "checked in the kernel; sort-workgroup! has no VJP (see sort.md)"
+;;
+;; Endeavour 234, step 3.  (sort-workgroup! keys #'before?): the bitonic sort by a comparison function.
+;; 1500 floats (not a power of two: positions past the end act as the largest element), 256 threads,
+;; ascending with (< a b), then DESCENDING with (> a b) -- a comparison function is how to sort in any
+;; order.  res[0] counts out-of-order neighbours in both; res[2] the multiset hash difference.
+
+(def-type u-vec (vector uint  :address-space :global :align :compact))
+(def-type sf    (vector float :address-space :local  :align :compact))
+
+(def-function mix (i)
+  (declare #'(uint => uint))
+  (let ((x (* (logxor i 2654435769u) 2246822519u)))
+    (return (logxor x (shift-right x 13u)))))
+
+(def-function ascending? (a b)
+  (declare #'(float float => bool))
+  (< a b))
+
+(def-function descending? (a b)
+  (declare #'(float float => bool))
+  (> a b))
+
+(def-kernel sort_bitonic_float (&out res)
+  (declare #'(&out u-vec => nil)
+           (global-size :set-to 512)
+           (local-size  :set-to 256))
+  (let ((tid (to-uint (get-local-linear-id)))
+        (g   (to-uint (get-workgroup-id 0)))
+        (n   1500u)
+        (s   (make-scratch-vector sf 1500))
+        (h0  0u)
+        (h1  0u))
+    (dotimes (j 6u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (let ((x (mix (+ p (* g 4096u)))))
+            (set! (~ s p) (* 0.01 (to-float (as-int (shift-right x 9u)))))
+            (set! (~ s p) (if (= (logand x 1u) 1u) (- (~ s p)) (~ s p)))
+            (set! h0 (+ h0 (mix (as-uint (~ s p)))))))))
+    (sync-workgroup)
+    (sort-workgroup! s #'ascending?)
+    (dotimes (j 6u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< p n)
+          (set! h1 (+ h1 (mix (as-uint (~ s p)))))
+          (when (< (+ p 1u) n)
+            (when (> (~ s p) (~ s (+ p 1u))) (atomic-inc! (~ res 0ul)))))))
+    (sync-workgroup)
+    (sort-workgroup! s #'descending?)
+    (dotimes (j 6u)
+      (let ((p (+ (* j 256u) tid)))
+        (when (< (+ p 1u) n)
+          (when (< (~ s p) (~ s (+ p 1u))) (atomic-inc! (~ res 0ul))))))
+    (atomic-add! (~ res 2ul) (- h0 h1))
+    (atomic-inc! (~ res 1ul))))
