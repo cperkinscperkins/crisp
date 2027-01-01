@@ -1,8 +1,9 @@
 # Endeavour 236: launch overhead (BUG 227)
 
 Recorded 2026-12-31, during 234 (sort).  Started 2026-12-31 on branch `launch-overhead`.  Python only, like 232.
-Status: steps 1 and 2 measured, a prototype proven equivalent and 4.9x faster on the sort (below); the
-patch to `python/` is not made yet (to be agreed).
+Status: DONE 2026-12-31, BUG 227 fixed.  On the H100, `crisp_gpu.torch.sort` at 2^24 went from 4784 to
+**875 µs** (torch.sort 1241), 1.26x the replay floor.  Tested with the dev236 wheel on one pod, and GPU-free
+in `scripts/test-wheel.sh`.  Steps 1-2 and the prototype are below, then step 3, the patch.
 
 **The problem.** `crisp_gpu.cuda.CudaModule.launch` costs about 0.5 ms of host time per launch.  On one
 launch that hides behind the GPU work; on a pipeline of short kernels it is the whole cost:
@@ -129,10 +130,69 @@ launcher can remove.  What remains per launch: `torch.cuda.current_stream()` onc
 on `sort_downsweep`, asked once per launch would save about 17 µs), `check_for` per tensor, and about 21 µs of
 Python.
 
+## Step 3: the patch (2026-12-31, agreed with Chris)
+
+- `python/crisp_gpu/_dlpack.py`: `Array.direct(device_type, device_id, dtype, shape, strides, data,
+  read_only=False)`, an Array read without a capsule; `check_for`, `slots` and `span_bytes` are unchanged.
+- `python/crisp_gpu/cuda.py`: the prototype's `_Plan`, `_geometry`, `_allow_shared` and `launch`, as proven
+  equivalent.  `_bind_tensor` is now `_read_array` (a Buffer via `Array.direct`, anything else through DLPack)
+  plus `_checked`.  The module docstring gains a paragraph on launch cost.
+- `python/crisp_gpu/torch.py`: the fast path, with `launch` asking `torch.cuda.current_stream` once per launch
+  and not once per tensor (3.4 µs each).  The stream it finds is also the launch's default stream.
+- Tests:
+  - **`tests/api/test_launch_nogpu.py`** (new, GPU-free, libcuda faked).  It checks:
+    - warm = cold: every driver call of 40 launches, packed bytes included, with the caches warm and with
+      them emptied before each launch;
+    - a repeated launch makes 0 compile-API calls;
+    - the geometry follows alternating sizes, `:strided` included;
+    - the 5 refusals, on every launch;
+    - 4 threads x 300 launches.
+
+    Positive controls: against HEAD's launcher, "asks nothing" fails (90 calls a repeat); against a cache
+    keyed without the extents, 3 of the 5 fail.  It runs in `scripts/test-wheel.sh`.
+  - `tests/api/test_dlpack.py`: `Array.direct` matches the capsule read for 5 layouts, the refusals included.
+  - `tests/api/test_dlpack_cuda.py` (pod), 3 new tests:
+    - alternating sizes in both layers;
+    - the torch layer on a current side stream, and on `stream=` another stream while the current one is
+      still writing;
+    - the direct read's refusals and `requires_grad`.
+- `scripts/test-wheel.sh`: now `pip install --pre`.  Without it pip skipped the dev wheel and tested 0.5.0,
+  the last release.
+
+**The dev236 wheel on one H100 pod** (`put_temp_files_here/236/pod/go-236b.sh`, about $0.20; rows in
+`benchmarks/sort/results/h100-2026-12-31-236/`).  A = HEAD's three files over the wheel, N = the wheel:
+
+| µs | A | N |
+|---|---|---|
+| `crisp_gpu.torch.sort` 2^24 | 4784 | **875** |
+| `crisp_gpu.torch.sort` 2^27 | 6339 | **5377** |
+| host per launch, `sort_scan_chunks` | 135 | **18.6** |
+| host per launch, `sort_downsweep` | 485 | **37.8** |
+| host per launch, on another stream (DLPack path) | 145 | 83.6 |
+
+`torch.sort` 1241 / 9237; the floor 695 µs (2^24), so the sort is at **1.26x** of it, its one host sync
+included.  c9's timing under N: float32 uniform 2^24 879 vs 1241, narrow 716 vs 1158, int32 864 vs 1234,
+uint32 847; at 2^27 5418 vs 9229 (uniform) and 4166 vs 8583 (narrow).  Correctness under N:
+`test_dlpack_cuda.py` 22/22 (5 skipped, no CuPy/JAX), `test_launch_nogpu.py` OK, c9 84/84, and the intro
+notebook's code cells run (the `%%bash` cell and `!` lines dropped): gradient error 3.6e-7.
+
+This pod's CPU (Xeon Platinum 8470) was faster than the first's: A was 4784 here, 6022 there.  Compare only
+within a pod.
+
+**Not done, and why:**
+- the prepared-launch API and CUDA graphs: the cache does what they would, with no API change;
+- a scratch pool: the sort has no global scratch, and no user has measured one;
+- `torch._C._cuda_getCurrentRawStream`, about 0.2 µs where the public call is 3.4 µs: it is private API.
+
 ## Decision log
 
-- 2026-12-31: measured before building (steps 1, 2), with the prototype kept in `put_temp_files_here/236/`;
-  nothing in `python/` has changed.
+- 2026-12-31: measured before building (steps 1, 2), with the prototype kept in `put_temp_files_here/236/`
+  until Chris agreed the patch.
+- 2026-12-31: the patch is the prototype as proven, except that the Buffer / tensor reads use the new
+  `Array.direct` and the current stream is asked once per launch.  `run_local.sh` re-ran the equivalence
+  (HEAD vs the patched `cuda.py`, 99 launches): identical.
+- 2026-12-31: a thread-local argument block per kernel (not a lock): `cuLaunchKernel` copies the arguments,
+  and no user code runs between the pack and the launch.
 - 2026-12-31: the geometry key is exactly the launch object's inputs (integer scalars via
   `crisp_launch_set_scalar`, extents via `crisp_launch_set_extent`), so a cached answer is by construction
   the one a fresh compute would give.  Resident groups are per device, and a module is loaded on one device.

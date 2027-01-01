@@ -13012,6 +13012,9 @@ jy = jax.numpy.from_dlpack(y)                  # no copy
     a slice such as `x[1:]` is refused rather than faulting;
   - writability: a read-only array, such as every JAX array, cannot be an `&out`.
 - **Arguments are placed by role** (`crisp_param_slot`); the grid comes from the launch object.
+- **A repeated launch is cheap** (about 20 µs of host time).  What the compile API says about a kernel is read
+  on its first launch, and the grid once per shape.  A `Buffer`, and a PyTorch tensor launched on PyTorch's
+  current stream, are read directly rather than through a DLPack capsule.
 - **The compiler's implicit scratch is handled here.**  Global scratch comes from CUDA's stream-ordered
   allocator.  Workgroup-local scratch is placed in the dynamic shared block at its offset.
 - **Streams.**  A launch runs on the stream given (an int handle, or a PyTorch / CuPy stream), and each

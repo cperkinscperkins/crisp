@@ -84,7 +84,9 @@ floats in [6252, 16255) -- the GPU MODE distribution, where the range reduction 
   grids, float32 / int32 / uint32) is correct on every case tried -- 84 of 84, lengths 0 to 2^24 -- but its
   **host overhead is about 0.5 ms a launch** (`crisp_gpu.cuda.launch`, BUG 227): 9220 us at 2^24 where the same
   kernels launched lean take 654.  At 2^27 the GPU work hides some of it (10169, still behind torch.sort's 9232).
-  The kernels are not the problem; the launcher is.
+  The kernels are not the problem; the launcher is.  **Fixed by endeavour 236** (BUG 227, 2026-12-31): on
+  one H100 pod, 4784 -> **875 us** at 2^24 (torch.sort 1241) and 6339 -> 5377 at 2^27 (torch.sort 9237);
+  host time 135 -> 18.6 us a launch.  Rows: `results/h100-2026-12-31-236/`.
 - **Onesweep is SLOWER than reduce-then-scan here** (1085 vs 648).  It was written for the contest and never
   tuned; its single launch per pass does not pay for its per-thread look-back.  It also needs forward
   progress that Intel does not promise (BUG 147).  The portable reduce-then-scan is the one to ship (D1).

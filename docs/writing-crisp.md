@@ -1182,10 +1182,13 @@ y = f(x, w); y.sum().backward()                          # x.grad, w.grad from s
 ```
 
 `ct.sort(x, out=None)` sorts a 1-D float32 / int32 / uint32 CUDA tensor ascending (keys only) with Crisp's
-device-wide radix sort (`crisp_gpu/sort_radix.crisp`, compiled on first use).  It is correct but, today, slow
-from Python: about 0.5 ms of host time a launch (BUG 227), so 9 ms at 2^24 keys where the kernels take 0.65 ms.
+device-wide radix sort (`crisp_gpu/sort_radix.crisp`, compiled on first use).  On an H100 it sorts 2^24 float32
+keys in about 0.88 ms (torch.sort: 1.24 ms) and 2^27 in 5.4 ms (9.2 ms).
 
-One launcher limit: every launch costs host time (BUG 227, endeavour 236), so many small launches are slow.
+A launch costs about 20 µs of host time on an H100 pod (endeavour 236).  The first launch of a kernel, and
+the first at each new shape, asks the compile API for the grid; later ones reuse it.  A PyTorch tensor is
+read directly when the launch is on PyTorch's current stream (the default), and through DLPack on any
+other stream, about 20 µs more a tensor.
 `:strategy :strided` grids are sized from the device's occupancy, as the hoisted launchers do.
 
 CUDA only for now: Intel GPUs from Python are a future direction.

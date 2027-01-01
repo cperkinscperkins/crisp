@@ -117,6 +117,26 @@ class Array:
         self.itemsize = (t.dtype.bits * t.dtype.lanes + 7) // 8
         self.read_only = bool(self.flags & FLAG_READ_ONLY)
 
+    @classmethod
+    def direct(cls, device_type, device_id, dtype, shape, strides, data, read_only=False):
+        """An Array read from a producer's own fields, with no capsule (release() has nothing to do):
+        DTYPE is (code, bits, lanes), SHAPE and STRIDES are in elements, DATA is the address of element
+        [0, .., 0].  It is checked by check_for like any other.  crisp_gpu.cuda reads its own Buffer
+        this way, and crisp_gpu.torch a tensor on PyTorch's current stream (BUG 227: a DLPack capsule
+        costs about 20 us a tensor)."""
+        a = cls.__new__(cls)
+        a._capsule = a._managed = None
+        a._versioned, a.version = False, (0, 0)
+        a.flags = FLAG_READ_ONLY if read_only else 0
+        a.device_type, a.device_id = device_type, device_id
+        a.dtype = tuple(dtype)
+        a.crisp_type = DL_TO_CRISP.get((dtype[0], dtype[1])) if dtype[2] == 1 else None
+        a.ndim, a.shape, a.strides = len(shape), tuple(shape), tuple(strides)
+        a.byte_offset, a.data = 0, data
+        a.itemsize = (dtype[1] * dtype[2] + 7) // 8
+        a.read_only = bool(read_only)
+        return a
+
     # -- facts -----------------------------------------------------------------------------------
     @property
     def numel(self):
