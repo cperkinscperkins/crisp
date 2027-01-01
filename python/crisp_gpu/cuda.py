@@ -8,8 +8,14 @@
     jy = jax.numpy.from_dlpack(y)                          # no copy
 
 Endeavour 232 (tests/spec/232-dlpack/dlpack.md).  Every tensor argument is read through DLPack
-(crisp_gpu._dlpack), checked against the parameter the compile API describes, and placed by ROLE
-(crisp_param_slot).  The grid comes from the API's launch object.  Nothing here imports a framework.
+(crisp_gpu._dlpack; a Buffer, Crisp's own, is read directly), checked against the parameter the compile
+API describes, and placed by ROLE (crisp_param_slot).  The grid comes from the API's launch object.
+Nothing here imports a framework.
+
+Launch cost (endeavour 236, BUG 227): what the compile API says about a kernel's slots is read on its
+first launch and kept, and the launch object's answer (grid, shared bytes, scratch sizes) is kept per
+the inputs it was given -- the tensor extents and integer scalars -- so a repeated launch asks the API
+nothing and packs its arguments with one struct call.
 
 Streams: STREAM is a CUstream handle (an int), or any object with .cuda_stream (PyTorch), .ptr (CuPy)
 or __cuda_stream__.  None is the legacy default stream.  Each array's producer is asked, through
@@ -25,6 +31,7 @@ import ctypes
 import logging
 import re
 import struct
+import threading
 
 from . import _capi, Module
 from . import compile as _compile
@@ -208,6 +215,10 @@ class Buffer:
         for n in self.shape:
             self.numel *= n
         self.nbytes = self.numel * self.itemsize
+        strides, acc = [], 1
+        for n in reversed(self.shape):
+            strides.append(acc); acc *= n
+        self._strides = tuple(reversed(strides))     # row-major, in elements
         _context(self.device)
         cuda = _driver()
         self.ptr, self._event = 0, None
@@ -306,6 +317,71 @@ def zeros(shape, dtype="float", device=None):
 
 
 # ---- the launcher ---------------------------------------------------------------------------------
+_GEOMETRY_CACHE = 256         # launch geometries kept per kernel (distinct extents / integer scalars)
+
+
+class _Plan:
+    """What the compile API says about kernel K's slots, read once (BUG 227): how each slot is packed,
+    and which slots each parameter fills.  DECLARED holds, per declared parameter in order,
+    ("t", param, name, pointer slot, byte-size slot, ((stride slot, extent slot) per axis), length slot)
+    for a tensor, ("s", param, name, value slot, integer?) for a scalar, ("x", param, name) otherwise;
+    a slot the kernel does not have is None; offset slots are never written, so they stay 0 (views are
+    passed by their own data address).  IMPLICIT holds (param, pointer slot, byte-size slot).
+    GEOMETRY: (integer scalars, tensor extents) -> (groups, local size, shared bytes, implicit sizes)."""
+
+    def __init__(self, module, k):
+        lib, ctx, m = module._lib, module._ctx, 0
+
+        def slot(p, role, axis=0, required=False):
+            s = lib.crisp_param_slot(ctx, m, k.index, p.index, _capi.ROLE[role], axis)
+            if s == _capi.NO_SLOT:
+                if required:
+                    raise RuntimeError(f"{k.name}: {p.name} has no {role} slot (axis {axis})")
+                return None
+            return s
+
+        self.nslots = n = lib.crisp_slot_count(ctx, m, k.index)
+        fmt, offsets, at, ints = "<", [], 0, []
+        for s in range(n):
+            size = lib.crisp_slot_size(ctx, m, k.index, s)
+            f = _PACK.get(_enum(_capi.TYPE, lib.crisp_slot_type(ctx, m, k.index, s))) or \
+                {1: "B", 2: "H", 4: "I", 8: "Q"}[size]
+            width = max(8, size)                     # as many bytes as the slot, at least 8
+            fmt += f + (f"{width - size}x" if width > size else "")
+            offsets.append(at)
+            at += width
+            ints.append(f in "bBhHiIqQ")
+        self.packer = struct.Struct(fmt)
+        self.offsets = offsets
+        self.declared, self.implicit = [], []
+        for p in k.params:
+            if p.purpose != "declared":
+                self.implicit.append((p, slot(p, "pointer", required=True), slot(p, "byte-size")))
+            elif p.kind == "tensor":
+                self.declared.append(("t", p, p.name.lower(), slot(p, "pointer", required=True),
+                                      slot(p, "byte-size"),
+                                      tuple((slot(p, "stride", a), slot(p, "extent", a)) for a in range(p.rank)),
+                                      slot(p, "length")))
+            elif p.kind == "scalar":
+                s = slot(p, "value", required=True)
+                self.declared.append(("s", p, p.name.lower(), s, ints[s]))
+            else:
+                self.declared.append(("x", p, p.name.lower()))
+        self.geometry = {}
+        self.shared_allowed = 48 * 1024
+        self._tls = threading.local()
+
+    def buffers(self):
+        """This thread's argument block and the pointer array cuLaunchKernel takes (made once per
+        thread; cuLaunchKernel copies the arguments, so the block is free again when it returns)."""
+        bp = getattr(self._tls, "bp", None)
+        if bp is None:
+            buf = ctypes.create_string_buffer(max(8, self.packer.size))
+            base = ctypes.addressof(buf)
+            bp = self._tls.bp = (buf, (_P * max(1, self.nslots))(*[base + o for o in self.offsets]))
+        return bp
+
+
 class CudaModule:
     """A crisp_gpu.Module (target 'ptx') loaded into DEVICE's primary CUDA context (the context
     PyTorch, CuPy and JAX use).  DEVICE defaults to the current context's device, else 0."""
@@ -332,6 +408,7 @@ class CudaModule:
                 f"cuModuleGetFunction({k.name})")
             self._fns[k.name] = fn
         self._resident = {}      # (kernel name, threads, shared bytes) -> resident groups (BUG 226)
+        self._plans = {}         # kernel name -> _Plan (BUG 227)
 
     def kernel(self, name):
         return self.module.kernel(name)
@@ -376,7 +453,19 @@ class CudaModule:
 
     def _bind_tensor(self, k, p, v, handle):
         """V (any DLPack array) read and checked for tensor parameter P: returns a crisp_gpu._dlpack.Array."""
-        arr = _dlpack.from_dlpack(v, stream=_dlpack_stream(handle))
+        return self._checked(k, p, self._read_array(v, handle))
+
+    def _read_array(self, v, handle):
+        """V as a crisp_gpu._dlpack.Array, its producer's pending writes ordered before stream HANDLE."""
+        if type(v) is Buffer:        # Crisp's own array: read directly, ordered as its __dlpack__ orders it
+            if v._event is not None:
+                _cu(_driver().cuStreamWaitEvent(_P(_dlpack_stream(handle)), v._event, 0), "cuStreamWaitEvent")
+            return _dlpack.Array.direct(_dlpack.CUDA, v.device, (*_dlpack.CRISP_TO_DL[v.dtype], 1), v.shape,
+                                        v._strides, v.ptr)
+        return _dlpack.from_dlpack(v, stream=_dlpack_stream(handle))
+
+    def _checked(self, k, p, arr):
+        """ARR, if it can be passed as tensor parameter P of kernel K; else it is released and this raises."""
         try:
             arr.check_for(p, k.name)
             if arr.device_id != self.device_index:
@@ -388,68 +477,33 @@ class CudaModule:
         return arr
 
     # -- launch -----------------------------------------------------------------------------------
-    def launch(self, kernel, args=None, stream=None, **kwargs):
-        """Launch KERNEL (a name or a Kernel).  Arguments are given by parameter name, as a dict
-        ARGS and/or keywords: CUDA arrays from any DLPack framework (or crisp_gpu.cuda.Buffer) for
-        tensor parameters, numbers for scalars.  The compiler's implicit parameters (scratch) are
-        allocated here.  STREAM: see the module docstring.  Returns ((gx, gy, gz), (bx, by, bz))."""
-        k = self.module.kernel(kernel) if isinstance(kernel, str) else kernel
-        given = {n.lower(): v for n, v in {**(args or {}), **kwargs}.items()}
+    # BUG 227: everything the compile API says about a kernel's slots is fixed for the kernel, so it is
+    # read once (_Plan); the launch object's answers depend only on what launch feeds it (tensor extents,
+    # integer scalars), so they are kept per those inputs (_Geometry).  A launch then reads its arrays,
+    # packs every slot with one struct call into a per-thread buffer, and calls cuLaunchKernel.
+
+    def _plan(self, k):
+        """The kernel's _Plan, made on its first launch."""
+        plan = self._plans.get(k.name)
+        if plan is None:
+            plan = self._plans[k.name] = _Plan(self.module, k)
+            _log.debug("%s: launch plan, %d slots, %d bytes", k.name, plan.nslots, plan.packer.size)
+        return plan
+
+    def _geometry(self, k, plan, scalars, extents):
+        """Ask the launch object for the grid and the implicit parameters' sizes, given the integer
+        SCALARS ((param index, value) ...) and tensor EXTENTS ((param index, shape) ...)."""
         lib, ctx, m = self.module._lib, self.module._ctx, 0
-        _context(self.device_index)
-        handle = stream_handle(stream if stream is not None else self._default_stream())
-        nslots = lib.crisp_slot_count(ctx, m, k.index)
-        slots = [ctypes.create_string_buffer(max(8, lib.crisp_slot_size(ctx, m, k.index, s)))
-                 for s in range(nslots)]
-        slot_type = [_enum(_capi.TYPE, lib.crisp_slot_type(ctx, m, k.index, s)) for s in range(nslots)]
-        keep, arrays, buffers = [], [], []
-
-        def put(p, role, axis, value, required=True):
-            s = lib.crisp_param_slot(ctx, m, k.index, p.index, _capi.ROLE[role], axis)
-            if s == _capi.NO_SLOT:
-                if required:
-                    raise RuntimeError(f"{k.name}: {p.name} has no {role} slot (axis {axis})")
-                return
-            size = lib.crisp_slot_size(ctx, m, k.index, s)
-            fmt = _PACK.get(slot_type[s]) or {1: "B", 2: "H", 4: "I", 8: "Q"}[size]
-            if fmt in "bhiq" or fmt in "BHIQ":
-                value = int(value)
-            struct.pack_into("<" + fmt, slots[s], 0, value)
-
         L = _P()
         st = lib.crisp_launch_create(ctx, m, k.index, ctypes.byref(L))
         if st != _capi.OK:
             raise RuntimeError(f"{k.name}: crisp_launch_create: {lib.crisp_status_string(st).decode()}")
         try:
-            implicit = []
-            for p in k.params:
-                if p.purpose != "declared":
-                    implicit.append(p)
-                    continue
-                if p.name.lower() not in given:
-                    raise TypeError(f"{k.name}: missing argument {p.name!r}")
-                v = given[p.name.lower()]
-                if p.kind == "scalar":
-                    put(p, "value", 0, v)
-                    if isinstance(v, int) or (hasattr(v, "is_integer") and float(v).is_integer()):
-                        lib.crisp_launch_set_scalar(L, p.index, int(v) & 0xFFFFFFFFFFFFFFFF)
-                elif p.kind == "tensor":
-                    arr = self._bind_tensor(k, p, v, handle)
-                    arrays.append(arr)
-                    if isinstance(v, Buffer) and p.direction == "out":
-                        buffers.append(v)
-                    sl = arr.slots()
-                    put(p, "pointer", 0, sl["pointer"])
-                    put(p, "byte-size", 0, sl["byte-size"], required=False)
-                    for a in range(p.rank):
-                        put(p, "offset", a, 0, required=False)
-                        put(p, "stride", a, sl["stride"][a], required=False)
-                        put(p, "extent", a, sl["extent"][a], required=False)
-                        lib.crisp_launch_set_extent(L, p.index, a, sl["extent"][a])
-                    put(p, "length", 0, sl["length"], required=False)
-                else:
-                    raise NotImplementedError(f"{k.name}: parameter {p.name} is a {p.kind}; "
-                                              "crisp_gpu.cuda launches tensors and scalars")
+            for i, v in scalars:
+                lib.crisp_launch_set_scalar(L, i, v)
+            for i, shape in extents:
+                for a, n in enumerate(shape):
+                    lib.crisp_launch_set_extent(L, i, a, n)
             st = lib.crisp_launch_compute(L)
             if st != _capi.OK:
                 # BUG 226: a :strategy :strided grid is sized by occupancy, and occupancy needs the
@@ -465,10 +519,7 @@ class CudaModule:
                 threads = 1
                 for a in range(3):
                     threads *= max(1, lib.crisp_launch_local_size(L, a))
-                if shared > 48 * 1024:   # the occupancy query counts the opt-in as well
-                    _cu(_driver().cuFuncSetAttribute(self._fns[k.name],
-                                                     _CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, shared),
-                        f"cuFuncSetAttribute({k.name}, {shared} B shared)")
+                self._allow_shared(k, plan, shared)   # the occupancy query counts the opt-in as well
                 lib.crisp_launch_set_resident_groups(L, self._resident_groups(k, threads, shared))
                 st = lib.crisp_launch_compute(L)
                 if st != _capi.OK:
@@ -476,35 +527,93 @@ class CudaModule:
             if not lib.crisp_launch_declared(L):
                 raise RuntimeError(f"{k.name}: the kernel declares no launch geometry "
                                    "(add a global-size / local-size declaration)")
-            for p in implicit:
+            implicit = []
+            for p, _s_ptr, _s_bytes in plan.implicit:
                 if p.purpose != "scratch":
                     raise NotImplementedError(f"{k.name}: implicit parameter {p.name} ({p.purpose})")
-                nbytes = lib.crisp_launch_param_bytes(L, p.index)
-                off = lib.crisp_launch_param_shared_offset(L, p.index)
-                if off != _capi.NO_SHARED_OFFSET:
-                    # workgroup-LOCAL scratch: its POINTER slot takes its byte offset in the dynamic
-                    # shared block (crisp.h), not a device pointer -- nothing to allocate
-                    put(p, "pointer", 0, off)
-                else:
-                    put(p, "pointer", 0, self._alloc_scratch(nbytes, handle, keep))
-                put(p, "byte-size", 0, nbytes, required=False)
+                implicit.append((lib.crisp_launch_param_bytes(L, p.index),
+                                 lib.crisp_launch_param_shared_offset(L, p.index)))
             if any(lib.crisp_launch_cluster_size(L, a) > 1 for a in range(3)):
                 raise NotImplementedError(f"{k.name}: thread-block clusters are not launched from Python yet")
-            g = tuple(lib.crisp_launch_group_count(L, a) for a in range(3))
-            b = tuple(lib.crisp_launch_local_size(L, a) for a in range(3))
-            shared = lib.crisp_launch_shared_bytes(L)
-            fn = self._fns[k.name]
-            cuda = _driver()
-            if shared > 48 * 1024:
-                _cu(cuda.cuFuncSetAttribute(fn, _CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, shared),
-                    f"cuFuncSetAttribute({k.name}, {shared} B shared)")
-            params = (_P * nslots)(*[ctypes.cast(s, _P) for s in slots])
-            _cu(cuda.cuLaunchKernel(fn, g[0], g[1], g[2], b[0], b[1], b[2], shared,
-                                    _P(handle or None), params, None), f"cuLaunchKernel({k.name})")
+            geo = (tuple(lib.crisp_launch_group_count(L, a) for a in range(3)),
+                   tuple(lib.crisp_launch_local_size(L, a) for a in range(3)),
+                   lib.crisp_launch_shared_bytes(L), tuple(implicit))
+        finally:
+            lib.crisp_launch_destroy(L)
+        if len(plan.geometry) >= _GEOMETRY_CACHE:
+            plan.geometry.clear()
+        _log.debug("%s: geometry %s for extents %s, scalars %s", k.name, geo[:3], extents, scalars)
+        return geo
+
+    def _allow_shared(self, k, plan, shared):
+        """Opt the kernel in to SHARED bytes of dynamic shared memory, when above the 48 KB default."""
+        if shared > 48 * 1024 and shared > plan.shared_allowed:
+            _cu(_driver().cuFuncSetAttribute(self._fns[k.name], _CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                                             shared), f"cuFuncSetAttribute({k.name}, {shared} B shared)")
+            plan.shared_allowed = shared
+
+    def launch(self, kernel, args=None, stream=None, **kwargs):
+        """Launch KERNEL (a name or a Kernel).  Arguments are given by parameter name, as a dict
+        ARGS and/or keywords: CUDA arrays from any DLPack framework (or crisp_gpu.cuda.Buffer) for
+        tensor parameters, numbers for scalars.  The compiler's implicit parameters (scratch) are
+        allocated here.  STREAM: see the module docstring.  Returns ((gx, gy, gz), (bx, by, bz))."""
+        k = self.module.kernel(kernel) if isinstance(kernel, str) else kernel
+        given = {n.lower(): v for n, v in {**(args or {}), **kwargs}.items()} if args else \
+            {n.lower(): v for n, v in kwargs.items()}
+        _context(self.device_index)
+        handle = stream_handle(stream if stream is not None else self._default_stream())
+        plan = self._plan(k)
+        vals = [0] * plan.nslots
+        scalars, extents, keep, arrays, buffers = [], [], [], [], []
+        try:
+            for e in plan.declared:
+                p = e[1]
+                if e[2] not in given:
+                    raise TypeError(f"{k.name}: missing argument {p.name!r}")
+                v = given[e[2]]
+                if e[0] == "t":
+                    arr = self._bind_tensor(k, p, v, handle)
+                    arrays.append(arr)
+                    if p.direction == "out" and isinstance(v, Buffer):
+                        buffers.append(v)
+                    _, _, _, s_ptr, s_bytes, axes, s_len = e
+                    vals[s_ptr] = arr.data
+                    if s_bytes is not None:
+                        vals[s_bytes] = arr.span_bytes()
+                    for a, (s_str, s_ext) in enumerate(axes):
+                        if s_str is not None:
+                            vals[s_str] = arr.strides[a]
+                        if s_ext is not None:
+                            vals[s_ext] = arr.shape[a]
+                    if s_len is not None:
+                        vals[s_len] = arr.numel
+                    extents.append((p.index, arr.shape))
+                elif e[0] == "s":
+                    vals[e[3]] = int(v) if e[4] else v
+                    if isinstance(v, int) or (hasattr(v, "is_integer") and float(v).is_integer()):
+                        scalars.append((p.index, int(v) & 0xFFFFFFFFFFFFFFFF))
+                else:
+                    raise NotImplementedError(f"{k.name}: parameter {p.name} is a {p.kind}; "
+                                              "crisp_gpu.cuda launches tensors and scalars")
+            key = (tuple(scalars), tuple(extents))
+            geo = plan.geometry.get(key)
+            if geo is None:
+                geo = plan.geometry[key] = self._geometry(k, plan, scalars, extents)
+            g, b, shared, implicit = geo
+            for (p, s_ptr, s_bytes), (nbytes, off) in zip(plan.implicit, implicit):
+                # workgroup-LOCAL scratch: its POINTER slot takes its byte offset in the dynamic shared
+                # block (crisp.h), not a device pointer -- nothing to allocate
+                vals[s_ptr] = off if off != _capi.NO_SHARED_OFFSET else self._alloc_scratch(nbytes, handle, keep)
+                if s_bytes is not None:
+                    vals[s_bytes] = nbytes
+            self._allow_shared(k, plan, shared)
+            buf, params = plan.buffers()
+            plan.packer.pack_into(buf, 0, *vals)
+            _cu(_driver().cuLaunchKernel(self._fns[k.name], g[0], g[1], g[2], b[0], b[1], b[2], shared,
+                                         _P(handle or None), params, None), f"cuLaunchKernel({k.name})")
             for buf in buffers:
                 buf._written_on(handle)
         finally:
-            lib.crisp_launch_destroy(L)
             for item in keep:
                 if callable(item):
                     item()

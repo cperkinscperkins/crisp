@@ -5926,7 +5926,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         on the pre-fix launcher with the BUG 226 message and passes on the fixed one; the whole suite 19/19 (5
         skipped: no CuPy / JAX on the image); crisp_gpu.torch.sort 97 rows, all correct.
 
-[ ] 227 crisp_gpu.cuda.launch COSTS ABOUT 0.5 ms OF HOST TIME PER LAUNCH.
+[x] 227 FIXED (236, 2026-12-31) -- crisp_gpu.cuda.launch COSTS ABOUT 0.5 ms OF HOST TIME PER LAUNCH.
         FOUND 2026-12-31 (234, C9, H100 pod): crisp_gpu.torch.sort (about 17 launches) takes 9220 us at 2^24 keys;
         the same kernels from the GPU MODE module (one cached argument array per launch) take 654 us.  At 2^27:
         10169 against 4315 us.  Not the GPU work: the module's kernels are the shipped sort's, launched lean.
@@ -5939,4 +5939,15 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         param -> slot map, the launch object for the same extents), and read a tensor's pointer without a full
         DLPack exchange when the same tensor was checked before.  Measure first: a per-step profile on a pod.
         PLANNED: endeavour 236 (tests/spec/236-launch-overhead/launch-overhead.md), after the 234 fold.
+        CAUSE (measured, 236): the launcher re-asked the compile API every per-kernel fact on every launch (276 us
+        a launch GPU-free: 27 slot lookups, per-slot buffers and types, a pointer array); PyTorch's __dlpack__
+        with a stream is 21 us a tensor on top.
+        FIX (python/crisp_gpu/{cuda,torch,_dlpack}.py): a per-kernel plan of slots read once; the launch object's
+        answer cached per exactly its inputs (integer scalars, tensor extents); one struct pack into a per-thread
+        block; a Buffer, and a torch tensor on PyTorch's current stream, read directly (_dlpack.Array.direct).
+        Off the current stream the DLPack path is unchanged.
+        VERIFIED: GPU-free, the driver calls of 99 launches are identical to before (packed bytes included);
+        tests/api/test_launch_nogpu.py (warm = cold, 0 API calls on a repeat; positive-controlled) in
+        scripts/test-wheel.sh.  H100 (dev236 wheel, one pod): crisp_gpu.torch.sort 2^24 4784 -> 875 us (torch.sort
+        1241), 2^27 6339 -> 5377; host per launch 135 -> 18.6 us; test_dlpack_cuda.py 22/22, c9 84/84.
 

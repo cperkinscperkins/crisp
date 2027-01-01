@@ -154,6 +154,61 @@ class Torch(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "must be a CUDA tensor"):
             tm.launch("square_scale", x=self.x.cpu(), w=self.w, y=y)
 
+    def test_alternating_sizes(self):
+        """BUG 227: the launcher keeps each kernel's geometry per shape; alternating sizes must follow it,
+        in the torch layer (tensors read directly) and the generic one (through DLPack)."""
+        import crisp_gpu.torch as ct
+        torch = self.torch
+        tm = ct.load(MOD.module)
+        for m in (tm, MOD):
+            for n in (N, 3 * N + 7, N, 3 * N + 7, 1):
+                x = torch.linspace(-1, 1, n, device="cuda")
+                w = torch.rand(n, device="cuda")
+                y = torch.full((n + 64,), -7.0, device="cuda")      # a tail past n that must stay untouched
+                g, b = m.launch("square_scale", x=x, w=w, y=y[:n])
+                self.assertEqual(g[0], (n + b[0] - 1) // b[0])
+                torch.testing.assert_close(y[:n], x * x * w)
+                self.assertEqual(float(y[n:].sub(-7.0).abs().sum()), 0.0)
+
+    def test_torch_layer_streams(self):
+        """The torch layer reads a tensor directly only on PyTorch's current stream (a side stream made
+        current included); with stream= another one, DLPack orders the tensor's writes first."""
+        import crisp_gpu.torch as ct
+        torch = self.torch
+        tm = ct.load(MOD.module)
+        s = torch.cuda.Stream()
+        with torch.cuda.stream(s):                                  # current: the direct read
+            x = torch.full((N,), 3.0, device="cuda") * 1.0
+            y = torch.empty_like(x)
+            tm.launch("square_scale", x=x, w=x, y=y)
+        s.synchronize()
+        self.assertEqual(float(y.min()), 27.0)
+        big = torch.rand(1 << 24, device="cuda")                    # keep the current stream busy ...
+        x = (big.sort().values[:N] * 0.0 + 2.0).contiguous()        # ... and write x at its end
+        y = torch.empty_like(x)
+        tm.launch("square_scale", x=x, w=x, y=y, stream=s)          # not current: through DLPack
+        s.synchronize()
+        self.assertEqual((float(y.min()), float(y.max())), (8.0, 8.0))
+
+    def test_torch_layer_direct_read_checks(self):
+        """The direct read is checked like a DLPack one: the same refusals; requires_grad is fine."""
+        import crisp_gpu.torch as ct
+        torch = self.torch
+        tm = ct.load(MOD.module)
+        y = torch.empty_like(self.x)
+        tm.launch("square_scale", x=self.x.clone().requires_grad_(), w=self.w, y=y)
+        torch.testing.assert_close(y, self.x * self.x * self.w)
+        with self.assertRaisesRegex(DLPackError, "row-major"):
+            tm.launch("square_scale", x=self.x[::2], w=self.w[::2], y=torch.empty(N // 2, device="cuda"))
+        with self.assertRaisesRegex(DLPackError, "not 16-byte aligned"):
+            tm.launch("square_scale", x=self.x[1:], w=self.w[1:], y=torch.zeros(N - 1, device="cuda"))
+        with self.assertRaisesRegex(DLPackError, "x is float; got a int array"):
+            tm.launch("square_scale", x=torch.zeros(N, dtype=torch.int32, device="cuda"), w=self.w, y=y)
+        xs = torch.arange(3 * N, dtype=torch.float32, device="cuda")[::3]
+        ys = torch.zeros(N, device="cuda")
+        tm.launch("strided_double", x=xs, y=ys)
+        torch.testing.assert_close(ys, 2 * xs)
+
     def test_autograd(self):
         import crisp_gpu.torch as ct
         f = ct.autograd_function(ct.load(MOD.module), "square_scale")

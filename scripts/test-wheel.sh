@@ -3,7 +3,7 @@
 #   ubuntu:22.04        the glibc 2.35 floor (Colab's base), system python3 + pip
 #   python:3.11-slim    Debian bookworm, a minimal image with none of libLLVM's dependencies
 #   python:3.13-slim    the newest Python
-# No GPU needed: it compiles, describes and hoists, it does not launch.
+# No GPU needed: it compiles, describes and hoists; tests/api/test_launch_nogpu.py launches with libcuda faked.
 # Usage (repo root):  ./scripts/test-wheel.sh [IMAGE ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,8 +20,10 @@ for img in "${IMAGES[@]}"; do
       apt-get update -qq > /dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-pip > /dev/null
     fi
     cd /tmp
-    pip3 install -q --no-index --find-links /src/dist/wheels crisp-gpu 2>&1 | grep -v -i "root user" || true
+    pip3 install -q --pre --no-index --find-links /src/dist/wheels crisp-gpu 2>&1 | grep -v -i "root user" || true
     python3 /src/scripts/wheel_smoke.py
+    python3 /src/tests/api/test_launch_nogpu.py > /tmp/launch.log 2>&1 || { tail -30 /tmp/launch.log; exit 1; }
+    echo "test_launch_nogpu: $(tail -1 /tmp/launch.log)"     # the launcher, libcuda faked (endeavour 236)
   ' || rc=1
 done
 exit $rc

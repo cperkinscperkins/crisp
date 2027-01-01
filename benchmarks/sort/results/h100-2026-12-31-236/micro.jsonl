@@ -1,0 +1,21 @@
+{"variant": "A", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 0, "torch_fast": 0}
+{"variant": "A", "phase": "sort", "n": 16777216, "ok": true, "us": 4784.496068954468}
+{"variant": "A", "phase": "torch.sort", "n": 16777216, "us": 1239.5359873771667}
+{"variant": "A", "phase": "sort", "n": 134217728, "ok": true, "us": 6339.280128479004}
+{"variant": "A", "phase": "torch.sort", "n": 134217728, "us": 9236.512184143066}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 135.2994148619473, "wall_us": 135.3117220569402}
+{"variant": "A", "phase": "launch", "kernel": "sort_minmax", "host_us": 138.49969301372766, "wall_us": 138.52067640982568}
+{"variant": "A", "phase": "launch", "kernel": "sort_downsweep", "host_us": 484.79860671795905, "wall_us": 484.8187875468284}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 152.3273920174688, "wall_us": 152.34294813126326}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 145.1267779339105, "wall_us": 145.1389144640416}
+{"variant": "N", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 1, "torch_fast": 1}
+{"variant": "N", "phase": "sort", "n": 16777216, "ok": true, "us": 874.9279975891113}
+{"variant": "N", "phase": "torch.sort", "n": 16777216, "us": 1241.1199808120728}
+{"variant": "N", "phase": "sort", "n": 134217728, "ok": true, "us": 5376.784086227417}
+{"variant": "N", "phase": "torch.sort", "n": 134217728, "us": 9236.944198608398}
+{"variant": "N", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 18.553331028670073, "wall_us": 18.562611425295472}
+{"variant": "N", "phase": "launch", "kernel": "sort_minmax", "host_us": 18.730875570327044, "wall_us": 18.739925930276513}
+{"variant": "N", "phase": "launch", "kernel": "sort_downsweep", "host_us": 37.82613459043205, "wall_us": 37.834185641258955}
+{"variant": "N", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 18.83625448681414, "wall_us": 18.848051549866796}
+{"variant": "N", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 83.63272435963154, "wall_us": 83.66046450100839}
+{"variant": "N", "phase": "floor", "n": 16777216, "launches": 17, "us": 695.3440010547638, "ok_after_replay": true}

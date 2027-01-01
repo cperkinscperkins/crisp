@@ -7,19 +7,23 @@
     y = f(x, w); y.sum().backward()
     y = ct.sort(x)                                          # Crisp's device-wide radix sort (1-D)
 
-Built on crisp_gpu.cuda (endeavour 232): a tensor is read through DLPack like any framework's array,
-checked against the parameter the compile API describes, and placed by ROLE (crisp_param_slot); the
-grid comes from the compile API's launch object, and a gradient kernel is wired by the API's adjoint
-pairing.  This layer adds what is PyTorch's: its current stream as the default stream, its allocator
-for the compiler's implicit scratch, and autograd_function.  Supported parameters: tensors (any
-element type the API reports), scalars, and implicit scratch.  Thread-block clusters (sm_90 DSMEM
-kernels) are not launched from here yet.  sort (crisp_gpu/_sort.py, endeavour 234) is a ready-made
-Crisp module: sort_radix.crisp, compiled on first use.
+Built on crisp_gpu.cuda (endeavour 232): a tensor is read like any framework's array -- directly when
+the launch is on PyTorch's current stream, through DLPack otherwise (endeavour 236) -- checked against
+the parameter the compile API describes, and placed by ROLE (crisp_param_slot); the grid comes from the
+compile API's launch object, and a gradient kernel is wired by the API's adjoint pairing.  This layer
+adds what is PyTorch's: its current stream as the default stream, its allocator for the compiler's
+implicit scratch, and autograd_function.  Supported parameters: tensors (any element type the API
+reports), scalars, and implicit scratch.  Thread-block clusters (sm_90 DSMEM kernels) are not launched
+from here yet.  sort (crisp_gpu/_sort.py, endeavour 234) is a ready-made Crisp module: sort_radix.crisp,
+compiled on first use.
 """
+import threading
+
 import torch
 
 from . import Module
 from . import compile as _compile
+from . import _dlpack
 from . import cuda as _cuda_layer
 from .cuda import _driver, _cu  # noqa: F401  (the names this module had before endeavour 232)
 
@@ -44,10 +48,18 @@ class CudaModule(_cuda_layer.CudaModule):
         self.device = torch.device("cuda", torch.cuda.current_device() if device is None
                                    else torch.device(device).index or 0)
         super().__init__(module, self.device.index)
+        self._tls = threading.local()    # .current: PyTorch's current stream handle, read once per launch
 
     def _default_stream(self):
         """PyTorch's current stream on this module's device."""
         return torch.cuda.current_stream(self.device)
+
+    def launch(self, kernel, args=None, stream=None, **kwargs):
+        """As crisp_gpu.cuda.CudaModule.launch, on PyTorch's current stream unless STREAM is given.
+        The current stream is asked once here (3-4 us a call), for every tensor's fast path below."""
+        current = torch.cuda.current_stream(self.device)
+        self._tls.current = current.cuda_stream
+        return super().launch(kernel, args, current if stream is None else stream, **kwargs)
 
     def _alloc_scratch(self, nbytes, handle, keep):
         """Implicit scratch from PyTorch's caching allocator (zeroed), kept alive through the launch."""
@@ -56,11 +68,30 @@ class CudaModule(_cuda_layer.CudaModule):
         return buf.data_ptr()
 
     def _bind_tensor(self, k, p, v, handle):
+        """A torch.Tensor on PyTorch's current stream is read directly (BUG 227): its data pointer, shape,
+        strides and dtype, with no DLPack capsule (about 20 us a tensor), and checked like any array.
+        DLPack would order the tensor's pending writes before stream HANDLE; when HANDLE is PyTorch's
+        current stream there is nothing to order.  A launch on any other stream, a dtype with no DLPack
+        code, or a conjugate or negative view goes through DLPack as before."""
         if isinstance(v, torch.Tensor):
             if not v.is_cuda:
                 raise TypeError(f"{k.name}: {p.name} must be a CUDA tensor")
+            dl = _TORCH_DL.get(v.dtype)
+            if dl is not None and handle == getattr(self._tls, "current", None) \
+                    and not v.is_conj() and not v.is_neg():
+                return self._checked(k, p, _dlpack.Array.direct(_dlpack.CUDA, v.get_device(), dl, v.shape,
+                                                                v.stride(), v.data_ptr()))
             v = v.detach()           # DLPack refuses a tensor that requires grad; detach shares storage
         return super()._bind_tensor(k, p, v, handle)
+
+
+# torch dtype -> DLPack (code, bits, lanes): what PyTorch's own __dlpack__ reports
+_TORCH_DL = {torch.float16: (2, 16, 1), torch.float32: (2, 32, 1), torch.float64: (2, 64, 1),
+             torch.bfloat16: (4, 16, 1), torch.int8: (0, 8, 1), torch.int16: (0, 16, 1),
+             torch.int32: (0, 32, 1), torch.int64: (0, 64, 1), torch.uint8: (1, 8, 1), torch.bool: (6, 8, 1)}
+for _n, _bits in (("uint16", 16), ("uint32", 32), ("uint64", 64)):
+    if hasattr(torch, _n):
+        _TORCH_DL[getattr(torch, _n)] = (1, _bits, 1)
 
 
 def arch(device=None):

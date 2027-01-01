@@ -66,9 +66,9 @@ NEXT  (housekeeping-oct)
 - - [x] worked FNO example, with benchmarking (leveraging our new FFT superpower)
 - - - [x] H100 speed and :batch.   New feature plus profiling.
 - - [x] crisp-gpu.org is up. Bound to our ./docs/index.md at the moment. 
-- - [ ] bitonic and radix sort
-- - [ ] 236 launch overhead (BUG 227): crisp_gpu.cuda.launch costs ~0.5 ms host time per launch, so
-        crisp_gpu.torch.sort is 9.2 ms vs 0.65 ms lean on H100.  Python only.  After the 234 fold.
+- - [x] bitonic and radix sort
+- - [x] 236 launch overhead (BUG 227 fixed 2026-12-31): launch host time 135 -> 18.6 us a launch;
+        crisp_gpu.torch.sort 2^24 on H100 4784 -> 875 us (torch.sort 1241).  Python only.
         Plan + measurements: tests/spec/236-launch-overhead/launch-overhead.md
 - - [x] DLPack support
 - - [x] def-parameter

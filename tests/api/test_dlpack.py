@@ -194,6 +194,35 @@ class HandBuilt(unittest.TestCase):
         with self.assertRaisesRegex(D.DLPackError, "not a DLPack array"):
             D.from_dlpack([1, 2, 3])
 
+    def test_direct_reads_like_a_capsule(self):
+        """Array.direct (BUG 227: crisp_gpu's own Buffer, a torch tensor on the current stream) answers
+        every question the launcher asks exactly as the capsule read of the same array does."""
+        cases = [dict(shape=(3, 4), strides=(4, 1)), dict(shape=(4,), strides=(1,), offset=1),
+                 dict(shape=(4, 3), strides=(1, 4)), dict(shape=(0,), strides=(1,)), dict(shape=(5,), strides=(-1,))]
+        for c in cases:
+            p = Producer(*F32, **c)
+            with D.from_dlpack(p.capsule()) as a:
+                d = D.Array.direct(a.device_type, a.device_id, a.dtype, a.shape, a.strides, a.data, a.read_only)
+                for f in ("device_type", "device_id", "dtype", "crisp_type", "ndim", "shape", "strides", "data",
+                          "itemsize", "read_only", "numel"):
+                    self.assertEqual(getattr(d, f), getattr(a, f), f"{c}: {f}")
+                self.assertEqual((d.slots(), d.span_bytes(), d.is_row_major()),
+                                 (a.slots(), a.span_bytes(), a.is_row_major()), str(c))
+                for prm in (Param("x", "float", len(c["shape"]), "compact", "out"),
+                            Param("x", "float", len(c["shape"]), "strided", "out"), Param("x", "int", 1, "strided", "in")):
+                    errs = []
+                    for arr in (a, d):
+                        try:
+                            arr.check_for(prm, "k", devices=None)
+                            errs.append(None)
+                        except D.DLPackError as e:
+                            errs.append(str(e))
+                    self.assertEqual(errs[0], errs[1], f"{c} {prm}")
+                d.release()                            # no capsule: nothing to do, and no error
+        r = D.Array.direct(D.CUDA, 0, (2, 32, 1), (4,), (1,), 0x1000, read_only=True)
+        with self.assertRaisesRegex(D.DLPackError, "read-only"):
+            r.check_for(Param("y", "float", 1, "compact", "out"), "k")
+
 
 # ---- real producers (CPU), when installed -------------------------------------------------------
 @unittest.skipUnless(have("numpy"), "numpy not installed")
