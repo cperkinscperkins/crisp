@@ -1,0 +1,47 @@
+{"variant": "A", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 0, "torch_fast": 0}
+{"variant": "A", "phase": "sort", "n": 16777216, "ok": true, "us": 6022.000074386597}
+{"variant": "A", "phase": "torch.sort", "n": 16777216, "us": 1244.3040013313293}
+{"variant": "A", "phase": "sort", "n": 134217728, "ok": true, "us": 6926.959991455078}
+{"variant": "A", "phase": "torch.sort", "n": 134217728, "us": 9243.98422241211}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 173.3330909628421, "wall_us": 173.34376904182136}
+{"variant": "A", "phase": "launch", "kernel": "sort_minmax", "host_us": 176.10028758645058, "wall_us": 176.12689966335893}
+{"variant": "A", "phase": "launch", "kernel": "sort_downsweep", "host_us": 601.66090214625, "wall_us": 601.6803171951324}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 202.13865907862782, "wall_us": 202.16318336315453}
+{"variant": "A", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 199.66247654519975, "wall_us": 199.68219404108822}
+{"variant": "A", "phase": "cost", "what": "torch.cuda.current_stream", "us": 3.3951138146221638}
+{"variant": "A", "phase": "cost", "what": "current_stream().cuda_stream", "us": 3.307759389281273}
+{"variant": "A", "phase": "cost", "what": "tensor.detach", "us": 0.8658294333145022}
+{"variant": "A", "phase": "cost", "what": "data_ptr+shape+stride", "us": 0.4411389119923115}
+{"variant": "A", "phase": "cost", "what": "dlpack read+release", "us": 21.279959520325065}
+{"variant": "A", "phase": "cost", "what": "cuCtxSetCurrent", "us": 0.23196418769657612}
+{"variant": "B", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 1, "torch_fast": 0}
+{"variant": "B", "phase": "sort", "n": 16777216, "ok": true, "us": 2692.095994949341}
+{"variant": "B", "phase": "torch.sort", "n": 16777216, "us": 1244.704008102417}
+{"variant": "B", "phase": "sort", "n": 134217728, "ok": true, "us": 5782.76801109314}
+{"variant": "B", "phase": "torch.sort", "n": 134217728, "us": 9256.495952606201}
+{"variant": "B", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 86.53505193069577, "wall_us": 86.56187006272376}
+{"variant": "B", "phase": "launch", "kernel": "sort_minmax", "host_us": 85.01109085045755, "wall_us": 85.02732845954597}
+{"variant": "B", "phase": "launch", "kernel": "sort_downsweep", "host_us": 216.65773657150567, "wall_us": 216.6744729038328}
+{"variant": "B", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 99.02859153226018, "wall_us": 99.04024144634604}
+{"variant": "B", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 95.41751141659915, "wall_us": 95.43679398484528}
+{"variant": "C", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 1, "torch_fast": 2}
+{"variant": "C", "phase": "sort", "n": 16777216, "ok": true, "us": 1217.6479697227478}
+{"variant": "C", "phase": "torch.sort", "n": 16777216, "us": 1245.2960014343262}
+{"variant": "C", "phase": "sort", "n": 134217728, "ok": true, "us": 5463.96803855896}
+{"variant": "C", "phase": "torch.sort", "n": 134217728, "us": 9255.536079406738}
+{"variant": "C", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 29.891696060076356, "wall_us": 29.90254107862711}
+{"variant": "C", "phase": "launch", "kernel": "sort_minmax", "host_us": 30.911795096471906, "wall_us": 30.923314159736034}
+{"variant": "C", "phase": "launch", "kernel": "sort_downsweep", "host_us": 70.97424357198179, "wall_us": 70.98542642779648}
+{"variant": "C", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 29.467136366292834, "wall_us": 29.475679388269782}
+{"variant": "C", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 106.00260458886623, "wall_us": 106.01526196114719}
+{"variant": "C", "phase": "floor", "n": 16777216, "launches": 17, "us": 698.5439956188202, "ok_after_replay": true}
+{"variant": "A2", "phase": "env", "gpu": "NVIDIA H100 80GB HBM3", "torch": "2.4.1+cu124", "cuda_py": 0, "torch_fast": 0}
+{"variant": "A2", "phase": "sort", "n": 16777216, "ok": true, "us": 6008.480072021484}
+{"variant": "A2", "phase": "torch.sort", "n": 16777216, "us": 1245.311975479126}
+{"variant": "A2", "phase": "sort", "n": 134217728, "ok": true, "us": 6908.416032791138}
+{"variant": "A2", "phase": "torch.sort", "n": 134217728, "us": 9244.99225616455}
+{"variant": "A2", "phase": "launch", "kernel": "sort_scan_chunks", "host_us": 178.22989402338862, "wall_us": 178.24074206873775}
+{"variant": "A2", "phase": "launch", "kernel": "sort_minmax", "host_us": 172.61596210300922, "wall_us": 172.6333345286548}
+{"variant": "A2", "phase": "launch", "kernel": "sort_downsweep", "host_us": 605.9432420879602, "wall_us": 605.9775189496577}
+{"variant": "A2", "phase": "launch", "kernel": "sort_scan_chunks (side stream current)", "host_us": 190.16051944345236, "wall_us": 190.1742978952825}
+{"variant": "A2", "phase": "launch", "kernel": "sort_scan_chunks (stream= another)", "host_us": 180.73211912997067, "wall_us": 180.7456030510366}
