@@ -4042,7 +4042,7 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
 
         NEXT: re-measure with more iterations before believing it; if it holds, diff the SASS / IGC asm.
 
-[ ] 114 c-t-assert INSIDE A FUNCTION BODY NEVER CHECKS ANYTHING -- (c-t-assert (equal 1 2) "x") compiles.
+[x] 114 FIXED (238, 2027-01-01) -- c-t-assert INSIDE A FUNCTION BODY NEVER CHECKS ANYTHING -- (c-t-assert (equal 1 2) "x") compiles.
 
         FOUND 2026-10-12 (adversarial sweep).  c-t-assert expands to (eval-when (...) (unless cond (error ..))).
         At TOP LEVEL that eval-when runs, so the assert works.  Inside a def-function body the analyzer's
@@ -4055,6 +4055,18 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         specs ask about variables' TYPES -- (element-type~ c), (address-space~ v), (exec-mode~ config) -- which
         only analysis knows; a macro-expansion-time EVAL cannot see them, and a naive fix turns ~6 specs red.
         Adversarial spec: tests/adversarial/compile-time/adv-022-ct-assert-in-body.crisp (KNOWN-ISSUE ADV-022).
+        CAUSE (confirmed): as above -- and Lisp EVAL was the evaluator at top level too, so it could see neither a
+        variable's type nor Crisp's accessors, nor run (sizeof T) (c-t-output printed "not known" for all of them).
+        FIX (endeavour 238): c-t-assert / c-t-output run on ct-eval, a restricted interpreter over Crisp forms
+        (src/analysis/compile-time.lisp).  In a body it runs in the analyzer with the body's environment
+        (analyze-c-t-form), so (type-of x), (element-type~ v), (address-space~ v), (sizeof T) and a template's
+        bound T are known.  The "decision on what compile-time evaluable means in a body" is the vocabulary in
+        chapter 41, *What the compiler can evaluate*.  The six vacuous spine asserts are real now: three were fixed
+        to Crisp's = (they used Lisp's equal / eq), and 008/test-enums named an enumeration (access) Crisp no longer
+        has.
+        VERIFIED: tests/spec/238-c-t-evaluations/errors/02-false-in-a-body (was adv-022, graduated); every one of
+        238's 95 positive assertions fails the compile when flipped; 008/errors/c-t-assert-fail has its true
+        CHECK-FAIL.
 
 [ ] 115 022-def-kernel/errors/06 AND 08 ("voidp is not a legal return type") PASS FOR AN UNRELATED REASON.
 
@@ -5951,3 +5963,41 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         scripts/test-wheel.sh.  H100 (dev236 wheel, one pod): crisp_gpu.torch.sort 2^24 4784 -> 875 us (torch.sort
         1241), 2^27 6339 -> 5377; host per launch 135 -> 18.6 us; test_dlpack_cuda.py 22/22, c9 84/84.
 
+[ ] 228 A RUNTIME (sizeof T) IN A KERNEL COMPILED WITH --differentiate FAILS: "Function SIZEOF is not differentiable".
+
+        FOUND 2027-01-01 (238, 03-sizeof under --differentiate; the same kernel with every c-t form stripped fails
+        the same way, so it is not 238's).  sizeof is a constant: its operand is a type, it reads no variable, so it
+        is inactive and its gradient is zero.  The backward walk has no clause for it and errors.
+        NOT a skip-list entry (%backward-skip-fn-p is for non-values; sizeof is a value).  LIKELY FIX (hypothesis):
+        treat it as a literal -- the walk's constant case -- or let %active-scalar-vars find it inactive.
+        Positive control: put_temp_files_here/238/strip/03-sizeof.crisp, crisp-compile --differentiate.
+        238/03-sizeof carries SKIP-WITH[--differentiate] naming this bug.
+
+[ ] 229 A TEMPLATE FUNCTION INSTANTIATED AT TWO TYPES IN ONE MODULE GETS ONE _GRAD: the second instantiation has none.
+
+        FOUND 2027-01-01 (238, 06-template-bodies under --differentiate).  put_temp_files_here/238/bug229.crisp: a
+        (with-template-type (T) (def-function twice ...)) called from a float kernel and from a double kernel fails
+        "No matching function overload found for 'TWICE_GRAD' with argument types (DOUBLE FLOAT)".  One kernel
+        alone (float, or double via to-double) compiles.  The _GRAD name looks unmangled per instantiation, so the
+        second instantiation finds the first's gradient (hypothesis).  Not 238's: no c-t form is involved.
+        238/06-template-bodies carries SKIP-WITH[--differentiate] naming this bug.
+
+[ ] 230 --differentiate FAILS WHEN A KERNEL PASSES LOCAL SCRATCH HANDLES (AND A STRUCT) TO A HELPER FUNCTION.
+
+        FOUND 2027-01-01 (238, 04-type-of-and-properties; stripped of c-t forms it fails the same way).  A kernel binds
+        (make-scratch-cell long), (make-scratch-vector half 8), (make-scratch-matrix int 4 4) and (make-tagged :n 3)
+        and passes them with (~ A i) to a helper that returns a float.  The message depends on which argument is
+        left out (put_temp_files_here/238/strip/04-no-*.crisp):
+          all four:        "No matching function overload found for '~' with argument types (FLOAT)."
+          without the cell: "fill-tile: first argument must be a tile (vector / matrix / tensor)."
+          without v or m:  the '~' message again
+          without the struct: "Unknown variable C_GRAD."
+        So the scratch CELL is involved in at least two of them.  Not 238's.  Repro: put_temp_files_here/238/bug230.crisp.
+        238/04-type-of-and-properties carries SKIP-WITH[--differentiate] naming this bug.
+
+[ ] 231 A def-kernel NAMING AN UNDEFINED TYPE ALIAS FAILS WITH "The lists of keys and data are of unequal length."
+
+        FOUND 2027-01-01 (238 probe: the guide's first kernel without its two def-type lines).  (def-kernel k (A &out B)
+        (declare #'(in-vec &out out-vec => nil) ...)) with no in-vec / out-vec defined: the error is a Lisp PAIRLIS
+        inside the compiler, not a message saying in-vec is not a type.  Expected: "in-vec is not a type" (or the
+        unknown-type error sizeof already gives).

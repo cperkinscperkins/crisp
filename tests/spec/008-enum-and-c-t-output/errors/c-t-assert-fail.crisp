@@ -1,4 +1,6 @@
-;; CHECK-FAIL: "Type mismatch! Expected (LONG) but inferred (INT)."
+;; CHECK-FAIL: "Compile-Time Assertion Failed: with this assert, this message should be seen"
+;; Endeavour 238 (BUG 114): the in-body assert now fires.  Before, this spec passed on the unrelated type
+;; mismatch below (long declared, int returned), because an in-body c-t-assert was never evaluated.
 (c-t-assert (= 0 0 ) "this is a top level c-t-assert. It does not trip")
 
 

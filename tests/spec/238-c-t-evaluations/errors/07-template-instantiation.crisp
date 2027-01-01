@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Compile-Time Assertion Failed: needs a floating-point T"
+;;
+;; Endeavour 238 (D6).  An in-body assertion is evaluated per instantiation, with T bound: instantiating
+;; with int trips it.  Positive control: 06-template-bodies.crisp (float and double).
+
+(with-template-type (T)
+  (def-function twice (x)
+    (declare #'(T => T))
+    (c-t-assert (is-floating-point? T) "needs a floating-point T")
+    (+ x x)))
+
+(def-function use-it (n)
+  (declare #'(int => int))
+  (twice n))

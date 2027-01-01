@@ -341,110 +341,111 @@ NEEDS DOCUMENTATION - MOVE,339,implemented
 Logging and Debugging,340,partially implemented
 Compile Time Output and Assert,341,implemented
 `c-t-output`,342,implemented
-`c-t-assert`,343,partially implemented
-"`(die ""disaster"")`",344,implemented
-`r-t-assert`,345,implemented
-Runtime Logging,346,implemented
-`r-t-output`,347,implemented
-Logging Utilities,348,partially implemented
-The Log,349,implemented
-Conditional Compilation,350,implemented
-defmacro,351,implemented
-Assist defmacro Development,352,not implemented
-`is-logging?`,353,implemented
-`is-runtime-checking?`,354,implemented
-`is-set?`,355,implemented
-`(declare (grid-level))`,356,implemented
-`(declare (warp-convergent))` and `(declare (workgroup-convergent))`,357,not implemented
-Static Analysys,358,implemented
-max-registers / warn-max-registers,359,implemented
-barrier deadlock checks,360,implemented
-Auto Differentiation (AD),361,implemented
-`--differentiate`,362,implemented
-Promoted adjoint types,363,implemented
-soa-vectors at the kernel boundary,364,implemented
-Foreign Function Interface (FFI),365,implemented
-`def-foreign-function`,366,implemented
-pointers and handles: `c-pointer`,367,implemented
-`base-ptr~` accessor,368,implemented
-handles,369,implemented
-basic invocation,370,implemented
-deferred invocation,371,not implemented
-Topologically Aware Compilation,372,implemented
-Hardware Profiles,373,implemented
-`def-hardware-profile`,374,implemented
-`:mma-shapes`,375,implemented
-`:mma-lowerings`,376,implemented
-`:stream-bytes-in-flight`,377,implemented
-`:stream-occupancy-target`,378,implemented
-Probing Hardware Profile,379,implemented
-`make-async-barrier`,380,implemented
-`load-tile`,381,implemented
-`:multicast`,382,implemented
-`load-tile-at`,383,implemented
-`store-tile`,384,implemented
-`store-tile-at`,385,implemented
-`prefetch-tile`,386,implemented
-`await`,387,implemented
-`signal`,388,implemented
-More Tile helpers,389,implemented
-Sync Operations,390,implemented
-sync-cluster,391,implemented
-Split-Phase Execution (Design Sketch),392,not implemented
-sync-workgroup,393,implemented
-sync-warp,394,implemented
-Sync on Arrival,395,implemented
-Semaphore Operations,396,not implemented
-Rings,397,implemented
-`ring-get`,398,implemented
-`make-register-tile-ring`,399,implemented
-`make-async-barrier-ring`,400,implemented
-Warp Specialization,401,implemented
-Matrix Multiplication,402,implemented
-`mma-lowering`,403,implemented
-`make-register-tile`,404,implemented
-matrix-multiply-tile-stride,405,implemented
-inner-dimension,406,implemented
-outer-dimensions,407,implemented
-fill-tile,408,implemented
-Autodiff,409,implemented
-mma-accumulate-via-tile,410,implemented
-Matrix Multiply with pipelining,411,implemented
-Matrix Multiply with Pipelining via Warp Specialization,412,implemented
-Operand layout: Intel MMA operands must be `:row-major`,413,implemented
-Hopper warpgroup MMA — `make-wgmma-accumulator` ✅ + `wgmma-accumulate-via-tile`,414,implemented
-Blackwell tensor cores — `make-tcgen05-accumulator` ✅ + `tcgen05-accumulate-via-tile`,415,implemented
-Compiler Invocation and Options,416,implemented
-`--output-base=<NAME>`,417,not implemented
-`--ir-target=<ID>`,418,implemented
-`--ir-target-arch=<ID>`,419,implemented
-`--hardware-profile=<NAME>`,420,implemented
-`--hoist=<ID>`,421,partially implemented
-`--metadata`,422,implemented
-`--differentiate`,423,implemented
-`--runtime-checks`,424,implemented
-`--logging-output`,425,implemented
-`--logging-size=<bytes>`,426,implemented
-`--debug` or `-g`,427,implemented
-`--hoist-kernel=file|source`,428,implemented
-`--single-pass`,429,implemented
-`--log-level`,430,implemented
-Compiliation Flags,431,implemented
-`-D`,432,implemented
-Math Flags `--math-precision`,433,implemented
---denormal-handling=ftz|preserve,434,implemented
-Fast Compilation,435,implemented
-Hoisting Code,436,implemented
-C API for Runtime Compilation,437,implemented
-Shape of it,438,implemented
-What a caller can ask,439,implemented
-Flags,440,implemented
-How it runs,441,implemented
-Dogfood: `--hoist-kernel=source`,442,implemented
-From Python: `crisp_gpu` and DLPack,443,implemented
-dot product and matmul,444,not implemented
-max-pool,445,not implemented
-Average Pool,446,not implemented
-ReLU,447,not implemented
-Acknowledgements,448,implemented
-SUMMARY (Total: 448),Impl: 386 (86.2%),Not Impl: 52 (11.6%) | Part: 10 (2.2%)
+`c-t-assert`,343,implemented
+What the compiler can evaluate,344,implemented
+"`(die ""disaster"")`",345,implemented
+`r-t-assert`,346,implemented
+Runtime Logging,347,implemented
+`r-t-output`,348,implemented
+Logging Utilities,349,partially implemented
+The Log,350,implemented
+Conditional Compilation,351,implemented
+defmacro,352,implemented
+Assist defmacro Development,353,not implemented
+`is-logging?`,354,implemented
+`is-runtime-checking?`,355,implemented
+`is-set?`,356,implemented
+`(declare (grid-level))`,357,implemented
+`(declare (warp-convergent))` and `(declare (workgroup-convergent))`,358,not implemented
+Static Analysys,359,implemented
+max-registers / warn-max-registers,360,implemented
+barrier deadlock checks,361,implemented
+Auto Differentiation (AD),362,implemented
+`--differentiate`,363,implemented
+Promoted adjoint types,364,implemented
+soa-vectors at the kernel boundary,365,implemented
+Foreign Function Interface (FFI),366,implemented
+`def-foreign-function`,367,implemented
+pointers and handles: `c-pointer`,368,implemented
+`base-ptr~` accessor,369,implemented
+handles,370,implemented
+basic invocation,371,implemented
+deferred invocation,372,not implemented
+Topologically Aware Compilation,373,implemented
+Hardware Profiles,374,implemented
+`def-hardware-profile`,375,implemented
+`:mma-shapes`,376,implemented
+`:mma-lowerings`,377,implemented
+`:stream-bytes-in-flight`,378,implemented
+`:stream-occupancy-target`,379,implemented
+Probing Hardware Profile,380,implemented
+`make-async-barrier`,381,implemented
+`load-tile`,382,implemented
+`:multicast`,383,implemented
+`load-tile-at`,384,implemented
+`store-tile`,385,implemented
+`store-tile-at`,386,implemented
+`prefetch-tile`,387,implemented
+`await`,388,implemented
+`signal`,389,implemented
+More Tile helpers,390,implemented
+Sync Operations,391,implemented
+sync-cluster,392,implemented
+Split-Phase Execution (Design Sketch),393,not implemented
+sync-workgroup,394,implemented
+sync-warp,395,implemented
+Sync on Arrival,396,implemented
+Semaphore Operations,397,not implemented
+Rings,398,implemented
+`ring-get`,399,implemented
+`make-register-tile-ring`,400,implemented
+`make-async-barrier-ring`,401,implemented
+Warp Specialization,402,implemented
+Matrix Multiplication,403,implemented
+`mma-lowering`,404,implemented
+`make-register-tile`,405,implemented
+matrix-multiply-tile-stride,406,implemented
+inner-dimension,407,implemented
+outer-dimensions,408,implemented
+fill-tile,409,implemented
+Autodiff,410,implemented
+mma-accumulate-via-tile,411,implemented
+Matrix Multiply with pipelining,412,implemented
+Matrix Multiply with Pipelining via Warp Specialization,413,implemented
+Operand layout: Intel MMA operands must be `:row-major`,414,implemented
+Hopper warpgroup MMA — `make-wgmma-accumulator` ✅ + `wgmma-accumulate-via-tile`,415,implemented
+Blackwell tensor cores — `make-tcgen05-accumulator` ✅ + `tcgen05-accumulate-via-tile`,416,implemented
+Compiler Invocation and Options,417,implemented
+`--output-base=<NAME>`,418,not implemented
+`--ir-target=<ID>`,419,implemented
+`--ir-target-arch=<ID>`,420,implemented
+`--hardware-profile=<NAME>`,421,implemented
+`--hoist=<ID>`,422,partially implemented
+`--metadata`,423,implemented
+`--differentiate`,424,implemented
+`--runtime-checks`,425,implemented
+`--logging-output`,426,implemented
+`--logging-size=<bytes>`,427,implemented
+`--debug` or `-g`,428,implemented
+`--hoist-kernel=file|source`,429,implemented
+`--single-pass`,430,implemented
+`--log-level`,431,implemented
+Compiliation Flags,432,implemented
+`-D`,433,implemented
+Math Flags `--math-precision`,434,implemented
+--denormal-handling=ftz|preserve,435,implemented
+Fast Compilation,436,implemented
+Hoisting Code,437,implemented
+C API for Runtime Compilation,438,implemented
+Shape of it,439,implemented
+What a caller can ask,440,implemented
+Flags,441,implemented
+How it runs,442,implemented
+Dogfood: `--hoist-kernel=source`,443,implemented
+From Python: `crisp_gpu` and DLPack,444,implemented
+dot product and matmul,445,not implemented
+max-pool,446,not implemented
+Average Pool,447,not implemented
+ReLU,448,not implemented
+Acknowledgements,449,implemented
+SUMMARY (Total: 449),Impl: 388 (86.4%),Not Impl: 52 (11.6%) | Part: 9 (2.0%)

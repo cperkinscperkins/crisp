@@ -1,0 +1,10 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "(frobnicate 3) is not known at compile time"
+;;
+;; Endeavour 238.  A form the evaluator does not know is an error naming the form, not a silent pass.
+;; Positive control: (= 3 3).
+
+(def-function f (x)
+  (declare #'(int => int))
+  (c-t-assert (= (frobnicate 3) 3) "three")
+  (* x 2))

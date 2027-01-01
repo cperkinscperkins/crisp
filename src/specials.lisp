@@ -103,6 +103,10 @@
           *234-NO-GRADIENT-FUNCTIONS*
           *234-SORT-PRELUDE-FORMS*
           *234-TEMPLATE-SCRATCH-RANGE*
+          *238-HANDLE-HEADS*
+          *238-OUTPUT-SEEN*
+          *238-TOPLEVEL-SEEN*
+          *238-TYPE-PREDICATES*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*
@@ -153,6 +157,9 @@
           *CRISP-TEMPLATE-ALIASES*
           *CRISP-TYPE-ALIASES*
           *CRISP-TYPES*
+          *CT-ENV*
+          *CT-LOCALS*
+          *CT-LOCATION*
           *CURRENT-KERNEL-CLUSTER-DIMS*
           *CURRENT-KERNEL-IS-BACKWARD*
           *DEFAULT-MAX-REGISTERS-PER-THREAD*

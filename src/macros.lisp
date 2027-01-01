@@ -101,21 +101,15 @@
    Used as the expansion target for compile-time macros when evaluated in the host environment."
   (values))
 
-(defmacro c-t-output (&rest args)
-  "Compile-Time Output. Evaluates arguments at macro-expansion time and prints them.
-   An argument that cannot be evaluated at compile time (e.g. a runtime variable) is
-   noted in place, per chapter 41, instead of aborting compilation (ADV-006)."
-  (let ((output-string
-         (with-output-to-string (s)
-           (dolist (arg args)
-             (let ((val (handler-case (eval arg)
-                          (error (e)
-                            (log:debug "c-t-output: ~s is not compile-time evaluable: ~a" arg e)
-                            (format nil "<~(~a~) is not known at compile time>" arg)))))
-               (format s "~a " val))))))
-    (format *standard-output* "~&~a~%" output-string)
-    ;; Return a no-op form for the compiler to process (and ignore)
-    `(compiler-no-op)))
+(defmacro c-t-output (&whole form &rest args)
+  "Compile-Time Output: prints ARGS, each evaluated at compile time, joined by spaces.  An argument
+   that cannot be evaluated at compile time (e.g. a runtime variable) is noted in place, per chapter
+   41, instead of aborting compilation (ADV-006).
+   Endeavour 238: evaluated by ct-eval (src/analysis/compile-time.lisp), never Lisp EVAL.  In a body the
+   analyzer takes the form (analyze-c-t-form) and prints once per form and instantiation; at top level
+   this expansion is evaluated by the compile walk."
+  (declare (ignore args))
+  `(%c-t-form ',form))
 
 
 (defmacro with-peek-scratch-counter (&body body)
@@ -1980,11 +1974,14 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
          (die ,@(let ((m (%193-assert-message args))) (when m (list m)))))
       nil))
 
-(defmacro c-t-assert (condition message)
-  "Compile-Time Assertion."
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (unless ,condition
-       (error "Compile-Time Assertion Failed: ~a" ,message))))
+(defmacro c-t-assert (&whole form test &rest message-parts)
+  "Compile-Time Assertion: (c-t-assert <test> <expr>...).  TEST is evaluated at compile time and must
+   be true; if it is false compilation stops with the message parts, each evaluated at compile time
+   and joined by spaces.  A TEST that cannot be evaluated at compile time is an error.
+   Endeavour 238: evaluated by ct-eval (src/analysis/compile-time.lisp), never Lisp EVAL -- at top level
+   through this expansion, in a body by the analyzer (analyze-c-t-form), which BUG 114 said never ran."
+  (declare (ignore test message-parts))
+  `(%c-t-form ',form))
 
 (defmacro r-t-assert-0 (test &rest args)
   "r-t-assert evaluated by GLOBAL thread 0 only (when-thread-is 0).  For conditions every thread

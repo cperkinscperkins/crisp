@@ -47,6 +47,7 @@
                                              (:file "src/analysis/ops")
                                              (:file "src/analysis/control")
                                              (:file "src/analysis/structs")
+                                             (:file "src/analysis/compile-time") ; Endeavour 238 -- ct-eval, c-t-assert / c-t-output
                                              (:file "src/anf-transform")
                                              (:file "src/autodiff")
                                              (:file "src/codegen/abi")

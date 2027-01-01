@@ -35,9 +35,10 @@
   (c-t-assert (is-address-space? :constant) "CONSTANT should be an address-space")
   (c-t-assert (not (is-address-space? :invalid)) "INVALID should NOT be an address-space")
   
-  ;; 3. Test standard enumeration (access)
-  (c-t-assert (is-access? :read-only) "READ-ONLY should be an access mode")
-  (c-t-assert (is-access? :write-only) "WRITE-ONLY should be an access mode")
-  (c-t-assert (is-access? :read-write) "READ-WRITE should be an access mode")
+  ;; 3. Test standard enumeration (align).  Endeavour 238: these asserts used to name an ACCESS enumeration
+  ;; Crisp no longer has; in a body they were never evaluated (BUG 114), so nobody noticed.
+  (c-t-assert (is-align? :compact) "COMPACT should be an align")
+  (c-t-assert (is-align? :strided) "STRIDED should be an align")
+  (c-t-assert (not (is-align? :read-write)) "READ-WRITE should NOT be an align")
   
   (return 0))

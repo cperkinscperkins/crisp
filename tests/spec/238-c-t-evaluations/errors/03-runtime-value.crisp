@@ -1,0 +1,10 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "x is a runtime value; did you mean (type-of x)?"
+;;
+;; Endeavour 238.  A variable's VALUE is not known at compile time; its type is.  Positive control:
+;; (c-t-assert (is-integer? (type-of x)) ...).
+
+(def-function f (x)
+  (declare #'(int => int))
+  (c-t-assert (< x 3) "small")
+  (* x 2))

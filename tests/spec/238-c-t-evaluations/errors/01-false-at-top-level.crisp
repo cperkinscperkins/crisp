@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Compile-Time Assertion Failed: two is not below one"
+;;
+;; Endeavour 238.  A false top-level c-t-assert stops compilation with its message.
+;; Positive control: the same file with (< 1 2).
+
+(c-t-assert (< 2 1) "two is not below one")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x 2))

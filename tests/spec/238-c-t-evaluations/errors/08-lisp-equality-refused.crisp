@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Crisp has no EQUAL: compare values, including enum keywords and types, with ="
+;;
+;; Endeavour 238.  The evaluator speaks Crisp, not Lisp: eq / eql / equal / /= are refused as they are in a
+;; body.  Positive control: (= :global :global).
+
+(c-t-assert (equal :global :global) "same space")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x 2))

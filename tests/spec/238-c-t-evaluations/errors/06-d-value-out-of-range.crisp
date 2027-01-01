@@ -1,0 +1,14 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "Compile-Time Assertion Failed: BLOCK must be 1..1024"
+;; CHECK-FAIL-FLAGS: -DBLOCK=2048
+;;
+;; Endeavour 238.  A compile-time assertion checks a -D value (230 substitutes def-parameters at read
+;; time).  Positive control: the same compile without -DBLOCK=2048 (or 05-def-parameter-values.crisp).
+
+(def-parameter BLOCK 256)
+
+(c-t-assert (and (> BLOCK 0) (<= BLOCK 1024)) "BLOCK must be 1..1024")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x BLOCK))

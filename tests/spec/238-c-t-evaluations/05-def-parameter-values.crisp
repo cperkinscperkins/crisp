@@ -1,0 +1,16 @@
+;; Endeavour 238.  A def-parameter is a literal by the time the evaluator sees it (230 substitutes at read
+;; time), so a compile-time assertion can check a -D value.  errors/06 is the same check failing under -D.
+
+(def-parameter BLOCK 256)
+(def-parameter SCALE 2.0)
+
+(c-t-assert (and (> BLOCK 0) (<= BLOCK 1024)) "BLOCK must be 1..1024")
+(c-t-assert (= (* (/ BLOCK 32) 32) BLOCK) "BLOCK must be a multiple of the warp size")
+
+(def-kernel ct_scaled (A &out B)
+  (declare #'((in-vec float :compact) &out (out-vec float :compact) => nil)
+           (global-size :derive-from A :strategy :strided)
+           (local-size :set-to BLOCK))
+  (c-t-assert (> SCALE 0.0) "SCALE must be positive")
+  (loop-vector-stride A (i)
+    (set! (~ B i) (* SCALE (~ A i)))))

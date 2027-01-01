@@ -27,8 +27,8 @@
 (def-function soa-ct-props (sv)
     (declare #'((soa-vector sample :address-space :global :align :compact-offset) => ulong))
   (c-t-assert (type-equal (element-type~ sv) 'sample) "element-type~ is the struct")
-  (c-t-assert (eq (align~ sv) :compact-offset) "align~")
-  (c-t-assert (eq (address-space~ sv) :global) "address-space~")
+  (c-t-assert (= (align~ sv) :compact-offset) "align~")
+  (c-t-assert (= (address-space~ sv) :global) "address-space~")
   (length~ sv))
 
 (def-function soa-bytes (sv)

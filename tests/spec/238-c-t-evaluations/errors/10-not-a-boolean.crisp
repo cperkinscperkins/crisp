@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "the test must be true or false; (+ 1 2) is 3"
+;;
+;; Endeavour 238.  c-t-assert's test is a bool, strictly: an integer is not taken as a truth value at
+;; compile time.  Positive control: (= (+ 1 2) 3).
+
+(c-t-assert (+ 1 2) "three")
+
+(def-function f (x)
+  (declare #'(int => int))
+  (* x 2))

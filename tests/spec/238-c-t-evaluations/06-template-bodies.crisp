@@ -1,0 +1,18 @@
+;; SKIP-WITH[--differentiate]: "BUG 229: a template instantiated at two types gets one _GRAD (pre-existing, without any c-t form)"
+;; Endeavour 238 (D6).  An in-body assertion sees the INSTANTIATED types: a template body is analyzed once
+;; per instantiation, with T bound.  That is what 242's type-is will build on; here it is c-t-assert.
+;; errors/07 instantiates the same template with a type the assertion refuses.
+
+(with-template-type (T)
+  (def-function twice (x)
+    (declare #'(T => T))
+    (c-t-assert (is-floating-point? T) "twice needs a floating-point T")
+    (c-t-assert (= (type-of x) T) "x has type T")
+    (c-t-assert (<= (sizeof T) 8) "at most a double")
+    (+ x x)))
+
+(def-kernel ct_halves (A &out B)
+  (declare #'((in-vec float :compact) &out (out-vec double :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (to-double (+ (twice (~ A i)) (to-float (twice (to-double (~ A i)))))))))

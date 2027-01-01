@@ -224,12 +224,12 @@ Here is another example.
    ;; def-something  ...)
 ```
 
-Crisp has several built-in type constraint functions:
-- `is-numeric?` / `is-scalar?`
-- `is-hardware-vector?`
-- `is-integer?`
-- `is-floating-point?`
-- `is-orderable?`  => returns T if the type supports both `<` and `>` 
+Crisp has several built-in type constraint functions -- the type predicates of the compile-time evaluator
+(see *What the compiler can evaluate*, where each is defined): `is-scalar?`, `is-integer?`,
+`is-floating-point?`, `is-signed?`, `is-hardware-vector?`, `is-orderable?` (the type supports both `<` and
+`>`), `is-complex?`, `is-struct?`, `is-record?`, `is-enumeration?` and `is-storage-handle?`.  Today they are
+usable in `c-t-assert` (in a template body, checked per instantiation); `type-is` applying them is still to
+come.
 
 Additionally `def-enumeration` and `def-struct` automatically generate a `is-XXXX?` type constraint function
  for that enumeration or struct.   
@@ -241,7 +241,7 @@ Lastly, a custom type constraint function can be defined with `def-constraint` (
 The with-template-type form can be used to create generics that are parameterized by types (e.g., T which could be `int` or `float`) or by compile-time values (e.g., A which could be `:strided` or `:compact`). Crisp provides two corresponding constraint checks:
 
 - `type-is` is used to constrain a template type parameter. It expects a type parameter and a predicate that operates on types.
-`(type-is T #'is-numeric?)`
+`(type-is T #'is-scalar?)`
 - `value-is` is used to constrain a template value parameter. It expects a value parameter and a predicate that operates on values. The most common use is for enumeration literals.
 
 ```
