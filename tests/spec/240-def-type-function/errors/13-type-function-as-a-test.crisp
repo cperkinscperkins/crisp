@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "c-t-assert: the test must be true or false; (unsigned-of int) is uint"
+;;
+;; Endeavour 240.  A type function where a test is wanted: 238's message, the call evaluated.  Positive
+;; control: 01 (= (unsigned-of int) uint).
+
+;; -- the working type function (02-type-positions uses it)
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(c-t-assert (unsigned-of int) "never reached")

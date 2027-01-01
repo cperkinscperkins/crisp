@@ -1,0 +1,13 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "ping? calls itself through pong?: type functions and constraints cannot recurse"
+;;
+;; Endeavour 240.  Nor through another: ping? calls pong?, which calls ping?.  pong? is defined after ping?,
+;; which is allowed -- a name is looked up when the call is evaluated.  Positive control: 01.
+
+(def-constraint ping? (T)
+  (pong? T))
+
+(def-constraint pong? (T)
+  (ping? T))
+
+(c-t-assert (ping? int) "never reached")

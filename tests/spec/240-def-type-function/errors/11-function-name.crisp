@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "widen-it is already defined as a function"
+;;
+;; Endeavour 240.  A type function and a def-function cannot share a name: in a c-t-assert (widen-it int) would
+;; be the type function, in a body (widen-it x) the function.  Positive control: 02 (widen-it and unsigned-of).
+
+(def-function widen-it (a)
+  (declare #'(int => ulong))
+  (to-ulong a))
+
+(def-type-function widen-it (T)
+  T)

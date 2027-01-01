@@ -1,0 +1,28 @@
+;; SKIP-WITH[--differentiate]: "BUG 229: a template instantiated at two types gets one _GRAD (pre-existing: an identity template at int and long fails the same way)"
+;; Endeavour 240.  A type function applied to a template parameter.  T is bound at each instantiation, so
+;; (unsigned-of T) is concrete by the time it is resolved: in a templated function's signature and body,
+;; and in a templated def-type (the (unsigned-of T) there cannot be resolved when the template is defined,
+;; only when (wide-vec-t int) instantiates it).  top-of is instantiated at int and at long.
+
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(with-template-type (T)
+  (def-type wide-vec-t (vector (unsigned-of T) :address-space :global :align :compact)))
+
+(with-template-type (T)
+  (def-function top-of (x)
+    (declare #'(T => (unsigned-of T)))
+    (c-t-assert (= (unsigned-of (type-of x)) (unsigned-of T)) "type-of and the parameter agree")
+    (c-t-assert (<= (sizeof T) (sizeof (unsigned-of T))) "never narrower")
+    (type-max (unsigned-of T))))
+
+(def-kernel ct_templates (A B &out C D)
+  (declare #'((in-vec int :compact) (in-vec long :compact) &out (wide-vec-t int) (wide-vec-t long) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (c-t-assert (= (element-type~ C) uint) "(wide-vec-t int) holds uint")
+  (c-t-assert (= (element-type~ D) ulong) "(wide-vec-t long) holds ulong")
+  (loop-vector-stride A (i)
+    (set! (~ C i) (top-of (~ A i)))
+    (set! (~ D i) (top-of (~ B i)))))

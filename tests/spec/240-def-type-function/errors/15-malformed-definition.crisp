@@ -1,0 +1,7 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "def-type-function no-params: the parameters must be a list of names, as in (def-type-function name (T) body)"
+;;
+;; Endeavour 240.  The parameter list is missing.  Positive control: 01.
+
+(def-type-function no-params
+  int)

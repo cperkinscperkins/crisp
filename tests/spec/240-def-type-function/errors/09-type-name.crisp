@@ -1,0 +1,8 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "float names a type: def-type-function cannot redefine it"
+;;
+;; Endeavour 240.  A type function cannot take the name of a type: (float x) would mean two things.
+;; Positive control: 01.
+
+(def-type-function float (T)
+  T)

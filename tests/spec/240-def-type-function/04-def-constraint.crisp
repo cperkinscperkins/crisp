@@ -1,0 +1,44 @@
+;; Endeavour 240.  def-constraint: the same as def-type-function, but it returns true or false.  Usable
+;; wherever a built-in predicate is: in c-t-assert now (at top level and in a template body, checked per
+;; instantiation), in type-is when 242 comes.  A constraint may call the built-ins, type functions and
+;; other constraints; several parameters are allowed.  errors/ holds the refusals.
+
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-constraint fits-in-32? (T)
+  (<= (sizeof T) 4))
+
+(def-constraint is-small-float? (T)
+  (and (is-floating-point? T) (fits-in-32? T)))
+
+(def-constraint same-size? (A B)
+  (= (sizeof A) (sizeof B)))
+
+(def-constraint unsigned-fits-in-32? (T)
+  (fits-in-32? (unsigned-of T)))
+
+(c-t-assert (fits-in-32? int) "int fits")
+(c-t-assert (not (fits-in-32? double)) "double does not")
+(c-t-assert (is-small-float? half) "half is a small float")
+(c-t-assert (not (is-small-float? int)) "int is not a float")
+(c-t-assert (not (is-small-float? double)) "double is not small")
+(c-t-assert (same-size? float int) "two parameters")
+(c-t-assert (not (same-size? float double)) "two parameters, false")
+(c-t-assert (unsigned-fits-in-32? short) "through a type function")
+(c-t-assert (not (unsigned-fits-in-32? long)) "and false")
+(c-t-assert (or (fits-in-32? double) (is-small-float? float)) "in or")
+
+(with-template-type (T)
+  (def-function doubled (x)
+    (declare #'(T => T))
+    (c-t-assert (is-small-float? T) "doubled needs a float of at most 32 bits")
+    (c-t-assert (is-small-float? (type-of x)) "a constraint of type-of")
+    (+ x x)))
+
+(def-kernel ct_constraints (A &out B)
+  (declare #'((in-vec float :compact) &out (out-vec float :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (doubled (~ A i)))))

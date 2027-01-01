@@ -1,0 +1,11 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "unsigned-of takes 1 argument; (unsigned-of int float) has 2"
+;;
+;; Endeavour 240.  A call must give every parameter, and no more.  Positive control: 01 (one argument).
+
+;; -- the working type function (02-type-positions uses it)
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(c-t-assert (= (unsigned-of int float) uint) "never reached")

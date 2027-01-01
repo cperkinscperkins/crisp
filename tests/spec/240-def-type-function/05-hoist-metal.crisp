@@ -1,0 +1,25 @@
+;; TEST-EXPECT: PASS
+;; TEST-HOIST[L0]: validate-l0-host-run
+;; HOIST-EXPECT: BUFFER outu: 4294967295 7 2 3
+;; HOIST-EXPECT: BUFFER outl: 18446744073709551615 7 2 3
+;;
+;; Endeavour 240.  On metal: the buffers' types come from a type function, so the hoist must see the
+;; resolved types (uint, ulong) to allocate, fill and print them.  Slot 0 is the type's largest value,
+;; slot 1 a 7, slots 2 and 3 keep the harness pre-fill.
+
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-type uvec-t (vector (unsigned-of int) :address-space :global :align :compact))
+(def-type lvec-t (vector (unsigned-of long) :address-space :global :align :compact))
+
+(def-kernel ct_hoisted (&out outu outl)
+  (declare #'(&out uvec-t lvec-t => nil)
+           (global-size :set-to 4)
+           (local-size  :set-to 4))
+  (when (= (get-local-id 0) (to-ulong 0))
+    (set! (~ outu 0) (type-max (unsigned-of int)))
+    (set! (~ outu 1) (to-uint 7))
+    (set! (~ outl 0) (type-max (unsigned-of long)))
+    (set! (~ outl 1) (to-ulong 7))))

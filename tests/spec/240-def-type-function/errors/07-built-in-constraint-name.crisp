@@ -1,0 +1,7 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is-scalar? is built in: def-constraint cannot redefine it"
+;;
+;; Endeavour 240.  The built-in predicates are not redefinable.  Positive control: 04 (fits-in-32?).
+
+(def-constraint is-scalar? (T)
+  true)

@@ -1,0 +1,66 @@
+;; Endeavour 240.  def-type-function: a function the compiler runs at compile time, in 238's evaluator, that
+;; returns a TYPE.  Here its results are checked at top level with c-t-assert; 02 uses them as types.
+;; Several parameters (agreed 2027-01-01); an argument may be a type or a compile-time value.  The body is
+;; what ct-eval already evaluates: cond / if / let, sizeof, the predicates, def-parameter values.
+;; Crisp symbols are case-insensitive, so a let local must not be named after a parameter (a IS A).
+
+(def-parameter ACC_BYTES 8)
+
+;; -- the design doc's example: a quoted type returned
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(c-t-assert (= (unsigned-of char) uint) "a char fits in a uint")
+(c-t-assert (= (unsigned-of int) uint) "int gives uint")
+(c-t-assert (= (unsigned-of long) ulong) "long gives ulong")
+(c-t-assert (= (unsigned-of 'double) ulong) "a quoted argument")
+(c-t-assert (is-integer? (unsigned-of float)) "a predicate of the result")
+(c-t-assert (not (is-signed? (unsigned-of short))) "and another")
+
+;; -- several parameters; a parameter returned bare; a let
+(def-type-function wider-of (A B)
+  (let ((size-a (sizeof A))
+        (size-b (sizeof B)))
+    (if (>= size-a size-b) A B)))
+
+(c-t-assert (= (wider-of int double) double) "double is wider")
+(c-t-assert (= (wider-of long float) long) "long is wider")
+(c-t-assert (= (wider-of int float) int) "equal sizes give the first")
+
+;; -- a type function calls another type function and the built-in predicates
+(def-type-function accumulator-of (T)
+  (cond ((is-floating-point? T) (wider-of T float))
+        ((is-signed? T) (wider-of T int))
+        (else (unsigned-of T))))
+
+(c-t-assert (= (accumulator-of half) float) "half accumulates in float")
+(c-t-assert (= (accumulator-of double) double) "double in double")
+(c-t-assert (= (accumulator-of char) int) "char in int")
+(c-t-assert (= (accumulator-of uchar) uint) "uchar in uint")
+(c-t-assert (= (accumulator-of ulong) ulong) "ulong in ulong")
+(c-t-assert (= (accumulator-of (accumulator-of short)) int) "a call as an argument")
+
+;; -- a compile-time value as an argument, and a def-parameter as one
+(def-type-function int-of-size (bytes)
+  (cond ((= bytes 1) char)
+        ((= bytes 2) short)
+        ((= bytes 4) int)
+        (else long)))
+
+(c-t-assert (= (int-of-size 2) short) "an integer argument")
+(c-t-assert (= (int-of-size ACC_BYTES) long) "a def-parameter as the argument")
+(c-t-assert (= (sizeof (int-of-size 4)) 4) "sizeof of a type function's result")
+
+;; -- a type spelled as a list, built from a parameter: the parameter is substituted
+(def-type-function complex-of (T)
+  (complex T))
+
+(c-t-assert (= (complex-of float) (complex float)) "(complex T) at T = float")
+(c-t-assert (is-complex? (complex-of double)) "a complex double")
+(c-t-assert (= (sizeof (complex-of half)) 4) "(complex half) is 4 bytes")
+
+(def-type-function global-vector-of (T)
+  (vector T :address-space :global :align :compact))
+
+(c-t-assert (is-storage-handle? (global-vector-of int)) "a handle type can be returned")

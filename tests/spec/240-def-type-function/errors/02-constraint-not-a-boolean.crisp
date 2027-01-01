@@ -1,0 +1,9 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "(how-big? int) is 4: a constraint must return true or false"
+;;
+;; Endeavour 240.  A constraint must return true or false.  Positive control: 04-def-constraint.
+
+(def-constraint how-big? (T)
+  (sizeof T))
+
+(c-t-assert (how-big? int) "never reached")
