@@ -5,6 +5,12 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2027-01-01 -- endeavour 238 (compile-time evaluation: ct-eval, c-t-assert / c-t-output in bodies;
+;;;; BUG 114) folded into src/ by script (put_temp_files_here/238-fold/fold.py; 2 forms, both live):
+;;;;   * initialize-expression-analyzers -> src/analysis/core.lisp (calls register-238-compile-time-analyzers)
+;;;;   * anf-transform                   -> src/anf-transform.lisp (strips c-t forms first, D7)
+;;;; The evaluator itself was written in src/analysis/compile-time.lisp, the macros in src/macros.lisp.
+;;;;
 ;;;; EMPTY as of 2026-12-31 -- endeavour 234 (sort-workgroup!: the sort prelude src/prelude/sort.crisp; BUGs 171,
 ;;;; 168, 220-225) and its 12-31 follow-ups (BUG 120 lifted on SPIR-V, the PTX divmod helper inlinable) folded
 ;;;; into src/ by script (put_temp_files_here/234-fold/fold.py: LIVE copies by text; 52 forms, 46 live):
@@ -411,89 +417,3 @@
 
 
 (in-package :crisp.compiler)
-
-;;;; ----------------------------------------------------------------------
-;;;; Endeavour 238 -- compile-time evaluation.  See tests/spec/238-c-t-evaluations/c-t-evaluations.md.
-;;;; ----------------------------------------------------------------------
-
-;; src/analysis/core.lisp
-(defun initialize-expression-analyzers ()
-  "Registers all expression analyzers; extended for 087-gpu-builtins.
-   Endeavor 103 phase B: adds %volatile-read for the IGC workaround.
-   Endeavour 238: also the c-t forms (register-238-compile-time-analyzers, src/analysis/compile-time.lisp),
-   which resets what c-t-output printed -- this runs once per compile."
-  (clrhash *expression-analyzers*)
-  (register-ops-analyzers)
-  (register-control-analyzers)
-  (register-struct-analyzers)
-  (register-mma-analyzers)         ; Endeavor 132 — MMA fundamentals (src/mma.lisp)
-  (register-238-compile-time-analyzers) ; Endeavour 238 — c-t-assert / c-t-output (src/analysis/compile-time.lisp)
-  ;; ##(...) device vector literal
-  (setf (gethash 'crisp-vec-literal *expression-analyzers*)
-        #'analyze-crisp-dvec-literal)
-  (let ((cl-pkg (find-package :crisp-language))
-        (cc-pkg (find-package :crisp.compiler)))
-    ;; Component accessors x~ / y~ / z~ / w~
-    (dolist (name '("X~" "Y~" "Z~" "W~"))
-      (let ((sym-cl (intern name cl-pkg))
-            (sym-cc (intern name cc-pkg)))
-        (setf (gethash sym-cl *expression-analyzers*) #'analyze-dvec-component-ref)
-        (unless (eq sym-cl sym-cc)
-          (setf (gethash sym-cc *expression-analyzers*) #'analyze-dvec-component-ref))))
-    ;; 083 matrix helpers: transpose, col, row, transpose!
-    (dolist (entry `(("TRANSPOSE"  . ,#'analyze-transpose-expression)
-                     ("COL"        . ,#'analyze-col-expression)
-                     ("ROW"        . ,#'analyze-row-expression)
-                     ("TRANSPOSE!" . ,#'analyze-transpose-bang-expression)))
-      (let ((sym-cl (intern (car entry) cl-pkg))
-            (sym-cc (intern (car entry) cc-pkg))
-            (fn     (cdr entry)))
-        (setf (gethash sym-cl *expression-analyzers*) fn)
-        (unless (eq sym-cl sym-cc)
-          (setf (gethash sym-cc *expression-analyzers*) fn))))
-    ;; 087 GPU built-in functions
-    (dolist (entry '(("GET-GLOBAL-ID"          :get-global-id)
-                     ("GET-LOCAL-ID"            :get-local-id)
-                     ("GET-WORKGROUP-ID"        :get-workgroup-id)
-                     ("GET-NUM-GROUPS"          :get-num-groups)
-                     ("GET-LOCAL-WORK-SIZE"     :get-local-work-size)
-                     ("GET-GLOBAL-WORK-SIZE"    :get-global-work-size)
-                     ("GET-GLOBAL-OFFSET"       :get-global-offset)
-                     ("GET-GLOBAL-ID-ABS"       :get-global-id-abs)
-                     ("GET-WORK-DIM"            :get-work-dim)
-                     ("GET-LOCAL-LINEAR-ID"     :get-local-linear-id)
-                     ("GET-LOCAL-LINEAR-SIZE"   :get-local-linear-size)
-                     ("GET-GLOBAL-LINEAR-ID"    :get-global-linear-id)
-                     ("GET-GLOBAL-LINEAR-SIZE"  :get-global-linear-size)
-                     ("GET-TOTAL-THREADS"       :get-total-threads)
-                     ("GET-TOTAL-GROUPS"        :get-total-groups)
-                     ("SYNC-WORKGROUP"          :sync-workgroup)
-                     ("SYNC-CLUSTER"            :sync-cluster)
-                     ("SYNC-WARP"               :sync-warp)
-                     ("MEM-FENCE"               :mem-fence)))
-      (let* ((name-str (first entry))
-             (kw       (second entry))
-             (fn       (let ((kw0 kw) (ns0 name-str))
-                         (lambda (expr env context location)
-                           (%analyze-gpu-builtin kw0 ns0 expr env context location)))))
-        (let ((sym-cl (intern name-str cl-pkg))
-              (sym-cc (intern name-str cc-pkg)))
-          (setf (gethash sym-cl *expression-analyzers*) fn)
-          (unless (eq sym-cl sym-cc)
-            (setf (gethash sym-cc *expression-analyzers*) fn)))))
-    ;; IGC SROA-aliasing workaround (endeavor 103 phase B): %volatile-read
-    (setf (gethash '%volatile-read *expression-analyzers*)
-          #'analyze-%volatile-read-expression)))
-
-;; src/anf-transform.lisp
-(defun anf-transform (expr)
-  "Transforms a Crisp expression into A-Normal Form.
-   BUG 127: first rewrites n-ary operator calls into two-operand forms (%nary-normalize), exactly as
-   the analyzer reads them.
-   ADV-001: then alpha-renames let bindings that shadow a name in scope, because ANF flattens
-   nested lets and the AD walk keys adjoints by name (see %alpha-rename-shadowed-lets).
-   Endeavour 238 (D7): first of all, every c-t-assert / c-t-output becomes (compiler-no-op)
-   (%238-strip-c-t-forms).  The gradient has no use for them, and the forward analyzes the original
-   body, so each is still evaluated, once, in the primal."
-  (let ((*anf-counter* 0))
-    (%anf-transform (%alpha-rename-shadowed-lets (%nary-normalize (%238-strip-c-t-forms expr))))))

@@ -490,12 +490,15 @@
 
 (defun initialize-expression-analyzers ()
   "Registers all expression analyzers; extended for 087-gpu-builtins.
-   Endeavor 103 phase B: adds %volatile-read for the IGC workaround."
+   Endeavor 103 phase B: adds %volatile-read for the IGC workaround.
+   Endeavour 238: also the c-t forms (register-238-compile-time-analyzers, src/analysis/compile-time.lisp),
+   which resets what c-t-output printed -- this runs once per compile."
   (clrhash *expression-analyzers*)
   (register-ops-analyzers)
   (register-control-analyzers)
   (register-struct-analyzers)
   (register-mma-analyzers)         ; Endeavor 132 — MMA fundamentals (src/mma.lisp)
+  (register-238-compile-time-analyzers) ; Endeavour 238 — c-t-assert / c-t-output (src/analysis/compile-time.lisp)
   ;; ##(...) device vector literal
   (setf (gethash 'crisp-vec-literal *expression-analyzers*)
         #'analyze-crisp-dvec-literal)

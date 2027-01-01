@@ -1208,3 +1208,18 @@
   "Marks GLOBAL-VAR constant (IS-CONSTANT non-zero): its initializer never changes."
   (global-var :pointer)
   (is-constant :int))
+
+;;; ---------------------------------------------------------------------------
+;;; Endeavour 238 -- compile-time sizeof: the ABI size of an LLVM type under a data layout.
+;;; See tests/spec/238-c-t-evaluations/c-t-evaluations.md (D4).
+;;; ---------------------------------------------------------------------------
+
+(defcfun ("LLVMCreateTargetData" llvm-create-target-data) :pointer
+  (string-rep :string))
+
+(defcfun ("LLVMDisposeTargetData" llvm-dispose-target-data) :void
+  (target-data :pointer))
+
+(defcfun ("LLVMABISizeOfType" llvm-abi-size-of-type) :unsigned-long-long
+  (target-data :pointer)
+  (type :pointer))

@@ -1,18 +1,18 @@
 # Crisp Codebase Reference
 
-Generated on 2027-01-01T17:57:49.784329Z
+Generated on 2027-01-01T18:37:20.601863Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\compile-time.lisp`
 
 ### DEFSTRUCT `CT-TYPE`
 
-  > A type as a compile-time value.  SPEC is the parsed type specifier (parse-type-specifier's result,  >    or a variable's type as the analyzer holds it -- a mangled record name for a storage handle).
+  > A type as a compile-time value.  SPEC is the parsed type specifier (parse-type-specifier's result,  >    or a variable's type as the analyzer holds it -- a mangled record name for a storage handle).
 
 
 ---
 ### DEFVAR `*CT-ENV*`
 
-  > The analyzer environment (a list of parameter-def) ct-eval reads variables' types from.  NIL at top  >    level.
+  > The analyzer environment (a list of parameter-def) ct-eval reads variables' types from.  NIL at top  >    level.
 
 
 ---
@@ -30,13 +30,13 @@ Generated on 2027-01-01T17:57:49.784329Z
 ---
 ### DEFVAR `*238-OUTPUT-SEEN*`
 
-  > c-t-output lines already printed in this compile, keyed (location form-text line) for a body form  >    (D8: once per form and instantiation -- the two passes and the _GRAD copy print nothing new).  >    Reset by initialize-expression-analyzers, i.e. once per compile.  A plain table: clrhash of a weak  >    table corrupts it (SBCL 2.5.11).
+  > c-t-output lines already printed in this compile, keyed (location form-text line) for a body form  >    (D8: once per form and instantiation -- the two passes and the _GRAD copy print nothing new).  >    Reset by initialize-expression-analyzers, i.e. once per compile.  A plain table: clrhash of a weak  >    table corrupts it (SBCL 2.5.11).
 
 
 ---
 ### DEFVAR `*238-TOPLEVEL-SEEN*`
 
-  > Top-level c-t-output forms already printed in this compile, keyed by the form itself (the same cons  >    is visited by both passes).  Reset with *238-output-seen*.
+  > Top-level c-t-output forms already printed in this compile, keyed by the form itself (the same cons  >    is visited by both passes).  Reset with *238-output-seen*.
 
 
 ---
@@ -70,7 +70,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-TYPE-NAME`
 - **Args**: `(SPEC)`
 
-  > SPEC spelled the way a Crisp author writes it: a mangled record name is unmangled, (complex half)  >    not COMPLEX_HALF.
+  > SPEC spelled the way a Crisp author writes it: a mangled record name is unmangled, (complex half)  >    not COMPLEX_HALF.
 
 
 ---
@@ -111,7 +111,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-CANONICAL`
 - **Args**: `(SPEC)`
 
-  > SPEC with aliases resolved and a storage handle list form mangled to its record name, so two  >    spellings of one type compare equal.
+  > SPEC with aliases resolved and a storage handle list form mangled to its record name, so two  >    spellings of one type compare equal.
 
 
 ---
@@ -132,7 +132,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-CATEGORY`
 - **Args**: `(SPEC)`
 
-  > SPEC's category: :signed-int :unsigned-int :float :device-vector :struct :record ... or NIL.  >    bool answers :bool (it is an :unsigned-int in codegen, but no integer at compile time -- D3).
+  > SPEC's category: :signed-int :unsigned-int :float :device-vector :struct :record ... or NIL.  >    bool answers :bool (it is an :unsigned-int in codegen, but no integer at compile time -- D3).
 
 
 ---
@@ -152,7 +152,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-SCALAR-P`
 - **Args**: `(SPEC)`
 
-  > A base numeric type: the integers, the floats, bool, and whatever is built on one (a qint, a  >    derived type).  Not a hardware vector, a struct, complex or a handle.
+  > A base numeric type: the integers, the floats, bool, and whatever is built on one (a qint, a  >    derived type).  Not a hardware vector, a struct, complex or a handle.
 
 
 ---
@@ -229,14 +229,14 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-GENERATED-PREDICATE-TARGET`
 - **Args**: `(NAME)`
 
-  > For NAME spelled IS-XXXX?, the symbol XXXX when it names an enumeration, a struct or a derived type --  >    the types whose definitions generate an is-XXXX? predicate -- else NIL.
+  > For NAME spelled IS-XXXX?, the symbol XXXX when it names an enumeration, a struct or a derived type --  >    the types whose definitions generate an is-XXXX? predicate -- else NIL.
 
 
 ---
 ### DEFUN `%CT-GENERATED-PREDICATE`
 - **Args**: `(SYM ARG-FORM)`
 
-  > (is-XXXX? arg) for XXXX = SYM: an enumeration's tests a value (ARG a keyword member), a struct's or  >    derived type's tests a type (ARG the type XXXX).
+  > (is-XXXX? arg) for XXXX = SYM: an enumeration's tests a value (ARG a keyword member), a struct's or  >    derived type's tests a type (ARG the type XXXX).
 
 
 ---
@@ -249,7 +249,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-SIZEOF`
 - **Args**: `(FORM)`
 
-  > (sizeof T) at compile time: LLVM's ABI size of the type codegen emits for T, under the module's data  >    layout (Crisp's modules carry none, so LLVM's default -- what opt folds the runtime sizeof with; PTX  >    and SPV agree, probed 2027-01-01).  A storage handle is refused (D4).
+  > (sizeof T) at compile time: LLVM's ABI size of the type codegen emits for T, under the module's data  >    layout (Crisp's modules carry none, so LLVM's default -- what opt folds the runtime sizeof with; PTX  >    and SPV agree, probed 2027-01-01).  A storage handle is refused (D4).
 
 
 ---
@@ -270,7 +270,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%CT-PROPERTY`
 - **Args**: `(FORM)`
 
-  > (prop~ x): a :c-t property of x's type -- a storage handle's element-type~ / address-space~ / align~  >    / num-dims~ ..., or a def-struct's own :c-t member.  x is a variable or a type.  The accessor macro  >    is never expanded (it ignores its argument); the value comes from the record definition of x's type.
+  > (prop~ x): a :c-t property of x's type -- a storage handle's element-type~ / address-space~ /  >    align~ / num-dims~ ..., or a def-struct's own :c-t member.  x is a variable or a type.  The accessor macro  >    is never expanded (it ignores its argument); the value comes from the record definition of x's type.
 
 
 ---
@@ -340,14 +340,14 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `CT-EVAL`
 - **Args**: `(FORM)`
 
-  > Evaluates the Crisp FORM at compile time.  Reads variables' types from *ct-env*.  Returns an integer,  >    a float, T / NIL (true / false), a keyword, a string or a ct-type; signals a crisp-compiler-error  >    naming the sub-form it cannot evaluate.
+  > Evaluates the Crisp FORM at compile time.  Reads variables' types from *ct-env*.  Returns an integer,  >    a float, T / NIL (true / false), a keyword, a string or a ct-type; signals a crisp-compiler-error  >    naming the sub-form it cannot evaluate.
 
 
 ---
 ### DEFUN `%CT-MESSAGE`
 - **Args**: `(PARTS)`
 
-  > The message parts of a c-t form, each evaluated at compile time, joined by spaces.  A part that  >    cannot be evaluated is noted in place (chapter 41).
+  > The message parts of a c-t form, each evaluated at compile time, joined by spaces.  A part that  >    cannot be evaluated is noted in place (chapter 41).
 
 
 ---
@@ -375,14 +375,14 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%C-T-FORM`
 - **Args**: `(FORM)`
 
-  > Top level: what the c-t-assert / c-t-output macros expand to, evaluated by the compile walk (the  >    top-level visitor evals what is not a definition).  In a body the analyzer takes the form instead.
+  > Top level: what the c-t-assert / c-t-output macros expand to, evaluated by the compile walk (the  >    top-level visitor evals what is not a definition).  In a body the analyzer takes the form instead.
 
 
 ---
 ### DEFUN `ANALYZE-C-T-FORM`
 - **Args**: `(EXPR ENV CONTEXT LOCATION)`
 
-  > Analyzer for c-t-assert / c-t-output in a body (and their expansion, (%c-t-form 'form), should a  >    walker have expanded the macro): evaluates with the body's environment, emits no code (BUG 114).
+  > Analyzer for c-t-assert / c-t-output in a body (and their expansion, (%c-t-form 'form), should a  >    walker have expanded the macro): evaluates with the body's environment, emits no code (BUG 114).
 
 
 ---
@@ -402,7 +402,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `%238-STRIP-C-T-FORMS`
 - **Args**: `(FORM)`
 
-  > FORM with every c-t-assert / c-t-output replaced by (compiler-no-op), for the AD path (D7): the  >    gradient has no use for them, and the forward analyzes the original body, so each is evaluated once,  >    in the primal.  (Passing them through whole cannot work: the backward walk reads a two-element  >    statement such as (%c-t-form 'form) as a (var expr) binding.)  Quoted data is not entered.  Rebuilds  >    ONLY what changed -- an untouched form keeps its identity (EQ), which later passes rely on.
+  > FORM with every c-t-assert / c-t-output replaced by (compiler-no-op), for the AD path (D7): the  >    gradient has no use for them, and the forward analyzes the original body, so each is evaluated once,  >    in the primal.  (Passing them through whole cannot work: the backward walk reads a two-element  >    statement such as (%c-t-form 'form) as a (var expr) binding.)  Quoted data is not entered.  Rebuilds  >    ONLY what changed -- an untouched form keeps its identity (EQ), which later passes rely on.
 
 
 ---
@@ -2116,7 +2116,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ---
 ### DEFUN `INITIALIZE-EXPRESSION-ANALYZERS`
 
-  > Registers all expression analyzers; extended for 087-gpu-builtins.  >    Endeavor 103 phase B: adds %volatile-read for the IGC workaround.
+  > Registers all expression analyzers; extended for 087-gpu-builtins.  >    Endeavor 103 phase B: adds %volatile-read for the IGC workaround.  >    Endeavour 238: also the c-t forms (register-238-compile-time-analyzers, src/analysis/compile-time.lisp),  >    which resets what c-t-output printed -- this runs once per compile.
 
 
 ---
@@ -5377,7 +5377,7 @@ Generated on 2027-01-01T17:57:49.784329Z
 ### DEFUN `ANF-TRANSFORM`
 - **Args**: `(EXPR)`
 
-  > Transforms a Crisp expression into A-Normal Form.  >    BUG 127: first rewrites n-ary operator calls into two-operand forms (%nary-normalize), exactly as  >    the analyzer reads them.  >    ADV-001: then alpha-renames let bindings that shadow a name in scope, because ANF flattens  >    nested lets and the AD walk keys adjoints by name (see %alpha-rename-shadowed-lets).
+  > Transforms a Crisp expression into A-Normal Form.  >    BUG 127: first rewrites n-ary operator calls into two-operand forms (%nary-normalize), exactly as  >    the analyzer reads them.  >    ADV-001: then alpha-renames let bindings that shadow a name in scope, because ANF flattens  >    nested lets and the AD walk keys adjoints by name (see %alpha-rename-shadowed-lets).  >    Endeavour 238 (D7): first of all, every c-t-assert / c-t-output becomes (compiler-no-op)  >    (%238-strip-c-t-forms).  The gradient has no use for them, and the forward analyzes the original  >    body, so each is still evaluated, once, in the primal.
 
 
 ---

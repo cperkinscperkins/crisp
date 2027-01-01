@@ -175,6 +175,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - - - - (REGISTER-STRUCT-ANALYZERS)  analysis/structs.lisp
 - - - - - - - - - (DEF-EXPRESSION-ANALYZER OPERATOR HANDLER-FN)  types/registry.lisp [See above]
 - - - - - - - - (REGISTER-MMA-ANALYZERS)  mma.lisp
+- - - - - - - - (REGISTER-238-COMPILE-TIME-ANALYZERS)  analysis/compile-time.lisp
+- - - - - - - - - (%238-RESET-OUTPUT)  analysis/compile-time.lisp
 - - - - - - - - (%ANALYZE-GPU-BUILTIN BUILTIN-KW NAME-STR EXPR ENV CONTEXT LOCATION)  analysis/core.lisp [See above]
 - - - - - - - (INITIALIZE-ADVISEMENTS) :CRISP.UTILS  utils.lisp
 - - - - - - - - (ADVISE-FUNCTION FN-SYMBOL) :CRISP.UTILS  utils.lisp
@@ -2842,11 +2844,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (%230-CRISP-READING-P)  reader.lisp [See above]
 - - (%230-READ-CONDITIONAL STREAM SIGN)  reader.lisp [See above]
 
-- (%238-STRIP-C-T-FORMS FORM)  analysis/compile-time.lisp
-- - (%238-C-T-FORM-P FORM)  analysis/compile-time.lisp
-- - - (%CT-HEAD FORM)  analysis/compile-time.lisp
-- - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
-
 - (%AD-ASSEMBLE-PRIMAL-REPLAY BINDINGS STMTS BODY)  macros.lisp
 - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp
 - - - (%225-ASSEMBLE-PRIMAL-REPLAY-CORE BINDINGS STMTS BODY)  macros.lisp [RECURSION]
@@ -3032,7 +3029,7 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - - - (PARSE-TYPE-SPECIFIER SPEC)  environment.lisp [See above]
 - - - - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
 - - - (%CT-EVAL-CALL FORM)  analysis/compile-time.lisp
-- - - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - - (%CT-HEAD FORM)  analysis/compile-time.lisp
 - - - - (%CT-FAIL FMT &REST ARGS)  analysis/compile-time.lisp [See above]
 - - - - (%CT-TEXT FORM)  analysis/compile-time.lisp [See above]
 - - - - (%CT-TYPE-SPEC-OF FORM)  analysis/compile-time.lisp [See above]
@@ -5064,6 +5061,10 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%NARY-NORMALIZE FORM)  anf-transform.lisp [RECURSION]
 - - - (%NARY-FOLD-LEFT EXPR)  analysis/ops.lisp [See above]
 - - - (%NARY-CHAIN-COMPARISON EXPR)  analysis/ops.lisp
+- - (%238-STRIP-C-T-FORMS FORM)  analysis/compile-time.lisp
+- - - (%238-C-T-FORM-P FORM)  analysis/compile-time.lisp
+- - - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
+- - - (%CT-HEAD FORM)  analysis/compile-time.lisp [See above]
 
 - (ANF-TRANSFORM-MODULE FORMS)  anf-transform.lisp
 - - (WITH-TEMPLATE-TYPE PARAMS &BODY BODY)  templates.lisp
@@ -5357,9 +5358,6 @@ Nodes marked `[See above]` have been expanded previously in the document.
 
 - (REDUCE-VEC &WHOLE FORM &REST ARGS)  analysis/ops.lisp
 - - (%REDUCE-VEC-EXPAND FORM)  analysis/ops.lisp [See above]
-
-- (REGISTER-238-COMPILE-TIME-ANALYZERS)  analysis/compile-time.lisp
-- - (%238-RESET-OUTPUT)  analysis/compile-time.lisp
 
 - (REGISTER-OVERLOAD ALIAS REAL-NAME)  environment.lisp
 

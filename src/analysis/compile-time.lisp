@@ -295,8 +295,8 @@
       (%ct-type (parameter-def-type p)))))
 
 (defun %ct-property (form)
-  "(prop~ x): a :c-t property of x's type -- a storage handle's element-type~ / address-space~ / align~
-   / num-dims~ ..., or a def-struct's own :c-t member.  x is a variable or a type.  The accessor macro
+  "(prop~ x): a :c-t property of x's type -- a storage handle's element-type~ / address-space~ /
+   align~ / num-dims~ ..., or a def-struct's own :c-t member.  x is a variable or a type.  The accessor macro
    is never expanded (it ignores its argument); the value comes from the record definition of x's type."
   (let* ((name (%ct-head form))
          (prop (subseq name 0 (1- (length name))))

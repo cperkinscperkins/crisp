@@ -236,3 +236,8 @@ errors/ message-with-exprs       ;; the message's extra expressions appear in th
   Left as is; a side-effect-free "peek" would be new machinery for no failing case.
 - 2027-01-01  sizeof is NOT a skip-list entry for BUG 228: it is a value (a constant), and the skip list is for
   non-values.
+- 2027-01-01  FOLDED (put_temp_files_here/238-fold/fold.py).  initialize-expression-analyzers ->
+  src/analysis/core.lisp; anf-transform -> src/anf-transform.lisp; the three LLVM bindings ->
+  src/llvm-bindings.lisp.  Both overlays emptied.  IR corpus before / after: 2795 jobs, 0 changed.  Unit 399/399,
+  negative 598/598, the c-t directories plain and --differentiate green.  compile-time.lisp went to CRLF like
+  the rest of src, which made the source-hygiene test catch a docstring line ending in `~`; rewrapped.
