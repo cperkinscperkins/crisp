@@ -1,0 +1,110 @@
+/* crisp-gpu.org landing page styles (docs/index.md). */
+
+/* ---- hero ---------------------------------------------------------- */
+.md-typeset .hero {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+.md-typeset .hero h1 {
+  font-size: 2.4rem;
+  font-weight: 700;
+  color: var(--md-typeset-color);
+  letter-spacing: -0.01em;
+  margin: 0.6rem 0 0.8rem;
+}
+.md-typeset .hero p {
+  max-width: 42rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ---- card grids: 5 cards as 3 + 2, 4 cards as 2 + 2 ---------------- */
+.md-typeset .grid.five {
+  grid-template-columns: repeat(6, 1fr);
+}
+.md-typeset .grid.five > ul > li {
+  grid-column: span 2;
+}
+.md-typeset .grid.five > ul > li:nth-child(n + 4) {
+  grid-column: span 3;
+}
+.md-typeset .grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* ---- "everything you'd expect" chip strip --------------------------- */
+.md-typeset .expected {
+  margin: 0 0 0.4rem;
+}
+.md-typeset .expected p {
+  margin: 0.3rem 0;
+}
+.md-typeset .chip {
+  display: inline-block;
+  margin: 0.2rem 0.15rem;
+  padding: 0.15rem 0.7rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 1rem;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+/* ---- results stat tiles --------------------------------------------- */
+.md-typeset .grid.stats {
+  grid-template-columns: repeat(4, 1fr);
+}
+.md-typeset .grid.stats > div {
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.1rem;
+  padding: 0.8rem 0.9rem;
+  font-size: 0.7rem;
+}
+.md-typeset .grid.stats p {
+  margin: 0.5rem 0 0;
+}
+.md-typeset .stat {
+  display: block;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--md-accent-fg-color);
+}
+.md-typeset .stat-what {
+  display: block;
+  font-weight: 700;
+  margin-top: 0.2rem;
+}
+
+/* ---- narrow screens: everything stacks ------------------------------ */
+@media screen and (max-width: 60em) {
+  .md-typeset .grid.five,
+  .md-typeset .grid.two,
+  .md-typeset .grid.stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .md-typeset .grid.five > ul > li,
+  .md-typeset .grid.five > ul > li:nth-child(n + 4) {
+    grid-column: auto;
+  }
+}
+@media screen and (max-width: 38em) {
+  .md-typeset .grid.five,
+  .md-typeset .grid.two,
+  .md-typeset .grid.stats {
+    grid-template-columns: 1fr;
+  }
+  .md-typeset .hero h1 {
+    font-size: 1.8rem;
+  }
+  .md-typeset .chip {
+    white-space: normal;
+  }
+}
+
+/* ---- release line under the hero buttons ---------------------------- */
+.md-typeset .hero .release {
+  display: block;
+  margin-top: 0.9rem;
+  font-size: 0.65rem;
+  color: var(--md-default-fg-color--light);
+}
