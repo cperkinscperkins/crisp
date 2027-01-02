@@ -89,8 +89,10 @@ Q1-Q4 are open for Chris.
 | 03-templates | (unsigned-of T) in a templated function's signature and body, and in a templated def-type; SKIP-WITH BUG 229 |
 | 04-def-constraint | constraints at top level and in a template body; calling predicates, type functions, constraints |
 | 05-hoist-metal | TEST-HOIST[L0]: buffers typed by a type function, type-max of one |
+| 07-constraint-helpers | (Q2) type-has-prop? and is-substitutable-for?, and constraints built from them in a template body |
 | 06-same-as-spelled.unit.lisp | IR byte-identical to the spelled program; no trace of the type function |
 | errors/01-17 | D5-D7 refusals, each naming its positive control |
+| errors/18-19 | (Q2) an unquoted member name; a non-type argument to is-substitutable-for? |
 
 Every positive spec was checked first as a **twin** with the type functions resolved by hand
 (put_temp_files_here/240/twins): all compile, plain and --differentiate (03's twin uses separate
@@ -104,3 +106,15 @@ are unknown).
   kernel is refused -- 02 keeps it out), BUG 233 (`widen` user function shadowed by the built-in -- the
   specs' function is `widen-it`).  BUG 229 also hits an identity template at int and long, so 03 skips
   --differentiate.  A def-parameter name is a C identifier (`ACC_BYTES`, not `ACC-BYTES`).
+- 2027-01-01  Chris: Q1 yes -- `return-type-of`, `type-signature-of`, `is-type-of` move to
+  future-directions (decided earlier, overlooked in the doc); the doc edits are part of 240's doc step.
+  Q2 yes -- `type-has-prop?` and `is-substitutable-for?` come back with def-constraint; `has-overload?`
+  stays in future-directions.  Q4 -- BUG 233 is separate, not 240's.  Q3 -- shown the three calling
+  forms (top-level c-t-assert, template-body c-t-assert, and type-is refusing a two-parameter
+  constraint); awaiting his confirmation.  `(type-is (T U) #'same-size?)` noted as a 242 question.
+- 2027-01-01  Q2 specs: 07-constraint-helpers, errors/18-19.  `type-has-prop?` answers what `(name~ v)` reads:
+  struct / record members, a handle's properties (length, element-type, ...); a scalar has none.
+  `is-substitutable-for?` calls the compiler's own check (src/types/hierarchy.lisp:76, the one argument
+  passing uses): equal types, else up the derivation graph.  future-directions' table spells :subst
+  :pass-derived / :pass-orig; the compiler takes :descendant / :ancestor -- the spec uses today's, and the
+  doc step must update the table when it moves back.

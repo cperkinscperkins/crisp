@@ -33,6 +33,9 @@ now, just take the first match").
   (type-is T #'is-scalar?) (type-is T #'is-quantized-int?)))`.  So `or` (and `and`?) over `type-is` clauses,
   and the predicates `is-alignment?` (the `align` enumeration's generated one is `is-align?`) and
   `is-quantized-int?` (238 has no such predicate; a qint is `is-integer?`).  Decide the spellings.
+- 240 allows several-parameter constraints, e.g. `(def-constraint same-size? (A B) ...)`.  As the doc spells
+  it, `(type-is T #'pred)` gives the predicate one type, so it refuses `same-size?`; those are used through
+  c-t-assert.  Should type-is accept `(type-is (T U) #'same-size?)`?  (Raised 2027-01-01, 240 Q3.)
 
 ## Risks
 

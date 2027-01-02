@@ -1,0 +1,9 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "type-has-prop? expects a quoted member name, as in (type-has-prop? pt2 'x); x is not quoted"
+;;
+;; Endeavour 240 (Q2).  The member name is quoted: a bare x would be evaluated, and x is nothing at compile
+;; time.  Positive control: 07-constraint-helpers.
+
+(def-struct pt2 (x float) (y float))
+
+(c-t-assert (type-has-prop? pt2 x) "never reached")
