@@ -240,3 +240,16 @@ definition instead.  `(sizeof T)` is LLVM's ABI size under the module's (empty, 
 folds the runtime sizeof with.  On the AD path c-t forms are stripped before ANF (the backward walk would read
 the two-element `(%c-t-form 'form)` as a binding).  Implementation: src/analysis/compile-time.lisp.  See
 tests/spec/238-c-t-evaluations/c-t-evaluations.md.
+
+#   A type function's call stands as the SPELLING of its result (Endeavour 240)
+def-type-function / def-constraint are ct-eval functions (no recursion, checked at the call).  A call in a type
+position is evaluated and replaced by the spelling of the type it names -- `uint`, or the list
+`(vector float :address-space :global ...)` it was built as -- never by the parsed form.  That matters: parsing a
+spelled handle gives its record name (TENSOR_FLOAT_1_GLOBAL_COMPACT_LAST), while a kernel parameter canonicalizes
+it to a list; handing the parsed name to a kernel made it a record of 5 physical slots instead of a handle of 6.
+So parse-type-specifier, canonicalize-type-specifier, a kernel's declare forms, a templated alias's expansion
+and its specialization name all substitute the spelling first, and the program compiles byte-identically to the
+one written with the resolved types.  Definitions are registered as the walk reaches them, and also ahead of
+the autodiff pre-pass (which reads declared types before the walk); a pre-pass registration is provisional, so
+the source order still decides which of a def-function and a type function of one name is refused.  See
+tests/spec/240-def-type-function/def-type-function.md.

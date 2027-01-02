@@ -1983,6 +1983,21 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
   (declare (ignore test message-parts))
   `(%c-t-form ',form))
 
+(defmacro def-type-function (&whole form &rest parts)
+  "Endeavour 240.  (def-type-function name (P ...) body...): a function run at compile time only, by
+   ct-eval, returning a type.  A call with concrete arguments stands wherever a type does.  Registered
+   when the walk evaluates this expansion (%240-define-ct-function checks the form); emits nothing."
+  (declare (ignore parts))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (%240-define-ct-function ',form)))
+
+(defmacro def-constraint (&whole form &rest parts)
+  "Endeavour 240.  (def-constraint name (P ...) body...): like def-type-function, but it returns true
+   or false -- usable wherever a built-in predicate is (c-t-assert; type-is in 242)."
+  (declare (ignore parts))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (%240-define-ct-function ',form)))
+
 (defmacro r-t-assert-0 (test &rest args)
   "r-t-assert evaluated by GLOBAL thread 0 only (when-thread-is 0).  For conditions every thread
    sees the same way -- lengths, dispatch geometry.  Compiled only under --runtime-checks."

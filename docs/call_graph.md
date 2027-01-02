@@ -5144,6 +5144,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - (EXTRACT-PRIMARY-VALUE BUILDER VALUE TYPE-SPEC)  codegen/abi.lisp [See above]
 - - (SEMANTIC-NODE-TYPE NODE)  analysis/core.lisp [See above]
 
+- (DEF-CONSTRAINT &WHOLE FORM &REST PARTS)  macros.lisp
+
 - (DEF-ENUMERATION NAME &REST SPECS)  enums.lisp
 
 - (DEF-FOREIGN-FUNCTION C-NAME SIGNATURE &OPTIONAL BACKWARD-NAME)  macros.lisp
@@ -5237,6 +5239,8 @@ Nodes marked `[See above]` have been expanded previously in the document.
 - - - (%TYPE-ACCESSOR-FORM-P SPEC)  types/hierarchy.lisp [See above]
 - - - (RESOLVE-TYPE-ACCESSOR SPEC)  types/hierarchy.lisp [See above]
 - - (VALID-TYPE-P TYPE-SPEC)  types/validation.lisp [See above]
+
+- (DEF-TYPE-FUNCTION &WHOLE FORM &REST PARTS)  macros.lisp
 
 - (DEF-UNARY-MATH-ANALYZER NAME NODE-CONSTRUCTOR OP-STRING)  analysis/ops.lisp
 - - (%REQUIRE-ARITY EXPR WANT OP-STRING LOCATION)  analysis/ops.lisp [See above]

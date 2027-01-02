@@ -77,7 +77,7 @@ NEXT  (housekeeping-oct)
 - - - [x] 238 c-t-evaluations (BUG 114 fixed 2027-01-01): ct-eval, a restricted interpreter; c-t-assert / c-t-output
           at top level and in bodies; type predicates, compile-time sizeof, type-of, handle properties.
           Plan: tests/spec/238-c-t-evaluations/c-t-evaluations.md
-- - - [ ] 240 def-type-function (+ def-constraint if cheap).  Sketch: tests/spec/240-def-type-function/
+- - - [x] 240 def-type-function + def-constraint (+ type-has-prop?, is-substitutable-for?), 2027-01-01, in the overlay (not folded).  Doc: tests/spec/240-def-type-function/def-type-function.md
 - - - [ ] 242 type-is / value-is applied at instantiation.  Sketch: tests/spec/242-type-constraints/
 - - [x] when-thread-is variants .. need to standardize putting x y z ID in a list or not.  Decide, update implmenetation (maybe) and doc.  Plus implement outstanding ones (not many).
 - - [ ] ceil-pow2 is a simple routine that needs implementing.  BUT Claude notes

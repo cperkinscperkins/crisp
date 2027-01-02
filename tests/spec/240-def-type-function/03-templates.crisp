@@ -1,4 +1,4 @@
-;; SKIP-WITH[--differentiate]: "BUG 229: a template instantiated at two types gets one _GRAD (pre-existing: an identity template at int and long fails the same way)"
+;; SKIP-WITH[--differentiate]: "BUGs 229 and 234 (pre-existing, no type function involved): a template at two types gets one _GRAD; a template whose parameter does not reach its result gets a _GRAD call that is never generated"
 ;; Endeavour 240.  A type function applied to a template parameter.  T is bound at each instantiation, so
 ;; (unsigned-of T) is concrete by the time it is resolved: in a templated function's signature and body,
 ;; and in a templated def-type (the (unsigned-of T) there cannot be resolved when the template is defined,

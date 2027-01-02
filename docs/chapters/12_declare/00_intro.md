@@ -32,11 +32,6 @@ For template usage, see the subequent section.
 
 
 
-<!--
-This is a type function. It can be used in any position  a type could.  
-So, yes, it can appear _IN_ a declare, but not as a top level directive.
- return-type-of | `(return-type-of #'addInts)` | Yes | No | T
- -->
 
 #### `type` ✅
 `(declare (type a b c double))`

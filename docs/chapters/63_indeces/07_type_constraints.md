@@ -15,7 +15,6 @@
 - type-equal
 - type-of
 - type-has-prop?
-- has-overload?
 - is-substitutable-for?
 - sizeof
 

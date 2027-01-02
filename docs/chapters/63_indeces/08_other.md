@@ -5,9 +5,6 @@
 - return-type         [DP]
 - type                [DP]
 - #'(int int => int)
-- return-type-of       
-- type-signature-of   [DP]
-- is-type-of
 - type-of
 - set!
 - `XXXX~`

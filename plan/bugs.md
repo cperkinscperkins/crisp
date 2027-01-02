@@ -6019,3 +6019,13 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         the name is taken.  Expected: def-function refuses a built-in operator's name ("widen is a built-in
         operator"), or the user's function wins -- refusing is the safer.  240's errors/09 and 11 refuse the same
         clash for def-type-function.  Repro: put_temp_files_here/240/bugs/bug233.crisp.
+
+[ ] 234 A TEMPLATED FUNCTION WHOSE PARAMETER DOES NOT REACH ITS RESULT: "Unsupported form 'NAME_GRAD' found in function body."
+
+        FOUND 2027-01-01 (240, 03-templates under --differentiate).  (with-template-type (T) (def-function top-of (x)
+        (declare #'(T => uint)) (to-uint 7))), called once from a kernel at int: the kernel's backward walk calls
+        TOP-OF_GRAD, which is never generated.  With the result depending on x -- (to-uint x), or the identity -- it
+        compiles; so does the same function written without a template (240's 03 twin).  Probably the template
+        path of 219's inert pre-registration (a function with no differentiable params is marked inert only when
+        it is not a template).  No type function involved.  Repro: put_temp_files_here/240/bugs/bug234.crisp.
+        240/03-templates skips --differentiate for this and for 229.

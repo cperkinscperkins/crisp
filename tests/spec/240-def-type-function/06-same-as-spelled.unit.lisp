@@ -67,7 +67,10 @@
 ")
 
 (define-test type-function-ir-is-the-spelled-ir
-  "The program with type functions compiles to exactly the IR of the program spelled out."
+  "The program with type functions compiles to exactly the IR of the program spelled out.  A warm-up
+   compile first: the first compile in an image takes 29 more gensyms (one-time setup, measured
+   2027-01-01), which renumbers the kernel's locals -- the compare would then fail on names alone."
+  (compile-to-ir *spelled-out*)
   (let ((spelled (compile-to-ir *spelled-out*))
         (with-fns (compile-to-ir *with-type-functions*)))
     (true (search "ct_same" spelled))
@@ -78,3 +81,37 @@
   (let ((ir (string-downcase (compile-to-ir *with-type-functions*))))
     (false (search "unsigned-of" ir))
     (false (search "unsigned_of" ir))))
+
+;;; A type function that returns a whole storage handle, as a kernel's parameter types.  Before the
+;;; spelling rule (D8: a call stands as the spelling of its result) the parameter was the handle's record
+;;; name, not the canonical list a spelled handle becomes: 5 physical slots instead of 6, a wrong
+;;; .metacrisp -- and different IR.
+
+(defparameter *handle-with-type-function* "
+(def-type-function global-vector-of (T)
+  (vector T :address-space :global :align :compact))
+
+(def-kernel ct_handle (A &out B)
+  (declare #'((global-vector-of float) &out (global-vector-of float) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (* 2.0 (~ A i)))))
+")
+
+(defparameter *handle-spelled-out* "
+(def-kernel ct_handle (A &out B)
+  (declare #'((vector float :address-space :global :align :compact)
+              &out (vector float :address-space :global :align :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (* 2.0 (~ A i)))))
+")
+
+(define-test handle-type-function-ir-is-the-spelled-ir
+  "A kernel whose parameter types come from a handle-returning type function compiles to the IR of the
+   kernel spelled out (warm-up first, as above)."
+  (compile-to-ir *handle-spelled-out*)
+  (let ((spelled (compile-to-ir *handle-spelled-out*))
+        (with-fns (compile-to-ir *handle-with-type-function*)))
+    (true (search "ct_handle" spelled))
+    (is string= spelled with-fns)))

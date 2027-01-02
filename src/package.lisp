@@ -408,6 +408,7 @@
    #:provably-uniform? #:provably-divergent? #:uniformity-state
    #:to-workgroup-uniform #:to-warp-uniform
    #:c-t-assert #:c-t-output #:compiler-no-op
+   #:def-type-function #:def-constraint   ; endeavour 240
    #:!= #:is-set?
    #:die #:r-t-assert #:r-t-assert-0
    #:r-t-output #:r-t-output-0 #:is-logging? #:is-runtime-checking?
@@ -527,6 +528,7 @@
                 #:is-contiguity?
                 #:|=>|
                 #:c-t-assert #:c-t-output
+                #:def-type-function #:def-constraint   ; endeavour 240
                 
                 ;; MMA operations (endeavor 132)
                 #:make-register-fragment #:store-fragment #:load-fragment-a #:load-fragment-b #:mma-accumulate
@@ -677,6 +679,7 @@
    #:provably-uniform? #:provably-divergent? #:uniformity-state
    #:to-workgroup-uniform #:to-warp-uniform
    #:c-t-assert #:c-t-output
+   #:def-type-function #:def-constraint   ; endeavour 240
    #:die #:r-t-assert #:r-t-assert-0
    #:r-t-output #:r-t-output-0 #:is-logging? #:is-runtime-checking?
    #:type-equal-p

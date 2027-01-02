@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2027-01-01T18:37:20.601863Z
+Generated on 2027-01-02T03:03:45.399837Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\compile-time.lisp`
 
@@ -13981,6 +13981,20 @@ Generated on 2027-01-01T18:37:20.601863Z
 - **Args**: `(&WHOLE FORM TEST &REST MESSAGE-PARTS)`
 
   > Compile-Time Assertion: (c-t-assert <test> <expr>...).  TEST is evaluated at compile time and must  >    be true; if it is false compilation stops with the message parts, each evaluated at compile time  >    and joined by spaces.  A TEST that cannot be evaluated at compile time is an error.  >    Endeavour 238: evaluated by ct-eval (src/analysis/compile-time.lisp), never Lisp EVAL -- at top level  >    through this expansion, in a body by the analyzer (analyze-c-t-form), which BUG 114 said never ran.
+
+
+---
+### DEFMACRO `DEF-TYPE-FUNCTION`
+- **Args**: `(&WHOLE FORM &REST PARTS)`
+
+  > Endeavour 240.  (def-type-function name (P ...) body...): a function run at compile time only, by  >    ct-eval, returning a type.  A call with concrete arguments stands wherever a type does.  Registered  >    when the walk evaluates this expansion (%240-define-ct-function checks the form); emits nothing.
+
+
+---
+### DEFMACRO `DEF-CONSTRAINT`
+- **Args**: `(&WHOLE FORM &REST PARTS)`
+
+  > Endeavour 240.  (def-constraint name (P ...) body...): like def-type-function, but it returns true  >    or false -- usable wherever a built-in predicate is (c-t-assert; type-is in 242).
 
 
 ---

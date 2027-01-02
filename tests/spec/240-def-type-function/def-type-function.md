@@ -4,8 +4,9 @@ Branch `def-type-function`.  Started 2027-01-01.  The second of three:
 [238 c-t-evaluations](../238-c-t-evaluations/c-t-evaluations.md) (the evaluator, FOLDED) -> **240** ->
 [242 type-constraints](../242-type-constraints/type-constraints.md) (`type-is` / `value-is`).
 
-STATUS: TDD specs written (below), nothing implemented.  The decisions D1-D9 are what the specs encode;
-Q1-Q4 are open for Chris.
+STATUS (2027-01-01): implemented, in overlays/crisp-compiler-overlay.lisp (not folded) plus the two macros
+(src/macros.lisp) and their exports (src/package.lisp).  All 240 specs green; Q1-Q4 answered (decision log).
+See *What was built* and *Verification*.
 
 ## What it gives
 
@@ -64,6 +65,50 @@ Q1-Q4 are open for Chris.
 - **D9 Autodiff.**  Nothing new to strip: definitions are top-level, and c-t forms calling them are
   stripped by 238's D7.  Every spec runs under --differentiate except 03 (BUG 229, pre-existing).
 
+## What was built
+
+- **Macros** (src/macros.lisp, edited directly as 238's were): `def-type-function` and `def-constraint`
+  expand to `(eval-when (...) (%240-define-ct-function 'form))`; exported in the three package.lisp lists.
+- **Registry** (`*240-ct-functions*`, a `ct-function` struct per definition), cleared per compile with the 238
+  analyzers.  `%240-define-ct-function` checks the shape and the name (D7).  `%240-names-type-p` asks the type
+  tables: `%ct-type-spec-of` is no test of a name, as parse-type-specifier accepts any symbol.
+- **Calls** (`%240-call`): arity, recursion (a call stack of names), the arguments by ct-eval where the call
+  is, the body with only the parameters in scope, errors re-signalled as `in (call): ...`, the result check.
+  `%ct-eval-call` dispatches to it (and to `type-has-prop?` / `is-substitutable-for?`) before 238's forms.
+- **D3**: `%ct-type-spec-of` substitutes the bound locals into a list spelling first.
+- **D8, the spelling rule**: a call in a type position stands as the SPELLING of its result, remembered in
+  `*240-spellings*` when ct-eval parsed it.  parse-type-specifier, canonicalize-type-specifier,
+  resolve-type-accessor, a kernel's declare forms (parse-kernel-signature), a templated alias's expansion
+  and its specialization's name all substitute it.  Without it a handle-returning type function gave a kernel
+  parameter the handle's RECORD name (what parsing a spelled handle yields) instead of the canonical list: 5
+  physical slots, not 6, a wrong .metacrisp and different IR (06's second compare).
+- **Positions that did not parse**: struct members (parse-struct-member-spec), scratch elements
+  (%scratch-tensor-canonical-spec), type-min / type-max / type-infinity (%type-extreme-scalar-info), a def-type
+  of a whole call (%resolve-handle-element-accessor).
+- **Ahead of the walk**: the autodiff pre-pass (%pre-register-differentiable-fns) parses declared types before
+  the walk reaches the definitions; a parse error there silently left a function neither differentiable nor
+  inert ("WIDEN-IT is not differentiable").  The definitions are now registered first
+  (`%240-pre-register-forms`), provisionally (`*240-provisional*`), so a def-function before a type function of
+  the same name is still refused at the type function (errors/11), and after it at the def-function
+  (register-function-signature, errors/17).
+
+## Verification
+
+- 240: 25/25 E2E (6 positive + 19 error specs, the unit file) plain and --differentiate (03 skipped: BUGs 229,
+  234); every positive spec also --debug and --single-pass; 05 on metal (BMG: `outu 4294967295 7 2 3`, `outl
+  18446744073709551615 7 2 3`).  Each error spec's message checked by its CHECK-FAIL.
+- Flip test: all 63 c-t-asserts in the positive specs flipped one at a time -- each fails the compile.
+- 06 unit: IR byte-identical to the spelled program (two programs: scalar positions, and a handle-returning
+  type function as kernel parameters), after a warm-up compile (the first compile in an image takes 29 more
+  gensyms -- measured, not 240's).
+- By hand: the .metacrisp and the L0 hoist of 02, 03, 05 name no type function and no TODO type; the
+  handle probe's .spv is identical to its spelled twin's and the .metacrisp differs only in paths.  Runtime
+  `(sizeof (unsigned-of long))` folds to 8, `(type-min (unsigned-of int))` stores 0.
+- IR corpus (put_temp_files_here/238-fold: `after` = main before 240, `after240` = 240): 2795 jobs, 0 changed;
+  two jobs lost their _grad files to a temp-file collision of parallel llc runs ("Access is denied") and were
+  identical rerun alone.
+- Unit 399/399; negative 617/617 (598 + 19); E2E 238 16/16, 203 16/16, 206 24/24, 220 9/9.
+
 ## Open questions (for Chris)
 
 - **Q1** The doc's `return-type-of`, `type-signature-of`, `is-type-of` (chapter 7 examples, index).
@@ -118,3 +163,11 @@ are unknown).
   passing uses): equal types, else up the derivation graph.  future-directions' table spells :subst
   :pass-derived / :pass-orig; the compiler takes :descendant / :ancestor -- the spec uses today's, and the
   doc step must update the table when it moves back.
+- 2027-01-01  Implemented.  Found on the way: the autodiff pre-pass parses declared types before the walk
+  (so type functions are pre-registered, provisionally); a handle result must stand as its spelling (D8, the
+  spelling rule); the metadata and hoist keep templated-alias expansions unparsed (resolved there too).  BUG 234
+  logged (a template whose parameter does not reach its result gets a _GRAD call never generated -- 03 hit it
+  alongside 229).  is-substitutable-for? reuses the compiler's own check.  ci-stop.txt -> 240-def-type-function.
+  Docs: ideal_001 (def-type-function and def-constraint ✅; Q1's three forms gone; index), future-directions
+  (def-constraint and its two helpers out, has-overload? stays, is-type-of noted), writing-crisp section 24,
+  crisp-curios.

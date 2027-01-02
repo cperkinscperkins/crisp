@@ -35,17 +35,6 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
     (declare (type a b int) (return-type int int))
     ...)
 
-;; F -- type-signature can refer to other functions
-(def-function addPreciously (a b)
-    (declare #'(long long => (return-type-of #'addInts)))
-    ...)
-
-(def-function addIntsSometimes (a b)
-   (declare (type-signature-of #'addInts)) 
-   ...)
-
-
-
 ;; G -- NIL return type (ie 'void' in C)   
 (def-function doSomething ()
   (declare (return-type NIL))
