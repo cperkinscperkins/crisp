@@ -48,7 +48,7 @@ with the template's types bound:
 
 #### What the compiler can evaluate ✅
 
-`c-t-assert` and `c-t-output` (and, later, type functions and type constraints) share one compile-time
+`c-t-assert`, `c-t-output`, `def-type-function` and `def-constraint` share one compile-time
 evaluator.  It is deliberately small: a fixed set of forms and no recursion, so every evaluation finishes.  It
 speaks Crisp, not Lisp.
 
@@ -83,4 +83,6 @@ speaks Crisp, not Lisp.
 
   The predicates `def-enumeration`, `def-struct` and `def-derived-type` generate (`is-color?`, ...) work too:
   an enumeration's on a value (`(is-color? :red)`), a struct's or derived type's on a type.
+- **Your own**: a `def-type-function` or `def-constraint` is called like a built-in, as are the constraint
+  helpers `type-has-prop?` and `is-substitutable-for?` (see *def-type-function* and *def-constraint*).
 

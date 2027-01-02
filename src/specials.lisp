@@ -107,6 +107,11 @@
           *238-OUTPUT-SEEN*
           *238-TOPLEVEL-SEEN*
           *238-TYPE-PREDICATES*
+          *240-BUILT-IN-NAMES*
+          *240-CALL-STACK*
+          *240-CT-FUNCTIONS*
+          *240-PROVISIONAL*
+          *240-SPELLINGS*
           *ACCUM-BASE-REGISTRY*
           *ACCUM-REGISTRY*
           *AD-ANY-OUTPUT-DOUBLE*

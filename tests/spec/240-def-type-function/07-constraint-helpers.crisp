@@ -1,0 +1,59 @@
+;; Endeavour 240 (Q2, agreed 2027-01-01).  The two helpers for writing constraints, back from
+;; future-directions.  has-overload? stays there.
+;;   (type-has-prop? T 'name)       true when a value of type T has a member read as (name~ v): a struct's
+;;                                  or a record's members, a handle's properties.  A scalar has none.
+;;   (is-substitutable-for? S B)    true when a value of type S may be passed where B is expected: the
+;;                                  same type, or a derived type by its :subst (the check the compiler
+;;                                  makes for arguments).
+;; Then a constraint built from them, used in a template body.
+
+(def-struct pt2 (x float) (y float))
+(def-struct pt3 (x float) (y float) (z float))
+(def-derived-type coordinate pt2 :subst :descendant)
+(def-derived-type same-pt pt2 :subst :equal)
+(def-derived-type orig-only pt2 :subst :ancestor)
+(def-derived-type meters float :subst :no)
+
+;; -- type-has-prop?
+(c-t-assert (type-has-prop? pt2 'x) "a struct member")
+(c-t-assert (not (type-has-prop? pt2 'z)) "not a member")
+(c-t-assert (type-has-prop? pt3 'z) "pt3 has z")
+(c-t-assert (type-has-prop? (complex float) 'real) "complex has real~")
+(c-t-assert (type-has-prop? (vector float :address-space :global :align :compact) 'length) "a handle's length~")
+(c-t-assert (type-has-prop? (vector float :address-space :global :align :compact) 'element-type) "and its element-type~")
+(c-t-assert (not (type-has-prop? (vector float :address-space :global :align :compact) 'x)) "a handle has no x")
+(c-t-assert (not (type-has-prop? float 'x)) "a scalar has no members")
+
+;; -- is-substitutable-for?: the future-directions table, in today's :subst spellings (:descendant was
+;;    :pass-derived, :ancestor was :pass-orig)
+(c-t-assert (is-substitutable-for? float float) "a type for itself")
+(c-t-assert (not (is-substitutable-for? int float)) "unrelated types")
+(c-t-assert (is-substitutable-for? coordinate pt2) ":descendant: the derived passes for the original")
+(c-t-assert (not (is-substitutable-for? pt2 coordinate)) ":descendant: not the original for the derived")
+(c-t-assert (and (is-substitutable-for? same-pt pt2) (is-substitutable-for? pt2 same-pt)) ":equal, both ways")
+(c-t-assert (not (is-substitutable-for? orig-only pt2)) ":ancestor: not the derived for the original")
+(c-t-assert (is-substitutable-for? pt2 orig-only) ":ancestor: the original passes for the derived")
+(c-t-assert (not (or (is-substitutable-for? meters float) (is-substitutable-for? float meters))) ":no, neither way")
+
+;; -- constraints built from them
+(def-constraint is-point-like? (T)
+  (and (type-has-prop? T 'x) (type-has-prop? T 'y)))
+
+(def-constraint passes-as-pt2? (T)
+  (is-substitutable-for? T pt2))
+
+(c-t-assert (and (is-point-like? pt2) (is-point-like? pt3)) "both have x and y")
+(c-t-assert (not (is-point-like? (complex float))) "complex has real and imag")
+(c-t-assert (and (passes-as-pt2? coordinate) (not (passes-as-pt2? pt3))) "through a constraint")
+
+(with-template-type (T)
+  (def-function manhattan (p)
+    (declare #'(T => float))
+    (c-t-assert (is-point-like? T) "manhattan needs x and y")
+    (+ (x~ p) (y~ p))))
+
+(def-kernel ct_helpers (A &out B)
+  (declare #'((in-vec float :compact) &out (out-vec float :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (loop-vector-stride A (i)
+    (set! (~ B i) (manhattan (make-pt2 :x (~ A i) :y 1.0)))))

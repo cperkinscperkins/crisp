@@ -218,6 +218,8 @@ First Order Function Advanced Type Declarations
 
 - `(type-signature-of #'someFunction)` can get the type signature of a function
 - `(return-type-of #'someFunction)` can get the return type of a function. 
+- `(is-type-of ...)`: listed in ideal_001's index, never specified; moved here with the two above
+  (endeavour 240).
 
 
 
@@ -381,80 +383,17 @@ forced to return 'maybe' simply because one of its sub-functions uses it.
 Type Functions and Constraints.
 -------------------------------
 
-Crisp has support for built-in type functions ( `is-numeric?` `is-integer?` etc) and
-constraining templates with them.  But the ability for user define type constraint functions is
-not yet realized.
-
-
-### def-constraint 📝
-
-Constraint functions are not regular functions. They are limited to where they can
-be invoked and must be fully evaluable at compile time. All constraint functions 
-have the same signature and do not need to declare it. Every constraint function
-takes a single type as an argument and returns a boolean. 
-
-They cannot perform other actions, like generating specializations or defining new types etc.
-If it is C++ SFINAE-like support you seek, check out `defmacro` and the
-section on "Conditional Compilation". 
-
-Example:
-
-```
-(def-constraint has-energy? (T)
-  (type-has-prop? T 'energy))
-
-
-(def-constraint is-comparable? (T)
-  (and (has-overload? #'< #(T T => bool))
-       (has-overload? #'> #(T T => bool))))
-```
-
-Constraint functions are primarily used in conjuction with `with-template-type`.  
-See the sub-section on "type constraints" above.
-
-Crisp has some functions that can help you define your own type constraints:
-
-#### type-has-prop?
-
-`(type-has-prop? someType propName)`
-
-evaluates to T/nil if something of someType has a member with that name, accessible
-with `(<propName>~ obj)`
-e.g.  `(type-has-prop? T 'length)` 
-
+`def-type-function`, `def-constraint`, `type-has-prop?` and `is-substitutable-for?` are implemented (endeavour
+240; see ideal_001.md).  Still to come:
 
 #### has-overload?
 
 `(has-overload? someF someSignature)`
 
-evaluates to T/nil if a particular function has an overload of the provided signature.
+evaluates to true / false if a particular function has an overload of the provided signature, for writing
+constraints.  It needs overload resolution at compile time.
 
 e.g. `(has-overload? #'+ #(float float => float))`
-
-#### is-substitutable-for?
-
-`(is-substitutable-for? substT baseT)`
-
-The `is-XXXX?` types constraint functions are exact. If using derived types, 
-flexibility might be desired. `is-substitutable-for?` returns True if the type `substT` 
-can be substituted for the type `baseT`. The substitution follows the `:subst` key 
-when derived types are used.
-
-```
-(def-struct point ...)
-(def-derived-type coordinate point :subst :pass-derived)
-
-(is-substitutable-for? coordinate point) ;  => True ( because :pass-derived)
-(is-substitutable-for? point coordinate) ;  => False.
-```
-
-| `:subst`        | `(is-substitutable-for? derived-T original-T)` | `(is-substitutable-for? original-T derived-T)` |
-|-----------------|------------------------------------------------|------------------------------------------------|
-| `:no`           |  `nil`                                         | `nil`                                          |
-| `:equal`        |  `T`                                           | `T`                                            |
-| `:pass-derived` |  `T`                                           | `nil`                                          |
-| `:pass-orig`    |  `nil`                                         | `T`                                            |
-
 
 
 Continuation Kernels

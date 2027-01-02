@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "unsigned-of is already defined as a type function"
+;;
+;; Endeavour 240.  One definition per name.  Positive control: 01 (each defined once).
+
+;; -- the working type function (02-type-positions uses it)
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-type-function unsigned-of (T)
+  'ulong)

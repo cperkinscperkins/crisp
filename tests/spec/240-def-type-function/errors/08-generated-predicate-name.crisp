@@ -1,0 +1,10 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is-pt2? is the predicate Crisp generates for pt2: def-constraint cannot redefine it"
+;;
+;; Endeavour 240.  def-struct, def-enumeration and def-derived-type generate an is-XXXX? predicate; a
+;; constraint cannot take its name.  Positive control: 04 (is-small-float? names no struct).
+
+(def-struct pt2 (x float) (y float))
+
+(def-constraint is-pt2? (T)
+  true)

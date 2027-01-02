@@ -1099,7 +1099,11 @@
    Implemented as a post-pass over the original's result rather than a reimplementation -- the
    original resolves aliases, implicit ranks and storage-handle expansion, none of which this
    changes.  It rewrites the address-space slot of the canonical
-   (tensor elem N addr align ct) tuple only when :global was asked for."
+   (tensor elem N addr align ct) tuple only when :global was asked for.
+   Endeavour 240: the element type may be a type-function call, (make-scratch-vector (unsigned-of int)
+   ...); it is resolved first, so the scratch's type names the real element."
+  (when (and args (%240-call-form-p (first args)))
+    (setf args (cons (resolve-type-accessor (first args)) (rest args))))
   (let ((spec (%scratch-tensor-canonical-spec-base op args))
         (as   (%175-scratch-address-space args)))
     (if (and (eq as :global)

@@ -1,0 +1,10 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "in (broken-of int): (frobnicate t) is not known at compile time"
+;;
+;; Endeavour 240.  An error inside a type function names the call that reached it, then the sub-form.
+;; Positive control: 01.
+
+(def-type-function broken-of (T)
+  (frobnicate T))
+
+(c-t-assert (= (broken-of int) int) "never reached")

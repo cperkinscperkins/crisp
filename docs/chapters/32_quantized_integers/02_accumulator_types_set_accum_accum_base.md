@@ -24,6 +24,6 @@ For the basic types (`float`, `int` etc) `(accum T)` and `(base T)` are just `T`
 operations are their plain forms: `*!` is `*`.
 
 `accum`, `base` and `scale` are a registry the compiler's type resolver reads, in the spirit of
-`(index-t S)` for brands. They are not built with `def-type-function`, which needs a compile-time
-evaluator and is still 📝. When it comes, it will fill the same registry.
+`(index-t S)` for brands. `def-type-function` (endeavour 240) resolves through the same place: a type
+function's call stands wherever `(accum T)` can.
 

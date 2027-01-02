@@ -1,0 +1,8 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "accum is built in: def-type-function cannot redefine it"
+;;
+;; Endeavour 240.  (accum T), (base T), (scale T), sizeof, type-of: built in, not redefinable.  Positive
+;; control: 01 (unsigned-of is no built-in).
+
+(def-type-function accum (T)
+  T)

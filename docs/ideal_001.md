@@ -648,17 +648,6 @@ There are various mechanisms for declaring parameter and return types.  Easiest 
     (declare (type a b int) (return-type int int))
     ...)
 
-;; F -- type-signature can refer to other functions
-(def-function addPreciously (a b)
-    (declare #'(long long => (return-type-of #'addInts)))
-    ...)
-
-(def-function addIntsSometimes (a b)
-   (declare (type-signature-of #'addInts)) 
-   ...)
-
-
-
 ;; G -- NIL return type (ie 'void' in C)   
 (def-function doSomething ()
   (declare (return-type NIL))
@@ -1598,27 +1587,78 @@ The with-template-type form can be used to create generics that are parameterize
 (gen-SOMETHING float)      ; <-- error.  'float' is a type, not a value from the 'phylum' enum
 ```
 
-<!-- FUTURE DIRECTIONS
-  user defined type constraints (via def-constraint) moved to future-directions.md
--->
-
-### def-type-function 📝
+### def-type-function ✅
 
  `def-type-function` is not a regular function.
-A type function takes one type and returns another. That's it. Having such is just useful enough
-to make certain macro and meta-programming tasks possible and palatable. It does not require 
+A type function takes types (or compile-time values) and returns a type. That's it. Having such is just
+useful enough to make certain macro and meta-programming tasks possible and palatable. It does not require
 a `(declare ..)` block.
 
-Type functions are evaluated at compile time (only). They cannot perform other actions like defining types 
-or generating specializations. 
+Type functions are evaluated at compile time (only), by the evaluator `c-t-assert` uses (see *What the
+compiler can evaluate*). They cannot perform other actions like defining types or generating
+specializations.
 
-Possible example:
 ```
-;; -- get-unsigned-type --
-(def-type-function get-unsigned-type (InputType)
-  (cond ((<= (sizeof InputType) (sizeof uint)) 'uint)
+;; -- unsigned-of --
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
         (else 'ulong)))
+
+(def-type counts-t (vector (unsigned-of int) :address-space :global :align :compact))
+
+(with-template-type (T)
+  (def-function top-of (x)
+    (declare #'(T => (unsigned-of T)))
+    (type-max (unsigned-of T))))
 ```
+
+- **The body** is what the compile-time evaluator runs: `cond` / `if` / `let`, `sizeof`, the type predicates,
+  `def-parameter` values, other type functions and constraints.  The last form's value is the result.  A type is
+  returned bare (`uint`) or quoted (`'uint`).
+- **A type spelled as a list** in the body is built from the parameters: `(complex T)`,
+  `(vector T :address-space :global :align :compact)`.
+- **Parameters**: any number.  An argument is a type or a compile-time value (an integer, a keyword, a
+  `def-parameter`).  A runtime variable is not; `(unsigned-of (type-of x))` is.  Crisp symbols are
+  case-insensitive, so a `let` local named `a` hides a parameter named `A`.
+- **Where a call can stand**: wherever a type can -- a `def-type`, a handle's element type, a struct member, a
+  signature, a scratch element type, `sizeof`, `type-min` / `type-max`.  In a template it is resolved per
+  instantiation.  It is resolved before anything else sees it: the kernel, its metadata and its hoist are those
+  of the program written with the resolved types.
+- **Refused**: recursion (direct, or through other type functions and constraints); a result that is not a
+  type; the name of a built-in, a type, a function, or a generated `is-XXXX?`; a second definition.
+
+### def-constraint ✅
+
+`def-constraint` is the same, except that it returns `true` or `false`.  A constraint can be used wherever a
+built-in predicate can: in `c-t-assert` today, and in `type-is` when that comes.
+
+```
+(def-constraint fits-in-32? (T)
+  (<= (sizeof T) 4))
+
+(def-constraint is-point-like? (T)
+  (and (type-has-prop? T 'x) (type-has-prop? T 'y)))
+
+(c-t-assert (fits-in-32? (unsigned-of short)) "a uint fits in 32 bits")
+```
+
+Two helpers for writing constraints:
+
+- `(type-has-prop? T 'name)`: true when a value of type `T` has a member read as `(name~ v)` -- a struct's or
+  record's member, a storage handle's property (`length`, `element-type`, ...).  A scalar has none.  The name
+  is quoted.
+- `(is-substitutable-for? S B)`: true when a value of type `S` may be passed where `B` is expected -- the same
+  type, or a derived type by its `:subst` (the check the compiler makes for arguments):
+
+| `:subst`        | `(is-substitutable-for? derived-T original-T)` | `(is-substitutable-for? original-T derived-T)` |
+|-----------------|------------------------------------------------|------------------------------------------------|
+| `:no`           |  false                                         | false                                          |
+| `:equal`        |  true                                          | true                                           |
+| `:descendant`   |  true                                          | false                                          |
+| `:ancestor`     |  false                                         | true                                           |
+
+A constraint may take several parameters, e.g. `(def-constraint same-size? (A B) ...)`; such a one is called
+in a `c-t-assert`, as `type-is` gives its predicate one type.
 
 
     
@@ -2974,7 +3014,6 @@ In it's simplest application, it just provides type aliasing.
 
 ```
 (def-type T int)  ;
-(def-type addTwoT  (type-signature-of #'addTwo))
 (def-type addThreeT #'(long long long => long))
 (def-type floatVecT (vector float :address-space :global))
 ```
@@ -2991,14 +3030,6 @@ A **Type Constructor** is a function that takes a type as an argument and return
  ...)
 
 ```
-<!--
-NOTE FOR FUTURE DEVELOPMENT: `(def-type-function (T U V) ...)`  
-In theory we might be able to allow the user to define their own type functions.
-They would just have to return a type. Because it potentially might call actual functions
-(either user defined or built-in) it would mean CRISP code would need to be exectuable by
-the compiler. Which will probably happen, if we are being totally honest. So long as it
-didn't directly invoke any GPU-only capaibilities (like the shuffle functions) it could work.
--->
 
 
 
@@ -3423,11 +3454,6 @@ For template usage, see the subequent section.
 
 
 
-<!--
-This is a type function. It can be used in any position  a type could.  
-So, yes, it can appear _IN_ a declare, but not as a top level directive.
- return-type-of | `(return-type-of #'addInts)` | Yes | No | T
- -->
 
 #### `type` ✅
 `(declare (type a b c double))`
@@ -8608,8 +8634,8 @@ For the basic types (`float`, `int` etc) `(accum T)` and `(base T)` are just `T`
 operations are their plain forms: `*!` is `*`.
 
 `accum`, `base` and `scale` are a registry the compiler's type resolver reads, in the spirit of
-`(index-t S)` for brands. They are not built with `def-type-function`, which needs a compile-time
-evaluator and is still 📝. When it comes, it will fill the same registry.
+`(index-t S)` for brands. `def-type-function` (endeavour 240) resolves through the same place: a type
+function's call stands wherever `(accum T)` can.
 
 ### def-qint-product ✅
 
@@ -9768,7 +9794,7 @@ with the template's types bound:
 
 #### What the compiler can evaluate ✅
 
-`c-t-assert` and `c-t-output` (and, later, type functions and type constraints) share one compile-time
+`c-t-assert`, `c-t-output`, `def-type-function` and `def-constraint` share one compile-time
 evaluator.  It is deliberately small: a fixed set of forms and no recursion, so every evaluation finishes.  It
 speaks Crisp, not Lisp.
 
@@ -9803,6 +9829,8 @@ speaks Crisp, not Lisp.
 
   The predicates `def-enumeration`, `def-struct` and `def-derived-type` generate (`is-color?`, ...) work too:
   an enumeration's on a value (`(is-color? :red)`), a struct's or derived type's on a type.
+- **Your own**: a `def-type-function` or `def-constraint` is called like a built-in, as are the constraint
+  helpers `type-has-prop?` and `is-substitutable-for?` (see *def-type-function* and *def-constraint*).
 
 ### `(die "disaster")` ✅
 
@@ -13545,7 +13573,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - type-equal
 - type-of
 - type-has-prop?
-- has-overload?
 - is-substitutable-for?
 - sizeof
 
@@ -13555,9 +13582,6 @@ Lastly, I'd like to thank Gemini for being a great sounding board, helping me un
 - return-type         [DP]
 - type                [DP]
 - #'(int int => int)
-- return-type-of       
-- type-signature-of   [DP]
-- is-type-of
 - type-of
 - set!
 - `XXXX~`

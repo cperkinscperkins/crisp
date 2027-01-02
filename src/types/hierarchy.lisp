@@ -741,15 +741,25 @@
       (resolve-type-alias type-name)))
 
 (defun %type-accessor-form-p (spec)
-  "T for the type forms (accum T), (accum A B), (base T) and (scale T)."
-  (and (consp spec) (symbolp (first spec))
-       (member (symbol-name (first spec)) '("ACCUM" "BASE" "SCALE") :test #'string=)
-       t))
+  "T for the type forms (accum T), (accum A B), (base T) and (scale T).
+   Endeavour 240: and a call of a def-type-function -- or of a def-constraint, to be refused as a type."
+  (or (and (consp spec) (symbolp (first spec))
+           (member (symbol-name (first spec)) '("ACCUM" "BASE" "SCALE") :test #'string=)
+           t)
+      (%240-call-form-p spec)))
 
 (defun resolve-type-accessor (spec)
   "The type named by the accessor form SPEC.  The one registry a future def-type-function would fill.
    Endeavour 206: a microfloat block answers (accum T), (base T) and (scale T) from its own definition.
-   Only a block has a scale."
+   Only a block has a scale.
+   Endeavour 240: a def-type-function call is evaluated (its arguments must be known at compile time)
+   and stands as the spelling of its result (%240-resolve-type)."
+  ;; Endeavour 240: a def-type-function call.
+  (let ((entry (and (consp spec) (first spec) (symbolp (first spec)) (%240-entry (first spec)))))
+    (when entry
+      (let ((result (%240-resolve-type entry spec)))
+        (log:debug "resolve-type-accessor (240): ~s -> ~s" spec result)
+        (return-from resolve-type-accessor result))))
   ;; Endeavour 206: a microfloat block answers from its own definition.
   (let* ((word (symbol-name (first spec)))
          (block (and (= (length spec) 2) (microfloat-block-p (parse-type-specifier (second spec))))))

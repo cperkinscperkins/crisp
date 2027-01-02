@@ -1,0 +1,10 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "forever calls itself: type functions and constraints cannot recurse"
+;;
+;; Endeavour 240.  No recursion.  Caught at the call that would recurse (the definition is not run until
+;; it is called).  Positive control: 01 (accumulator-of calls other type functions, not itself).
+
+(def-type-function forever (T)
+  (forever T))
+
+(c-t-assert (= (forever int) int) "never reached")

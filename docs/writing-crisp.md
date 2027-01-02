@@ -1290,3 +1290,41 @@ compiling.  Both work at top level and in any body (endeavour 238), and both spe
   `(is-pt2? T)`).
 - **A `c-t-assert` test must be `true` or `false`**: at compile time an integer is not a truth value.
 - **`c-t-output` prints once per instantiation**: not again from the second pass or the gradient kernel.
+
+## 24. Your own compile-time functions: `def-type-function`, `def-constraint`
+
+A type function is run by the same compile-time evaluator as `c-t-assert` (endeavour 240): it takes types
+or compile-time values and returns a TYPE.  A constraint is the same, but returns `true` or `false`.  Neither
+emits any code.
+
+```lisp
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-constraint fits-in-32? (T)
+  (<= (sizeof T) 4))
+
+(def-type counts-t (vector (unsigned-of int) :address-space :global :align :compact))
+
+(def-kernel count_positive (A &out B)
+  (declare #'((in-vec int :compact) &out counts-t => nil)
+           (global-size :derive-from A :strategy :strided))
+  (c-t-assert (fits-in-32? (element-type~ B)) "the counts are 32-bit")
+  (loop-vector-stride A (i)
+    (set! (~ B i) (if (> (~ A i) 0) (to-uint 1) (to-uint 0)))))
+```
+
+- **A call stands wherever a type does**: a `def-type`, a handle's element (`(out-vec (unsigned-of long)
+  :compact)`), a struct member, a `#'(...)` signature, a scratch element, `sizeof`, `type-max`.  In a
+  template, `(unsigned-of T)` is resolved per instantiation.  The kernel compiles exactly as if you had written
+  `uint`: same IR, same metadata, same hoist.
+- **The body** is the evaluator's language (section 23) plus your other type functions and constraints.  A list
+  type in the body is built from the parameters: `(complex T)`, `(vector T :address-space :global ...)`.
+- **Several parameters** are fine; an argument is a type or a compile-time value (`(int-of-size 4)`), never a
+  runtime variable -- pass `(type-of x)`.
+- **A `let` local must not share a parameter's name**: Crisp symbols are case-insensitive, `a` IS `A`.
+- **For constraints**: `(type-has-prop? T 'x)` (a member read as `(x~ v)`) and `(is-substitutable-for? S B)`
+  (the same type, or a derived type by its `:subst`).
+- **Refused**: recursion, a type function that returns a non-type (or a constraint a non-boolean), a wrong
+  argument count, and a name already taken -- a built-in, a type, a function, a generated `is-XXXX?`.

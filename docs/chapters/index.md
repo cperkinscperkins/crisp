@@ -46,7 +46,8 @@
 - [Array Type ✅](07_crisp_types/20_array_type.md)
 - [Incomplete Types ✅](07_crisp_types/21_incomplete_types.md)
 - [Template Types ✅](07_crisp_types/22_template_types.md)
-- [def-type-function 📝](07_crisp_types/23_def_type_function.md)
+- [def-type-function ✅](07_crisp_types/23_def_type_function.md)
+- [def-constraint ✅](07_crisp_types/24_def_constraint.md)
 
 ## GPU Memory ⚠️
 

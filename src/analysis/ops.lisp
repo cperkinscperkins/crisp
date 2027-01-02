@@ -891,7 +891,10 @@ set!  analyzer's behavior in analysis/structs.lisp."
 (defun %type-extreme-scalar-info (expr location)
   "Validate (type-min|type-max|type-infinity T) and return (values T category bits) for T's scalar
    type, where category is :signed-int, :unsigned-int or :float and bits its width.  Refuses, naming
-   what the argument must be, when T is missing or not a numeric scalar type."
+   what the argument must be, when T is missing or not a numeric scalar type.
+   Endeavour 240: T may be a type-function call, (type-max (unsigned-of int)); it is resolved first."
+  (when (and (= (length expr) 2) (%240-call-form-p (second expr)))
+    (setf expr (list (first expr) (resolve-type-accessor (second expr)))))
   (let* ((op-name (string-downcase (symbol-name (car expr))))
          (type-arg (second expr))
          (resolved (and (= (length expr) 2) (symbolp type-arg) (resolve-type-alias type-arg)))

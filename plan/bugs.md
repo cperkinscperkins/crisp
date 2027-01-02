@@ -6001,3 +6001,31 @@ backup leading to a freeze. It exhausts memory during teardown ( LLVM objects by
         (declare #'(in-vec &out out-vec => nil) ...)) with no in-vec / out-vec defined: the error is a Lisp PAIRLIS
         inside the compiler, not a message saying in-vec is not a type.  Expected: "in-vec is not a type" (or the
         unknown-type error sizeof already gives).
+
+[ ] 232 (type-max T) / (type-min T) IN A DIFFERENTIATED KERNEL BODY: "Function TYPE-MAX is not differentiable."
+
+        FOUND 2027-01-01 (240, writing 02-type-positions).  A kernel with an input that stores (type-max uint), alone
+        or inside (min (to-uint (~ A i)) (type-max uint)), fails under --differentiate; the same kernel with
+        (to-uint 7) in its place compiles.  046/03 escapes only because its kernel has no inputs (nothing to
+        differentiate).  type-max / type-min are constants: their derivative is zero, like a literal's.  Same family
+        as 228 (runtime sizeof).  Repro: put_temp_files_here/240/bugs/bug232.crisp (compile with --differentiate).
+        240's specs keep type-max out of differentiated kernels (02) or skip --differentiate for 229 anyway (03).
+
+[ ] 233 A def-function NAMED LIKE A BUILT-IN OPERATOR IS SILENTLY SHADOWED BY IT.
+
+        FOUND 2027-01-01 (240, writing 02-type-positions).  (def-function widen (a) (declare #'(int => ulong))
+        (to-ulong a)) is accepted, but a call (widen (~ A i)) reaches the built-in widen (endeavour 203, the identity on
+        basic types), so the call is an int: "set!: storing a int into an element of type ulong".  No message says
+        the name is taken.  Expected: def-function refuses a built-in operator's name ("widen is a built-in
+        operator"), or the user's function wins -- refusing is the safer.  240's errors/09 and 11 refuse the same
+        clash for def-type-function.  Repro: put_temp_files_here/240/bugs/bug233.crisp.
+
+[ ] 234 A TEMPLATED FUNCTION WHOSE PARAMETER DOES NOT REACH ITS RESULT: "Unsupported form 'NAME_GRAD' found in function body."
+
+        FOUND 2027-01-01 (240, 03-templates under --differentiate).  (with-template-type (T) (def-function top-of (x)
+        (declare #'(T => uint)) (to-uint 7))), called once from a kernel at int: the kernel's backward walk calls
+        TOP-OF_GRAD, which is never generated.  With the result depending on x -- (to-uint x), or the identity -- it
+        compiles; so does the same function written without a template (240's 03 twin).  Probably the template
+        path of 219's inert pre-registration (a function with no differentiable params is marked inert only when
+        it is not a template).  No type function involved.  Repro: put_temp_files_here/240/bugs/bug234.crisp.
+        240/03-templates skips --differentiate for this and for 229.

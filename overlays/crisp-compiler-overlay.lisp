@@ -5,6 +5,17 @@
 ;;;; 2. Add a comment naming the original file (e.g. ;; src/compiler.lisp).
 ;;;; 3. Do not modify the original file in src/ until cleanup time.
 ;;;;
+;;;; EMPTY as of 2027-01-01 -- endeavour 240 (def-type-function, def-constraint, type-has-prop?, is-substitutable-for?)
+;;;; folded into src/ by script (put_temp_files_here/240-fold/fold.py), wrappers merged into their originals:
+;;;;   * new      -> src/analysis/compile-time.lisp (the 240 block: registry, %240-call, the spelling rule, helpers)
+;;;;   * merged   -> %ct-type-spec-of, %ct-eval-call, register-238-compile-time-analyzers (compile-time);
+;;;;                 %type-accessor-form-p, resolve-type-accessor (types/hierarchy); canonicalize-type-specifier
+;;;;                 (types/validation); parse-type-specifier, register-function-signature,
+;;;;                 %220-expand-template-alias-application (environment); %resolve-handle-element-accessor,
+;;;;                 parse-kernel-signature (macros); parse-struct-member-spec (structs); %type-extreme-scalar-info
+;;;;                 (analysis/ops); %scratch-tensor-canonical-spec (analysis/structs); %pre-register-differentiable-fns
+;;;;                 (analysis/core); %220-specialization-name (metadata).
+;;;;
 ;;;; EMPTY as of 2027-01-01 -- endeavour 238 (compile-time evaluation: ct-eval, c-t-assert / c-t-output in bodies;
 ;;;; BUG 114) folded into src/ by script (put_temp_files_here/238-fold/fold.py; 2 forms, both live):
 ;;;;   * initialize-expression-analyzers -> src/analysis/core.lisp (calls register-238-compile-time-analyzers)

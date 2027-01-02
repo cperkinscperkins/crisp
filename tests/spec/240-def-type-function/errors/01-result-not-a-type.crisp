@@ -1,0 +1,9 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "(size-in-bytes int) is 4, not a type: a type function must return a type"
+;;
+;; Endeavour 240.  A type function used as a type must return a type.  Positive control: 02-type-positions.
+
+(def-type-function size-in-bytes (T)
+  (sizeof T))
+
+(def-type v (vector (size-in-bytes int) :address-space :global :align :compact))

@@ -1,0 +1,9 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "fits-in-32? is a constraint: it returns true or false, not a type"
+;;
+;; Endeavour 240.  A constraint in a type position.  Positive control: 04 (fits-in-32? in c-t-assert).
+
+(def-constraint fits-in-32? (T)
+  (<= (sizeof T) 4))
+
+(def-type v (vector (fits-in-32? int) :address-space :global :align :compact))

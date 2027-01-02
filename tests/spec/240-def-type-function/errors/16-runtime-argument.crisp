@@ -1,0 +1,15 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "x is a runtime value; did you mean (type-of x)?"
+;;
+;; Endeavour 240.  A type function's arguments are evaluated at compile time, in the caller's body: a
+;; variable is a runtime value.  Positive control: 03 ((unsigned-of (type-of x))).
+
+;; -- the working type function (02-type-positions uses it)
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-function f (x)
+  (declare #'(int => int))
+  (c-t-assert (= (unsigned-of x) uint) "never reached")
+  x)

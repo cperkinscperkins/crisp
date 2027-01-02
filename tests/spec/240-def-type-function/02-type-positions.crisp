@@ -1,0 +1,35 @@
+;; Endeavour 240.  A type function call with concrete arguments stands wherever a type does: a def-type,
+;; a handle's element type (in a def-type and in a signature's in-vec / out-vec), a struct member, a
+;; declared signature (kernel and function) and a scratch element type.  The type argument of type-max is
+;; in 03, 05 and 06, not here: type-max in a differentiated kernel is BUG 232, and this kernel is kept
+;; differentiable.  It is resolved before anything else sees it: 06 checks the IR is byte-identical to the
+;; same program spelled with the resolved types.
+
+(def-type-function unsigned-of (T)
+  (cond ((<= (sizeof T) (sizeof uint)) 'uint)
+        (else 'ulong)))
+
+(def-type counts-t (vector (unsigned-of int) :address-space :global :align :compact))
+(def-type wide-t (unsigned-of long))
+(def-struct tally (n (unsigned-of long)) (weight float))
+
+(def-function widen-it (a)
+  (declare #'(int => (unsigned-of long)))
+  (to-ulong a))
+
+(def-kernel ct_positions (A &out B C W)
+  (declare #'((in-vec int :compact) &out counts-t (out-vec (unsigned-of long) :compact)
+              (out-vec float :compact) => nil)
+           (global-size :derive-from A :strategy :strided))
+  (c-t-assert (= (element-type~ B) uint) "a def-type's element")
+  (c-t-assert (= (element-type~ C) ulong) "an out-vec's element")
+  (c-t-assert (= wide-t ulong) "a def-type of a type function")
+  (let ((one (make-tally :n (widen-it 1) :weight 0.5))
+        (seen (make-scratch-vector (unsigned-of int) :match-workgroup-size)))
+    (c-t-assert (= (type-of one) tally) "a struct with a type-function member")
+    (c-t-assert (= (element-type~ seen) uint) "a scratch element")
+    (loop-vector-stride A (i)
+      (set! (~ seen (get-local-id 0)) (to-uint (~ A i)))
+      (set! (~ B i) (~ seen (get-local-id 0)))
+      (set! (~ C i) (+ (widen-it (~ A i)) (n~ one)))
+      (set! (~ W i) (* (weight~ one) (to-float (~ A i)))))))

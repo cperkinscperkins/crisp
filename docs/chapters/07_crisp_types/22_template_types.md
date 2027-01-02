@@ -257,7 +257,3 @@ The with-template-type form can be used to create generics that are parameterize
 (gen-SOMETHING float)      ; <-- error.  'float' is a type, not a value from the 'phylum' enum
 ```
 
-<!-- FUTURE DIRECTIONS
-  user defined type constraints (via def-constraint) moved to future-directions.md
--->
-

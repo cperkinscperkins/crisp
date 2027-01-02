@@ -85,12 +85,18 @@
 ;;; ---------------------------------------------------------------- types
 
 (defun %ct-type-spec-of (form)
-  "The parsed type specifier FORM spells, or NIL if FORM does not spell a type."
-  (and (or (symbolp form) (consp form))
-       (not (keywordp form))
-       (handler-case (let ((spec (parse-type-specifier form)))
-                       (and spec (valid-type-p spec) spec))
-         (error () nil))))
+  "The parsed type specifier FORM spells, or NIL if FORM does not spell a type.
+   Endeavour 240 (D3): with ct-eval locals bound (a type function's parameters, a let), a list spelling
+   has them substituted first, so (complex T) is built at T.  (D8) A list spelling is remembered
+   (%240-remember-spelling), for the type positions a type function's result reaches."
+  (let ((form (if (and (consp form) *ct-locals*) (%240-substitute-locals form) form)))
+    (and (or (symbolp form) (consp form))
+         (not (keywordp form))
+         (handler-case (let ((spec (parse-type-specifier form)))
+                         (when (and spec (valid-type-p spec))
+                           (%240-remember-spelling form spec)
+                           spec))
+           (error () nil)))))
 
 (defparameter *238-handle-heads* '("CELL" "STORAGE" "VECTOR" "MATRIX" "TENSOR" "SOA-VECTOR")
   "Heads of the storage handle type constructors.")
@@ -400,11 +406,16 @@
         (cl:return result)))))
 
 (defun %ct-eval-call (form)
-  "A list form: a form the evaluator knows, or a type spelled as a list, or an error naming it."
+  "A list form: a form the evaluator knows, or a type spelled as a list, or an error naming it.
+   Endeavour 240: a call of a def-type-function / def-constraint, and the constraint helpers
+   type-has-prop? and is-substitutable-for? (their names are refused to definitions)."
   (let ((name (%ct-head form))
         (args (rest form)))
     (cl:cond
       ((null name) (%ct-fail "~a is not known at compile time" (%ct-text form)))
+      ((%240-entry name) (%240-call (%240-entry name) form))
+      ((string= name "TYPE-HAS-PROP?") (%240-type-has-prop form))
+      ((string= name "IS-SUBSTITUTABLE-FOR?") (%240-substitutable form))
       ((string= name "QUOTE")
        (let ((x (second form)))
          (cl:cond ((or (keywordp x) (numberp x) (stringp x)) x)
@@ -526,13 +537,16 @@
     (make-semantic-literal :value-type 'void :value nil :source-location location)))
 
 (defun register-238-compile-time-analyzers ()
-  "Registers the c-t forms' analyzers (endeavour 238), under both packages' symbols."
+  "Registers the c-t forms' analyzers (endeavour 238), under both packages' symbols.
+   Endeavour 240: also clears the compile's type functions and constraints (once per compile, from
+   initialize-compiler), their provisional marks and the remembered spellings (%240-reset)."
   (dolist (name '("C-T-ASSERT" "C-T-OUTPUT" "%C-T-FORM"))
     (dolist (pkg '(:crisp.compiler :crisp-language))
       (multiple-value-bind (sym status) (find-symbol name pkg)
         (when status
           (setf (gethash sym *expression-analyzers*) #'analyze-c-t-form)))))
-  (%238-reset-output))
+  (%238-reset-output)
+  (%240-reset))
 
 (defun %238-c-t-form-p (form)
   "T for a c-t-assert / c-t-output form, or its expansion (%c-t-form 'form)."
@@ -550,3 +564,290 @@
            ((cdr (last form)) form)
            (t (let ((new (mapcar #'%238-strip-c-t-forms form)))
                 (if (every #'eq new form) form new)))))
+
+;;;; ======================================================================
+;;;; Endeavour 240 -- def-type-function and def-constraint
+;;;; See tests/spec/240-def-type-function/def-type-function.md.  The macros are in src/macros.lisp; the type
+;;;; positions call in from environment, hierarchy, validation, structs, macros, analysis/{core,ops,structs}
+;;;; and metadata.  Folded from the overlay 2027-01-01.
+;;;; ======================================================================
+
+(defstruct (ct-function (:constructor %make-ct-function (name kind params body form)))
+  "Endeavour 240.  A def-type-function (KIND :type) or def-constraint (KIND :constraint): its NAME (a
+   symbol), PARAMS (symbols), BODY (the forms ct-eval runs) and its defining FORM."
+  name kind params body form)
+
+(defvar *240-ct-functions* (make-hash-table :test 'equal)
+  "Endeavour 240.  This compile's def-type-functions and def-constraints, by symbol name.  Cleared per
+   compile, with the analyzers (register-238-compile-time-analyzers -> %240-reset).")
+
+(defvar *240-call-stack* nil
+  "Endeavour 240.  The names (strings) of the type functions and constraints being evaluated, innermost
+   first.  A call of one already here would recurse (D6).")
+
+(defvar *240-provisional* (make-hash-table :test 'equal)
+  "Endeavour 240.  Names registered only by %240-pre-register-forms, ahead of the walk.  The walk's own
+   registration clears the mark; until then a def-function of the name is not yet a clash (the source
+   order decides which definition is refused, errors/11 and 17).")
+
+(defvar *240-spellings* (make-hash-table :test 'equal)
+  "Endeavour 240 (D8).  Parsed type spec -> the list spelling it was parsed from in ct-eval, e.g.
+   TENSOR_FLOAT_1_GLOBAL_COMPACT_LAST -> (vector float :address-space :global :align :compact).  A type
+   function's result stands in a type position as its SPELLING, so each place treats it exactly as if it
+   were written out (a kernel parameter canonicalizes a spelled handle to a list; parsing gives its
+   record name).  Cleared per compile.")
+
+(defparameter *240-built-in-names*
+  '("ACCUM" "BASE" "SCALE" "SIZEOF" "TYPE-OF" "TYPE-EQUAL" "TYPE-HAS-PROP?" "IS-SUBSTITUTABLE-FOR?"
+    "QUOTE" "AND" "OR" "NOT" "IF" "COND" "LET" "ELSE" "TRUE" "FALSE"
+    "+" "-" "*" "/" "MIN" "MAX" "<" "<=" ">" ">=" "=" "!="
+    "C-T-ASSERT" "C-T-OUTPUT" "DEF-TYPE-FUNCTION" "DEF-CONSTRAINT")
+  "Endeavour 240 (D7).  The names ct-eval gives a meaning of its own -- with the predicates of
+   *238-type-predicates*.  A type function or constraint cannot take one.")
+
+(defun %240-reset ()
+  "Endeavour 240.  Clears the compile's type functions and constraints, their provisional marks, the
+   remembered spellings and the call stack."
+  (clrhash *240-ct-functions*)
+  (clrhash *240-provisional*)
+  (clrhash *240-spellings*)
+  (setf *240-call-stack* nil))
+
+(defun %240-entry (name)
+  "The ct-function (a def-type-function or def-constraint) named NAME, a symbol or a string, or NIL."
+  (and name (or (symbolp name) (stringp name))
+       (gethash (if (symbolp name) (symbol-name name) name) *240-ct-functions*)))
+
+(defun %240-kind-name (kind)
+  "KIND (:type or :constraint) as a message says it."
+  (if (eq kind :type) "a type function" "a constraint"))
+
+(defun %240-call-form-p (spec)
+  "Endeavour 240.  T when SPEC is a call of a def-type-function or def-constraint."
+  (and (consp spec) (first spec) (symbolp (first spec)) (%240-entry (first spec)) t))
+
+(defun %240-mentions-call-p (spec)
+  "Endeavour 240.  T when the type SPEC is a type-function call, or a handle whose element is one."
+  (or (%240-call-form-p spec)
+      (and (consp spec) (consp (cdr spec)) (%240-call-form-p (second spec)))))
+
+(defun %240-names-type-p (name)
+  "Endeavour 240 (D7).  T when the symbol NAME is a type's name: a built-in type, a def-type alias
+   (templated or not), a struct or record, an enumeration or a derived type.  (%ct-type-spec-of is no
+   test: parse-type-specifier accepts any symbol.)"
+  (and (or (%ct-crisp-type name)
+           (nth-value 1 (gethash name *crisp-type-aliases*))
+           (nth-value 1 (gethash name *crisp-template-aliases*))
+           (ignore-errors (lookup-struct-definition name))
+           (%ct-enumeration name)
+           (nth-value 1 (gethash name *type-derivation-graph*)))
+       t))
+
+(defun %240-define-ct-function (form)
+  "Endeavour 240.  Registers FORM, a (def-type-function name (P ...) body...) or (def-constraint ...),
+   after checking its shape (D1) and its name (D7): not a built-in, a generated is-XXXX?, a type, a
+   function, nor another definition.  The walk may visit the same form again (in another pass, or after
+   %240-pre-register-forms): the same form re-registers quietly, and the name's provisional mark is
+   cleared.  The body is not evaluated until a call."
+  (let* ((kind (if (equal (%ct-head form) "DEF-CONSTRAINT") :constraint :type))
+         (who (if (eq kind :type) "def-type-function" "def-constraint"))
+         (name (second form))
+         (params (third form))
+         (body (cdddr form)))
+    (unless (and name (symbolp name) (not (keywordp name)))
+      (%ct-fail "~a: the name must be a symbol, as in (~a name (T) body)" who who))
+    (unless (and (listp params)
+                 (every (lambda (p) (and p (symbolp p) (not (keywordp p))
+                                         (not (cl:char= #\& (cl:char (symbol-name p) 0)))))
+                        params))
+      (%ct-fail "~a ~(~a~): the parameters must be a list of names, as in (~a name (T) body)" who name who))
+    (unless body
+      (%ct-fail "~a ~(~a~) has no body" who name))
+    (let* ((key (symbol-name name))
+           (old (gethash key *240-ct-functions*))
+           (target (%ct-generated-predicate-target key)))
+      (cl:cond
+        ((or (member key *240-built-in-names* :test #'string=)
+             (assoc key *238-type-predicates* :test #'string=))
+         (%ct-fail "~(~a~) is built in: ~a cannot redefine it" name who))
+        ((and (> (length key) 1) (cl:char= #\~ (cl:char key (1- (length key)))))
+         (%ct-fail "~(~a~) ends in ~~, which reads a property: ~a cannot use it" name who))
+        (target
+         (%ct-fail "~(~a~) is the predicate Crisp generates for ~(~a~): ~a cannot redefine it" name target who))
+        ((%240-names-type-p name)
+         (%ct-fail "~(~a~) names a type: ~a cannot redefine it" name who))
+        ((gethash name *function-table*)
+         (%ct-fail "~(~a~) is already defined as a function" name))
+        ((and old (not (equal (ct-function-form old) form)))
+         (%ct-fail "~(~a~) is already defined as ~a" name (%240-kind-name (ct-function-kind old)))))
+      (setf (gethash key *240-ct-functions*) (%make-ct-function name kind params body form))
+      (remhash key *240-provisional*)
+      (log:debug "240: ~a ~(~a~) ~(~a~)~:[~; (again)~]" who name params old)
+      name)))
+
+(defun %240-pre-register-forms (forms)
+  "Endeavour 240.  Registers the def-type-function / def-constraint forms among FORMS (top level, and in a
+   progn), in order, ahead of the walk -- for passes that read declared types before the walk reaches the
+   definitions (the autodiff pre-registration, %pre-register-differentiable-fns).  Such a registration is
+   provisional (*240-provisional*) until the walk reaches the form.  A name already registered is left
+   alone; an error is skipped here: the walk registers the same form again, in place, and reports it there."
+  (dolist (form forms)
+    (when (consp form)
+      (let ((head (%ct-head form)))
+        (cl:cond
+          ((member head '("DEF-TYPE-FUNCTION" "DEF-CONSTRAINT") :test #'equal)
+           (let ((name (second form)))
+             (unless (and name (symbolp name) (%240-entry name))
+               (handler-case
+                   (progn (%240-define-ct-function form)
+                          (setf (gethash (symbol-name name) *240-provisional*) t))
+                 (error (e) (log:debug "240: pre-registration of ~a skipped: ~a" name e))))))
+          ((equal head "PROGN") (%240-pre-register-forms (rest form))))))))
+
+(defun %240-refuse-function-name-clash (form location)
+  "Endeavour 240 (D7).  Called by register-function-signature: a def-function / def-kernel FORM cannot take
+   the name of a type function or constraint the walk has already defined (errors/17; the other order is
+   checked by %240-define-ct-function).  A provisional registration, ahead of the walk, is not yet one."
+  (let ((entry (and (consp form) (symbolp (car form))
+                    (member (symbol-name (car form)) '("DEF-FUNCTION" "DEF-KERNEL" "DEF-KERNEL-EXACT") :test #'string-equal)
+                    (symbolp (second form))
+                    (not (gethash (symbol-name (second form)) *240-provisional*))
+                    (%240-entry (second form)))))
+    (when entry
+      (error 'crisp-compiler-error
+             :message (format nil "~(~a~) is already defined as ~a" (second form) (%240-kind-name (ct-function-kind entry)))
+             :source-location location))))
+
+(defun %240-call (entry form)
+  "Endeavour 240.  Evaluates FORM, a call of ENTRY (a type function or constraint): the arguments by
+   ct-eval where the call is (D2), then the body with the parameters bound to them and no runtime
+   variables in scope.  Exact arity; a call that would recurse is refused (D6); an error inside names
+   the call; the result must be a type, or true / false (D5)."
+  (let* ((name (ct-function-name entry))
+         (key (symbol-name name))
+         (params (ct-function-params entry))
+         (args (rest form)))
+    (unless (= (length args) (length params))
+      (%ct-fail "~(~a~) takes ~d argument~:p; ~a has ~d" name (length params) (%ct-text form) (length args)))
+    (let ((seen (position key *240-call-stack* :test #'string=)))
+      (when seen
+        (%ct-fail "~(~a~) calls itself~@[ through ~{~(~a~)~^, ~}~]: type functions and constraints cannot recurse"
+                  name (reverse (subseq *240-call-stack* 0 seen)))))
+    (let* ((values (mapcar #'ct-eval args))
+           (result (let ((*ct-locals* (mapcar (lambda (p v) (cons (symbol-name p) v)) params values))
+                         (*ct-env* nil)
+                         (*240-call-stack* (cons key *240-call-stack*)))
+                     (handler-case
+                         (let ((r nil))
+                           (dolist (f (ct-function-body entry) r)
+                             (setf r (ct-eval f))))
+                       (crisp-compiler-error (e)
+                         (%ct-fail "in ~a: ~a" (%ct-text form) (error-message e)))))))
+      (if (eq (ct-function-kind entry) :constraint)
+          (unless (or (eq result t) (null result))
+            (%ct-fail "~a is ~a: a constraint must return true or false" (%ct-text form) (%ct-show-value result)))
+          (unless (ct-type-p result)
+            (%ct-fail "~a is ~a, not a type: a type function must return a type" (%ct-text form) (%ct-show-value result))))
+      (log:debug "240: ~a -> ~a" (%ct-text form) (%ct-show-value result))
+      result)))
+
+(defun %240-resolve-type (entry spec)
+  "Endeavour 240.  The type SPEC, a call of ENTRY in a type position, names -- as its spelling (D8): a
+   type named by a symbol is that symbol; a list type is the list it was spelled as (*240-spellings*).  A
+   constraint there is refused (D5).  Called by resolve-type-accessor."
+  (when (eq (ct-function-kind entry) :constraint)
+    (%ct-fail "~(~a~) is a constraint: it returns true or false, not a type" (ct-function-name entry)))
+  (let ((parsed (ct-type-spec (%240-call entry spec))))
+    (multiple-value-bind (spelling found) (gethash parsed *240-spellings*)
+      (if found spelling parsed))))
+
+(defun %240-resolve-calls (spec)
+  "Endeavour 240 (D8).  SPEC, a type spelled as source, with every type-function call in it replaced by the
+   spelling of the type it names, at any depth -- for the places that keep a spelling rather than parse
+   it (a templated alias's expansion, its specialization's name, a kernel's declared signature).  A call
+   that cannot be resolved here (a template parameter not yet bound) is left as it is; the parse that
+   follows reports it."
+  (cl:cond
+    ((%240-call-form-p spec)
+     (handler-case (%240-resolve-calls (resolve-type-accessor spec))
+       (crisp-compiler-error (e)
+         (log:debug "240: ~s left unresolved here: ~a" spec (error-message e))
+         spec)))
+    ((consp spec) (mapcar #'%240-resolve-calls spec))
+    (t spec)))
+
+(defun %240-resolve-kernel-declares (body)
+  "Endeavour 240 (D8).  BODY, a def-kernel's body, with the type-function calls in its leading declare
+   forms resolved to their spellings -- so the exploded parameters, the declared signature (.metacrisp) and
+   the hoist see the kernel as if it were spelled out.  Called by parse-kernel-signature."
+  (let ((leading t))
+    (mapcar (lambda (f)
+              (if (and leading (consp f) (eq (car f) 'declare))
+                  (%240-resolve-calls f)
+                  (progn (setf leading nil) f)))
+            body)))
+
+(defun %240-resolve-member (member)
+  "Endeavour 240.  A parsed struct MEMBER, (name type ...), with a type-function type -- or a handle whose
+   element is one -- resolved, so the layout, the constructor and the accessors see the real type.
+   Called by parse-struct-member-spec."
+  (if (and (consp member) (consp (cdr member)) (%240-mentions-call-p (second member)))
+      (let ((resolved (%resolve-handle-element-accessor (second member))))
+        (log:debug "240: struct member ~s -> ~s" (second member) resolved)
+        (list* (first member) resolved (cddr member)))
+      member))
+
+(defun %240-substitute-locals (form)
+  "Endeavour 240 (D3).  FORM, a type spelled as a list, with each symbol bound in *ct-locals* replaced by
+   its value -- a type by its spec, a number or keyword by itself -- at any depth.  The head is kept."
+  (cons (first form)
+        (mapcar (lambda (x)
+                  (cl:cond
+                    ((consp x) (%240-substitute-locals x))
+                    ((and x (symbolp x) (not (keywordp x)))
+                     (let ((b (assoc (symbol-name x) *ct-locals* :test #'string=)))
+                       (cl:cond ((null b) x)
+                                ((ct-type-p (cdr b)) (ct-type-spec (cdr b)))
+                                ((or (numberp (cdr b)) (keywordp (cdr b))) (cdr b))
+                                (t x))))
+                    (t x)))
+                (rest form))))
+
+(defun %240-remember-spelling (form spec)
+  "Endeavour 240 (D8).  Records that the list FORM spelled the parsed type SPEC (*240-spellings*).  A
+   type-function call is not a spelling; a symbol needs none."
+  (when (and (consp form) (not (%240-call-form-p form)))
+    (setf (gethash spec *240-spellings*) form)))
+
+(defun %240-type-has-prop (form)
+  "Endeavour 240 (Q2).  (type-has-prop? T 'name): true when a value of type T has a member read as
+   (name~ v) -- a struct's or record's member, a storage handle's property.  A scalar has none."
+  (unless (= (length form) 3)
+    (%ct-fail "type-has-prop? expects a type and a quoted member name, as in (type-has-prop? T 'x)"))
+  (let ((spec (%ct-type-arg (second form) "type-has-prop?"))
+        (q (third form)))
+    (unless (and (equal (%ct-head q) "QUOTE") (second q) (symbolp (second q)) (not (keywordp (second q))))
+      (%ct-fail "type-has-prop? expects a quoted member name, as in (type-has-prop? ~a '~a); ~a is not quoted"
+                (%ct-text (second form)) (%ct-text q) (%ct-text q)))
+    (let* ((prop (symbol-name (second q)))
+           (canon (%ct-canonical spec))
+           (sd (and (symbolp canon) (ignore-errors (lookup-struct-definition canon)))))
+      (log:debug "240: type-has-prop? ~a ~a: ~a" canon prop (and sd (mapcar (lambda (m) (if (consp m) (first m) m)) (crisp-struct-definition-members sd))))
+      (and sd
+           (find prop (crisp-struct-definition-members sd)
+                 :key (lambda (m) (and (consp m) (symbolp (first m)) (symbol-name (first m))))
+                 :test #'equal)
+           t))))
+
+(defun %240-substitutable (form)
+  "Endeavour 240 (Q2).  (is-substitutable-for? S B): true when a value of type S may be passed where B is
+   expected -- the compiler's own check (is-substitutable-for?, src/types/hierarchy.lisp): the same type,
+   or up the derivation graph by :subst."
+  (unless (= (length form) 3)
+    (%ct-fail "is-substitutable-for? expects two types: (is-substitutable-for? S B)"))
+  (let ((s (%ct-type-arg (second form) "is-substitutable-for?"))
+        (b (%ct-type-arg (third form) "is-substitutable-for?")))
+    (log:debug "240: is-substitutable-for? ~s ~s" s b)
+    (and (or (%ct-type= s b)
+             (ignore-errors (is-substitutable-for? (%ct-canonical s) (%ct-canonical b))))
+         t)))

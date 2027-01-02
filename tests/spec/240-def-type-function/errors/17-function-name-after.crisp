@@ -1,0 +1,12 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "widen-it is already defined as a type function"
+;;
+;; Endeavour 240.  errors/11 the other way round: the type function first, then a def-function of the same
+;; name.  Positive control: 02 (widen-it and unsigned-of).
+
+(def-type-function widen-it (T)
+  T)
+
+(def-function widen-it (a)
+  (declare #'(int => ulong))
+  (to-ulong a))

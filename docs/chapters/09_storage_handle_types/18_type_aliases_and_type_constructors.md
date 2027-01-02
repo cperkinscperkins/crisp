@@ -8,7 +8,6 @@ In it's simplest application, it just provides type aliasing.
 
 ```
 (def-type T int)  ;
-(def-type addTwoT  (type-signature-of #'addTwo))
 (def-type addThreeT #'(long long long => long))
 (def-type floatVecT (vector float :address-space :global))
 ```
@@ -25,14 +24,6 @@ A **Type Constructor** is a function that takes a type as an argument and return
  ...)
 
 ```
-<!--
-NOTE FOR FUTURE DEVELOPMENT: `(def-type-function (T U V) ...)`  
-In theory we might be able to allow the user to define their own type functions.
-They would just have to return a type. Because it potentially might call actual functions
-(either user defined or built-in) it would mean CRISP code would need to be exectuable by
-the compiler. Which will probably happen, if we are being totally honest. So long as it
-didn't directly invoke any GPU-only capaibilities (like the shuffle functions) it could work.
--->
 
 
 

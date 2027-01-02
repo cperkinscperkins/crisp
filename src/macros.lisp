@@ -1422,7 +1422,10 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
 
 (defun parse-kernel-signature (name params body)
   "Parses kernel parameters and body, performing validation and type extraction.
-   Returns (values exploded-params exploded-types reassembly-bindings raw-body other-decls)."
+   Returns (values exploded-params exploded-types reassembly-bindings raw-body other-decls).
+   Endeavour 240 (D8): the type-function calls in the leading declare forms are resolved to their
+   spellings first (%240-resolve-kernel-declares)."
+  (setf body (%240-resolve-kernel-declares body))
 
   ;; Validate C-Style Name
   (let ((name-str (symbol-name name)))
@@ -1567,10 +1570,14 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
 
 (defun %resolve-handle-element-accessor (spec)
   "Endeavour 206.  SPEC with an accessor element resolved, as in (vector (base T) ...), so that the
-   compiler and the metadata both see the real type."
-  (if (and (consp spec) (consp (cdr spec)) (%type-accessor-form-p (second spec)))
-      (list* (first spec) (resolve-type-accessor (second spec)) (cddr spec))
-      spec))
+   compiler and the metadata both see the real type.
+   Endeavour 240: a def-type of a type function call, (def-type wide-t (unsigned-of long)), is resolved
+   whole, for the same reason."
+  (if (%240-call-form-p spec)
+      (resolve-type-accessor spec)
+      (if (and (consp spec) (consp (cdr spec)) (%type-accessor-form-p (second spec)))
+          (list* (first spec) (resolve-type-accessor (second spec)) (cddr spec))
+          spec)))
 
 (defmacro def-type (name type-spec)
   "Defines a type alias.
@@ -1982,6 +1989,21 @@ Endeavour 224: a vector of structs (AoS) input is differentiable; its _GRAD is a
    through this expansion, in a body by the analyzer (analyze-c-t-form), which BUG 114 said never ran."
   (declare (ignore test message-parts))
   `(%c-t-form ',form))
+
+(defmacro def-type-function (&whole form &rest parts)
+  "Endeavour 240.  (def-type-function name (P ...) body...): a function run at compile time only, by
+   ct-eval, returning a type.  A call with concrete arguments stands wherever a type does.  Registered
+   when the walk evaluates this expansion (%240-define-ct-function checks the form); emits nothing."
+  (declare (ignore parts))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (%240-define-ct-function ',form)))
+
+(defmacro def-constraint (&whole form &rest parts)
+  "Endeavour 240.  (def-constraint name (P ...) body...): like def-type-function, but it returns true
+   or false -- usable wherever a built-in predicate is (c-t-assert; type-is in 242)."
+  (declare (ignore parts))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (%240-define-ct-function ',form)))
 
 (defmacro r-t-assert-0 (test &rest args)
   "r-t-assert evaluated by GLOBAL thread 0 only (when-thread-is 0).  For conditions every thread

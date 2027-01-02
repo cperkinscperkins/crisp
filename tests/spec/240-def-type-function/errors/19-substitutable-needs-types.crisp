@@ -1,0 +1,8 @@
+;; TEST-EXPECT: FAIL
+;; CHECK-FAIL: "is-substitutable-for? expects a type; 3 is 3"
+;;
+;; Endeavour 240 (Q2).  Both arguments are types: 238's message.  Positive control: 07-constraint-helpers.
+
+(def-struct pt2 (x float) (y float))
+
+(c-t-assert (is-substitutable-for? pt2 3) "never reached")
