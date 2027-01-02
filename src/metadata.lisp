@@ -277,7 +277,10 @@
   "Endeavour 220.  The implicit name of the specialization SPEC: the alias name and every argument
    (flattened) joined by underscores, in the alias's package -- (in-vec float :compact) =>
    IN-VEC_FLOAT_COMPACT, (in-vec float :compact :cache (:streaming :prefetch 256)) =>
-   IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs."
+   IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs.
+   Endeavour 240: the arguments' type-function calls are resolved first, so (out-vec (unsigned-of long)
+   :compact) is named OUT-VEC_ULONG_COMPACT, as the program spelled with ulong names it."
+  (setf spec (%240-resolve-calls spec))
   (let ((parts nil))
     (labels ((walk (x)
                (cond ((consp x) (mapc #'walk x))

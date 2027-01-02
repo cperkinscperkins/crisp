@@ -4,8 +4,9 @@ Branch `def-type-function`.  Started 2027-01-01.  The second of three:
 [238 c-t-evaluations](../238-c-t-evaluations/c-t-evaluations.md) (the evaluator, FOLDED) -> **240** ->
 [242 type-constraints](../242-type-constraints/type-constraints.md) (`type-is` / `value-is`).
 
-STATUS (2027-01-01): implemented, in overlays/crisp-compiler-overlay.lisp (not folded) plus the two macros
-(src/macros.lisp) and their exports (src/package.lisp).  All 240 specs green; Q1-Q4 answered (decision log).
+STATUS (2027-01-01): implemented and FOLDED into src/ (the overlay is empty again): the 240 block at the end of
+src/analysis/compile-time.lisp, the macros in src/macros.lisp, their exports in src/package.lisp, and the
+wrappers merged into their originals (decision log, FOLDED).  All 240 specs green; Q1-Q4 answered (decision log).
 See *What was built* and *Verification*.
 
 ## What it gives
@@ -171,3 +172,18 @@ are unknown).
   Docs: ideal_001 (def-type-function and def-constraint ✅; Q1's three forms gone; index), future-directions
   (def-constraint and its two helpers out, has-overload? stays, is-type-of noted), writing-crisp section 24,
   crisp-curios.
+- 2027-01-01  FOLDED (Chris: "go for it") by script, put_temp_files_here/240-fold/fold.py.  The new functions went
+  to the end of src/analysis/compile-time.lisp; every overlay wrapper was merged INTO its original (no
+  `*240-original-*` defvars survive): %ct-type-spec-of, %ct-eval-call, register-238-compile-time-analyzers
+  (compile-time); %type-accessor-form-p, resolve-type-accessor (types/hierarchy); canonicalize-type-specifier
+  (types/validation); parse-type-specifier, register-function-signature, %220-expand-template-alias-application
+  (environment); %resolve-handle-element-accessor, parse-kernel-signature (macros); parse-struct-member-spec
+  (structs); %type-extreme-scalar-info (analysis/ops); %scratch-tensor-canonical-spec (analysis/structs);
+  %pre-register-differentiable-fns (analysis/core); %220-specialization-name (metadata).  Files loaded before
+  compile-time.lisp reach 240 only through functions (%240-refuse-function-name-clash, %240-resolve-member,
+  %240-resolve-kernel-declares, %240-remember-spelling), never a special variable -- a free reference to a
+  defvar in a later file is an undefined-variable WARNING.  Overlay emptied before testing.  Verified: build clean
+  (0 warnings, no undefined 240 function); IR corpus folded240 vs after240 (the overlay build): 2806 jobs, 0
+  changed (file-set differences: my two hand reruns in after240, and one llvm-as temp-file race in 087/06,
+  identical rerun alone); unit 399/399; negative 617/617; E2E 240 25/25 plain and --differentiate (metal
+  buffers exact, 06 unit passing), 238 16/16; reference / call graph / globals / specials regenerated.

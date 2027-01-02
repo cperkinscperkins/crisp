@@ -511,11 +511,15 @@
       (t (list spec)))))
 
 (defun canonicalize-type-specifier (spec)
-  "Endeavour 206: a handle's element type may be an accessor, as in (vector (accum T) ...)."
-  (let ((canonical (canonicalize-type-specifier-base spec)))
-    (if (and (consp canonical) (consp (cdr canonical)) (%type-accessor-form-p (second canonical)))
-        (list* (first canonical) (resolve-type-accessor (second canonical)) (cddr canonical))
-        canonical)))
+  "Endeavour 206: a handle's element type may be an accessor, as in (vector (accum T) ...).
+   Endeavour 240: a type-function call canonicalizes as the spelling of its result, so a handle from a
+   type function is the same canonical list a spelled handle is."
+  (if (%240-call-form-p spec)
+      (canonicalize-type-specifier (resolve-type-accessor spec))
+      (let ((canonical (canonicalize-type-specifier-base spec)))
+        (if (and (consp canonical) (consp (cdr canonical)) (%type-accessor-form-p (second canonical)))
+            (list* (first canonical) (resolve-type-accessor (second canonical)) (cddr canonical))
+            canonical))))
 
 
 

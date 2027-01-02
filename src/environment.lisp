@@ -383,7 +383,10 @@
    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears
    a stale entry, so in-process runs that redefine a function without it never see an old one.
    Endeavour 224 (BUG 196): first instantiates the template struct instances FORM's declared types
-   name (%224-instantiate-signature-structs)."
+   name (%224-instantiate-signature-structs).
+   Endeavour 240 (D7): a def-function / def-kernel cannot take the name of a type function or constraint
+   (%240-refuse-function-name-clash)."
+  (%240-refuse-function-name-clash form location)
   (when (and (consp form) (symbolp (car form))
              (member (symbol-name (car form)) '("DEF-FUNCTION" "DEF-KERNEL" "DEF-KERNEL-EXACT") :test #'string-equal))
     (%224-instantiate-signature-structs form))
@@ -652,17 +655,20 @@
   "Endeavour 220.  The expansion of SPEC, an application of a (templated) def-type such as
    (in-vec float :compact): the alias body with its template parameters replaced by the leading
    arguments, and any further arguments (extra keys, e.g. :cache :streaming) appended.  The same
-   expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp."
-  (let* ((alias-def     (gethash (first spec) *crisp-template-aliases*))
-         (params        (car alias-def))
-         (body-spec     (cdr alias-def))
-         (args          (rest spec))
-         (required-args (subseq args 0 (min (length args) (length params))))
-         (rest-args     (subseq args (length required-args)))
-         (expanded      (sublis (pairlis params required-args) body-spec)))
-    (cond ((and rest-args (consp expanded)) (append expanded rest-args))
-          (rest-args (cons expanded rest-args))
-          (t expanded))))
+   expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp.
+   Endeavour 240: with the type-function calls in it resolved, (out-vec (unsigned-of long) :compact) =>
+   (vector ulong ...), so the .metacrisp and the hoist see the real type."
+  (%240-resolve-calls
+   (let* ((alias-def     (gethash (first spec) *crisp-template-aliases*))
+          (params        (car alias-def))
+          (body-spec     (cdr alias-def))
+          (args          (rest spec))
+          (required-args (subseq args 0 (min (length args) (length params))))
+          (rest-args     (subseq args (length required-args)))
+          (expanded      (sublis (pairlis params required-args) body-spec)))
+     (cond ((and rest-args (consp expanded)) (append expanded rest-args))
+           (rest-args (cons expanded rest-args))
+           (t expanded)))))
 
 (defun %220-template-alias-application-p (spec)
   "Endeavour 220.  T if SPEC is an application of a def-type alias, e.g. (in-vec float :compact) or
@@ -683,8 +689,11 @@
 (defun parse-type-specifier (spec)
   "Parses a single type specifier, handling basic types, parameterized types,
    function types like #'(int => int), and brand type applications like (token-t s).
-   Extended: (array T N) is returned as-is (not mangled) before the generic path."
+   Extended: (array T N) is returned as-is (not mangled) before the generic path.
+   Endeavour 240: a type-function call parses as the spelling of its result."
   (cond
+   ;; Endeavour 240: a def-type-function call
+   ((%240-call-form-p spec) (parse-type-specifier (resolve-type-accessor spec)))
    ;; (accum T), (accum A B), (base T) -- endeavour 203
    ((%type-accessor-form-p spec) (resolve-type-accessor spec))
    ;; (array T N) — return as a list spec unchanged, not mangled

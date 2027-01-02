@@ -3417,7 +3417,13 @@ their runtime-field count to the differentiable-param count, and a function
 with any tensor or cell parameter is differentiable (handle-grad pathway).
 
 RECORD-INFO is an alist of (NAME-STR . FIELD-COUNT) built by
-%scan-forms-for-record-info at top-level call.  Recursive calls reuse it."
+%scan-forms-for-record-info at top-level call.  Recursive calls reuse it.
+
+Endeavour 240: at the top-level call the type functions and constraints among FORMS are registered first
+(%240-pre-register-forms), so a declared type spelled by one parses here -- else the parse error skipped the
+function, and its call was 'not differentiable'."
+  (unless record-info
+    (%240-pre-register-forms forms))
   (let ((record-info (or record-info (%scan-forms-for-record-info forms))))
     (when *differentiate-p*
       (dolist (form forms)

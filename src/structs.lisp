@@ -425,15 +425,18 @@
 
 (defun parse-struct-member-spec (spec)
   "Parses a struct member specification.
-   Supports (name type) and (name type :c-t [value])."
-  (cond
-    ;; (name type)
-    ((and (listp spec) (= (length spec) 2))
-     spec)
-    ;; (name type :c-t [value])
-    ((and (listp spec) (>= (length spec) 3) (eq (third spec) :c-t))
-     spec)
-    (t (error "Invalid struct member spec: ~a" spec))))
+   Supports (name type) and (name type :c-t [value]).
+   Endeavour 240: a member typed by a type function, (n (unsigned-of long)), has it resolved here
+   (%240-resolve-member), so the layout, the constructor and the accessors all see the real type."
+  (%240-resolve-member
+   (cond
+     ;; (name type)
+     ((and (listp spec) (= (length spec) 2))
+      spec)
+     ;; (name type :c-t [value])
+     ((and (listp spec) (>= (length spec) 3) (eq (third spec) :c-t))
+      spec)
+     (t (error "Invalid struct member spec: ~a" spec)))))
 
 ;;; ADV-018 (adversarial, 2026-10-12): a struct with a :c-t member that has no default is typed
 ;;; (NAME :k v ...) once constructed; these let member access and construction handle that form.

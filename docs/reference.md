@@ -1,6 +1,6 @@
 # Crisp Codebase Reference
 
-Generated on 2027-01-02T03:03:45.399837Z
+Generated on 2027-01-02T04:09:22.201798Z
 
 ## File: `C:\Users\cperk\Documents\crisp-man\src\analysis\compile-time.lisp`
 
@@ -84,7 +84,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%CT-TYPE-SPEC-OF`
 - **Args**: `(FORM)`
 
-  > The parsed type specifier FORM spells, or NIL if FORM does not spell a type.
+  > The parsed type specifier FORM spells, or NIL if FORM does not spell a type.  >    Endeavour 240 (D3): with ct-eval locals bound (a type function's parameters, a let), a list spelling  >    has them substituted first, so (complex T) is built at T.  (D8) A list spelling is remembered  >    (%240-remember-spelling), for the type positions a type function's result reaches.
 
 
 ---
@@ -333,7 +333,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%CT-EVAL-CALL`
 - **Args**: `(FORM)`
 
-  > A list form: a form the evaluator knows, or a type spelled as a list, or an error naming it.
+  > A list form: a form the evaluator knows, or a type spelled as a list, or an error naming it.  >    Endeavour 240: a call of a def-type-function / def-constraint, and the constraint helpers  >    type-has-prop? and is-substitutable-for? (their names are refused to definitions).
 
 
 ---
@@ -388,7 +388,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ---
 ### DEFUN `REGISTER-238-COMPILE-TIME-ANALYZERS`
 
-  > Registers the c-t forms' analyzers (endeavour 238), under both packages' symbols.
+  > Registers the c-t forms' analyzers (endeavour 238), under both packages' symbols.  >    Endeavour 240: also clears the compile's type functions and constraints (once per compile, from  >    initialize-compiler), their provisional marks and the remembered spellings (%240-reset).
 
 
 ---
@@ -403,6 +403,167 @@ Generated on 2027-01-02T03:03:45.399837Z
 - **Args**: `(FORM)`
 
   > FORM with every c-t-assert / c-t-output replaced by (compiler-no-op), for the AD path (D7): the  >    gradient has no use for them, and the forward analyzes the original body, so each is evaluated once,  >    in the primal.  (Passing them through whole cannot work: the backward walk reads a two-element  >    statement such as (%c-t-form 'form) as a (var expr) binding.)  Quoted data is not entered.  Rebuilds  >    ONLY what changed -- an untouched form keeps its identity (EQ), which later passes rely on.
+
+
+---
+### DEFSTRUCT `CT-FUNCTION`
+
+  > Endeavour 240.  A def-type-function (KIND :type) or def-constraint (KIND :constraint): its NAME (a  >    symbol), PARAMS (symbols), BODY (the forms ct-eval runs) and its defining FORM.
+
+
+---
+### DEFVAR `*240-CT-FUNCTIONS*`
+
+  > Endeavour 240.  This compile's def-type-functions and def-constraints, by symbol name.  Cleared per  >    compile, with the analyzers (register-238-compile-time-analyzers -> %240-reset).
+
+
+---
+### DEFVAR `*240-CALL-STACK*`
+
+  > Endeavour 240.  The names (strings) of the type functions and constraints being evaluated, innermost  >    first.  A call of one already here would recurse (D6).
+
+
+---
+### DEFVAR `*240-PROVISIONAL*`
+
+  > Endeavour 240.  Names registered only by %240-pre-register-forms, ahead of the walk.  The walk's own  >    registration clears the mark; until then a def-function of the name is not yet a clash (the source  >    order decides which definition is refused, errors/11 and 17).
+
+
+---
+### DEFVAR `*240-SPELLINGS*`
+
+  > Endeavour 240 (D8).  Parsed type spec -> the list spelling it was parsed from in ct-eval, e.g.  >    TENSOR_FLOAT_1_GLOBAL_COMPACT_LAST -> (vector float :address-space :global :align :compact).  A type  >    function's result stands in a type position as its SPELLING, so each place treats it exactly as if it  >    were written out (a kernel parameter canonicalizes a spelled handle to a list; parsing gives its  >    record name).  Cleared per compile.
+
+
+---
+### DEFPARAMETER `*240-BUILT-IN-NAMES*`
+
+  > Endeavour 240 (D7).  The names ct-eval gives a meaning of its own -- with the predicates of  >    *238-type-predicates*.  A type function or constraint cannot take one.
+
+
+---
+### DEFUN `%240-RESET`
+
+  > Endeavour 240.  Clears the compile's type functions and constraints, their provisional marks, the  >    remembered spellings and the call stack.
+
+
+---
+### DEFUN `%240-ENTRY`
+- **Args**: `(NAME)`
+
+  > The ct-function (a def-type-function or def-constraint) named NAME, a symbol or a string, or NIL.
+
+
+---
+### DEFUN `%240-KIND-NAME`
+- **Args**: `(KIND)`
+
+  > KIND (:type or :constraint) as a message says it.
+
+
+---
+### DEFUN `%240-CALL-FORM-P`
+- **Args**: `(SPEC)`
+
+  > Endeavour 240.  T when SPEC is a call of a def-type-function or def-constraint.
+
+
+---
+### DEFUN `%240-MENTIONS-CALL-P`
+- **Args**: `(SPEC)`
+
+  > Endeavour 240.  T when the type SPEC is a type-function call, or a handle whose element is one.
+
+
+---
+### DEFUN `%240-NAMES-TYPE-P`
+- **Args**: `(NAME)`
+
+  > Endeavour 240 (D7).  T when the symbol NAME is a type's name: a built-in type, a def-type alias  >    (templated or not), a struct or record, an enumeration or a derived type.  (%ct-type-spec-of is no  >    test: parse-type-specifier accepts any symbol.)
+
+
+---
+### DEFUN `%240-DEFINE-CT-FUNCTION`
+- **Args**: `(FORM)`
+
+  > Endeavour 240.  Registers FORM, a (def-type-function name (P ...) body...) or (def-constraint ...),  >    after checking its shape (D1) and its name (D7): not a built-in, a generated is-XXXX?, a type, a  >    function, nor another definition.  The walk may visit the same form again (in another pass, or after  >    %240-pre-register-forms): the same form re-registers quietly, and the name's provisional mark is  >    cleared.  The body is not evaluated until a call.
+
+
+---
+### DEFUN `%240-PRE-REGISTER-FORMS`
+- **Args**: `(FORMS)`
+
+  > Endeavour 240.  Registers the def-type-function / def-constraint forms among FORMS (top level, and in a  >    progn), in order, ahead of the walk -- for passes that read declared types before the walk reaches the  >    definitions (the autodiff pre-registration, %pre-register-differentiable-fns).  Such a registration is  >    provisional (*240-provisional*) until the walk reaches the form.  A name already registered is left  >    alone; an error is skipped here: the walk registers the same form again, in place, and reports it there.
+
+
+---
+### DEFUN `%240-REFUSE-FUNCTION-NAME-CLASH`
+- **Args**: `(FORM LOCATION)`
+
+  > Endeavour 240 (D7).  Called by register-function-signature: a def-function / def-kernel FORM cannot take  >    the name of a type function or constraint the walk has already defined (errors/17; the other order is  >    checked by %240-define-ct-function).  A provisional registration, ahead of the walk, is not yet one.
+
+
+---
+### DEFUN `%240-CALL`
+- **Args**: `(ENTRY FORM)`
+
+  > Endeavour 240.  Evaluates FORM, a call of ENTRY (a type function or constraint): the arguments by  >    ct-eval where the call is (D2), then the body with the parameters bound to them and no runtime  >    variables in scope.  Exact arity; a call that would recurse is refused (D6); an error inside names  >    the call; the result must be a type, or true / false (D5).
+
+
+---
+### DEFUN `%240-RESOLVE-TYPE`
+- **Args**: `(ENTRY SPEC)`
+
+  > Endeavour 240.  The type SPEC, a call of ENTRY in a type position, names -- as its spelling (D8): a  >    type named by a symbol is that symbol; a list type is the list it was spelled as (*240-spellings*).  A  >    constraint there is refused (D5).  Called by resolve-type-accessor.
+
+
+---
+### DEFUN `%240-RESOLVE-CALLS`
+- **Args**: `(SPEC)`
+
+  > Endeavour 240 (D8).  SPEC, a type spelled as source, with every type-function call in it replaced by the  >    spelling of the type it names, at any depth -- for the places that keep a spelling rather than parse  >    it (a templated alias's expansion, its specialization's name, a kernel's declared signature).  A call  >    that cannot be resolved here (a template parameter not yet bound) is left as it is; the parse that  >    follows reports it.
+
+
+---
+### DEFUN `%240-RESOLVE-KERNEL-DECLARES`
+- **Args**: `(BODY)`
+
+  > Endeavour 240 (D8).  BODY, a def-kernel's body, with the type-function calls in its leading declare  >    forms resolved to their spellings -- so the exploded parameters, the declared signature (.metacrisp) and  >    the hoist see the kernel as if it were spelled out.  Called by parse-kernel-signature.
+
+
+---
+### DEFUN `%240-RESOLVE-MEMBER`
+- **Args**: `(MEMBER)`
+
+  > Endeavour 240.  A parsed struct MEMBER, (name type ...), with a type-function type -- or a handle whose  >    element is one -- resolved, so the layout, the constructor and the accessors see the real type.  >    Called by parse-struct-member-spec.
+
+
+---
+### DEFUN `%240-SUBSTITUTE-LOCALS`
+- **Args**: `(FORM)`
+
+  > Endeavour 240 (D3).  FORM, a type spelled as a list, with each symbol bound in *ct-locals* replaced by  >    its value -- a type by its spec, a number or keyword by itself -- at any depth.  The head is kept.
+
+
+---
+### DEFUN `%240-REMEMBER-SPELLING`
+- **Args**: `(FORM SPEC)`
+
+  > Endeavour 240 (D8).  Records that the list FORM spelled the parsed type SPEC (*240-spellings*).  A  >    type-function call is not a spelling; a symbol needs none.
+
+
+---
+### DEFUN `%240-TYPE-HAS-PROP`
+- **Args**: `(FORM)`
+
+  > Endeavour 240 (Q2).  (type-has-prop? T 'name): true when a value of type T has a member read as  >    (name~ v) -- a struct's or record's member, a storage handle's property.  A scalar has none.
+
+
+---
+### DEFUN `%240-SUBSTITUTABLE`
+- **Args**: `(FORM)`
+
+  > Endeavour 240 (Q2).  (is-substitutable-for? S B): true when a value of type S may be passed where B is  >    expected -- the compiler's own check (is-substitutable-for?, src/types/hierarchy.lisp): the same type,  >    or up the derivation graph by :subst.
 
 
 ---
@@ -2809,7 +2970,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%PRE-REGISTER-DIFFERENTIABLE-FNS`
 - **Args**: `(FORMS &OPTIONAL RECORD-INFO)`
 
-  > When *differentiate-p* is T, walk FORMS for def-function forms and  > pre-register them in *differentiable-functions* (and *differentiable-hof-store*  > for HOF functions). Handles top-level def-function, progn, and with-template-type.  > Guards parse-function-declarations against unknown-type errors from brand types  > that are not yet registered at pre-registration time.  >   > 101 widening: records / structs / derived-from-record-or-struct contribute  > their runtime-field count to the differentiable-param count, and a function  > with any tensor or cell parameter is differentiable (handle-grad pathway).  >   > RECORD-INFO is an alist of (NAME-STR . FIELD-COUNT) built by  > %scan-forms-for-record-info at top-level call.  Recursive calls reuse it.
+  > When *differentiate-p* is T, walk FORMS for def-function forms and  > pre-register them in *differentiable-functions* (and *differentiable-hof-store*  > for HOF functions). Handles top-level def-function, progn, and with-template-type.  > Guards parse-function-declarations against unknown-type errors from brand types  > that are not yet registered at pre-registration time.  >   > 101 widening: records / structs / derived-from-record-or-struct contribute  > their runtime-field count to the differentiable-param count, and a function  > with any tensor or cell parameter is differentiable (handle-grad pathway).  >   > RECORD-INFO is an alist of (NAME-STR . FIELD-COUNT) built by  > %scan-forms-for-record-info at top-level call.  Recursive calls reuse it.  >   > Endeavour 240: at the top-level call the type functions and constraints among FORMS are registered first  > (%240-pre-register-forms), so a declared type spelled by one parses here -- else the parse error skipped the  > function, and its call was 'not differentiable'.
 
 
 ---
@@ -3190,7 +3351,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%TYPE-EXTREME-SCALAR-INFO`
 - **Args**: `(EXPR LOCATION)`
 
-  > Validate (type-min|type-max|type-infinity T) and return (values T category bits) for T's scalar  >    type, where category is :signed-int, :unsigned-int or :float and bits its width.  Refuses, naming  >    what the argument must be, when T is missing or not a numeric scalar type.
+  > Validate (type-min|type-max|type-infinity T) and return (values T category bits) for T's scalar  >    type, where category is :signed-int, :unsigned-int or :float and bits its width.  Refuses, naming  >    what the argument must be, when T is missing or not a numeric scalar type.  >    Endeavour 240: T may be a type-function call, (type-max (unsigned-of int)); it is resolved first.
 
 
 ---
@@ -4950,7 +5111,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%SCRATCH-TENSOR-CANONICAL-SPEC`
 - **Args**: `(OP ARGS)`
 
-  > honours :address-space instead of hardcoding :local.  >   >    Implemented as a post-pass over the original's result rather than a reimplementation -- the  >    original resolves aliases, implicit ranks and storage-handle expansion, none of which this  >    changes.  It rewrites the address-space slot of the canonical  >    (tensor elem N addr align ct) tuple only when :global was asked for.
+  > honours :address-space instead of hardcoding :local.  >   >    Implemented as a post-pass over the original's result rather than a reimplementation -- the  >    original resolves aliases, implicit ranks and storage-handle expansion, none of which this  >    changes.  It rewrites the address-space slot of the canonical  >    (tensor elem N addr align ct) tuple only when :global was asked for.  >    Endeavour 240: the element type may be a type-function call, (make-scratch-vector (unsigned-of int)  >    ...); it is resolved first, so the scratch's type names the real element.
 
 
 ---
@@ -11240,7 +11401,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `REGISTER-FUNCTION-SIGNATURE`
 - **Args**: `(FORM LOCATION)`
 
-  > Registers the signature of a def-function / def-kernel FORM in the environment.  >    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears  >    a stale entry, so in-process runs that redefine a function without it never see an old one.  >    Endeavour 224 (BUG 196): first instantiates the template struct instances FORM's declared types  >    name (%224-instantiate-signature-structs).
+  > Registers the signature of a def-function / def-kernel FORM in the environment.  >    Endeavour 177: also records a def-function's (declare (reduction-vjp f)) in *REDUCTION-VJPS* -- or clears  >    a stale entry, so in-process runs that redefine a function without it never see an old one.  >    Endeavour 224 (BUG 196): first instantiates the template struct instances FORM's declared types  >    name (%224-instantiate-signature-structs).  >    Endeavour 240 (D7): a def-function / def-kernel cannot take the name of a type function or constraint  >    (%240-refuse-function-name-clash).
 
 
 ---
@@ -11315,7 +11476,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%220-EXPAND-TEMPLATE-ALIAS-APPLICATION`
 - **Args**: `(SPEC)`
 
-  > Endeavour 220.  The expansion of SPEC, an application of a (templated) def-type such as  >    (in-vec float :compact): the alias body with its template parameters replaced by the leading  >    arguments, and any further arguments (extra keys, e.g. :cache :streaming) appended.  The same  >    expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp.
+  > Endeavour 220.  The expansion of SPEC, an application of a (templated) def-type such as  >    (in-vec float :compact): the alias body with its template parameters replaced by the leading  >    arguments, and any further arguments (extra keys, e.g. :cache :streaming) appended.  The same  >    expansion parse-type-specifier performs, kept unparsed so it can be written to the .metacrisp.  >    Endeavour 240: with the type-function calls in it resolved, (out-vec (unsigned-of long) :compact) =>  >    (vector ulong ...), so the .metacrisp and the hoist see the real type.
 
 
 ---
@@ -11329,7 +11490,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `PARSE-TYPE-SPECIFIER`
 - **Args**: `(SPEC)`
 
-  > Parses a single type specifier, handling basic types, parameterized types,  >    function types like #'(int => int), and brand type applications like (token-t s).  >    Extended: (array T N) is returned as-is (not mangled) before the generic path.
+  > Parses a single type specifier, handling basic types, parameterized types,  >    function types like #'(int => int), and brand type applications like (token-t s).  >    Extended: (array T N) is returned as-is (not mangled) before the generic path.  >    Endeavour 240: a type-function call parses as the spelling of its result.
 
 
 ---
@@ -13854,7 +14015,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `PARSE-KERNEL-SIGNATURE`
 - **Args**: `(NAME PARAMS BODY)`
 
-  > Parses kernel parameters and body, performing validation and type extraction.  >    Returns (values exploded-params exploded-types reassembly-bindings raw-body other-decls).
+  > Parses kernel parameters and body, performing validation and type extraction.  >    Returns (values exploded-params exploded-types reassembly-bindings raw-body other-decls).  >    Endeavour 240 (D8): the type-function calls in the leading declare forms are resolved to their  >    spellings first (%240-resolve-kernel-declares).
 
 
 ---
@@ -13882,7 +14043,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%RESOLVE-HANDLE-ELEMENT-ACCESSOR`
 - **Args**: `(SPEC)`
 
-  > Endeavour 206.  SPEC with an accessor element resolved, as in (vector (base T) ...), so that the  >    compiler and the metadata both see the real type.
+  > Endeavour 206.  SPEC with an accessor element resolved, as in (vector (base T) ...), so that the  >    compiler and the metadata both see the real type.  >    Endeavour 240: a def-type of a type function call, (def-type wide-t (unsigned-of long)), is resolved  >    whole, for the same reason.
 
 
 ---
@@ -15404,7 +15565,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%220-SPECIALIZATION-NAME`
 - **Args**: `(SPEC)`
 
-  > Endeavour 220.  The implicit name of the specialization SPEC: the alias name and every argument  >    (flattened) joined by underscores, in the alias's package -- (in-vec float :compact) =>  >    IN-VEC_FLOAT_COMPACT, (in-vec float :compact :cache (:streaming :prefetch 256)) =>  >    IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs.
+  > Endeavour 220.  The implicit name of the specialization SPEC: the alias name and every argument  >    (flattened) joined by underscores, in the alias's package -- (in-vec float :compact) =>  >    IN-VEC_FLOAT_COMPACT, (in-vec float :compact :cache (:streaming :prefetch 256)) =>  >    IN-VEC_FLOAT_COMPACT_CACHE_STREAMING_PREFETCH_256.  Mirrors the POINT_INT naming of templated structs.  >    Endeavour 240: the arguments' type-function calls are resolved first, so (out-vec (unsigned-of long)  >    :compact) is named OUT-VEC_ULONG_COMPACT, as the program spelled with ulong names it.
 
 
 ---
@@ -18450,7 +18611,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `PARSE-STRUCT-MEMBER-SPEC`
 - **Args**: `(SPEC)`
 
-  > Parses a struct member specification.  >    Supports (name type) and (name type :c-t [value]).
+  > Parses a struct member specification.  >    Supports (name type) and (name type :c-t [value]).  >    Endeavour 240: a member typed by a type function, (n (unsigned-of long)), has it resolved here  >    (%240-resolve-member), so the layout, the constructor and the accessors all see the real type.
 
 
 ---
@@ -19119,14 +19280,14 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `%TYPE-ACCESSOR-FORM-P`
 - **Args**: `(SPEC)`
 
-  > T for the type forms (accum T), (accum A B), (base T) and (scale T).
+  > T for the type forms (accum T), (accum A B), (base T) and (scale T).  >    Endeavour 240: and a call of a def-type-function -- or of a def-constraint, to be refused as a type.
 
 
 ---
 ### DEFUN `RESOLVE-TYPE-ACCESSOR`
 - **Args**: `(SPEC)`
 
-  > The type named by the accessor form SPEC.  The one registry a future def-type-function would fill.  >    Endeavour 206: a microfloat block answers (accum T), (base T) and (scale T) from its own definition.  >    Only a block has a scale.
+  > The type named by the accessor form SPEC.  The one registry a future def-type-function would fill.  >    Endeavour 206: a microfloat block answers (accum T), (base T) and (scale T) from its own definition.  >    Only a block has a scale.  >    Endeavour 240: a def-type-function call is evaluated (its arguments must be known at compile time)  >    and stands as the spelling of its result (%240-resolve-type).
 
 
 ---
@@ -19526,7 +19687,7 @@ Generated on 2027-01-02T03:03:45.399837Z
 ### DEFUN `CANONICALIZE-TYPE-SPECIFIER`
 - **Args**: `(SPEC)`
 
-  > Endeavour 206: a handle's element type may be an accessor, as in (vector (accum T) ...).
+  > Endeavour 206: a handle's element type may be an accessor, as in (vector (accum T) ...).  >    Endeavour 240: a type-function call canonicalizes as the spelling of its result, so a handle from a  >    type function is the same canonical list a spelled handle is.
 
 
 ---
